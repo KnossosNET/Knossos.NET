@@ -32,6 +32,16 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
+        <WrapPanel IsVisible="{Binding HasActivePanVk}" IsEnabled="{Binding !IsBusy}">
+            <TextBlock Text="PanVK presentation mode" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox SelectedIndex="{Binding PanVkPresentModeIndex, Mode=OneWay}"
+                      SelectionChanged="OnPanVkModeChanged">
+                <ComboBoxItem Content="Normal" />
+                <ComboBoxItem Content="Copy-back (slow)"
+                              ToolTip.Tip="Wait for the GPU and copy each frame synchronously." />
+            </ComboBox>
+        </WrapPanel>
+
         <StackPanel IsVisible="{Binding SupportsCustomDrivers}" Spacing="8" Margin="0,6,0,0">
             <TextBlock FontWeight="Bold" Text="Internet Drivers" />
             <WrapPanel IsEnabled="{Binding !IsBusy}">

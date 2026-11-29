@@ -34,8 +34,11 @@ public partial class VulkanDriverManagerViewModel : ViewModelBase
 {
     private readonly VulkanDriverStore? store = AndroidHelper.VulkanDrivers;
     private readonly Dictionary<string, IReadOnlyList<VulkanDriverReleaseZip>> releaseCache = new(StringComparer.OrdinalIgnoreCase);
+    private InstalledVulkanDriver? activePanVkDriver;
 
     public bool SupportsCustomDrivers => store != null;
+    public bool HasActivePanVk => activePanVkDriver != null;
+    public int PanVkPresentModeIndex => activePanVkDriver?.PanVkCopyBack == true ? 1 : 0;
 
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private string? status;
@@ -79,6 +82,20 @@ public partial class VulkanDriverManagerViewModel : ViewModelBase
         Status = $"{row.Name} will be used the next time FSO starts.";
     });
 
+    public async Task SetPanVkCopyBackAsync(bool enabled)
+    {
+        if (activePanVkDriver is not { } driver || driver.PanVkCopyBack == enabled)
+            return;
+
+        await RunAsync("Changing PanVK mode…", async () =>
+        {
+            await Task.Run(() => store!.SetPanVkCopyBack(driver.Id, enabled));
+            activePanVkDriver = driver with { PanVkCopyBack = enabled };
+            Status = "The PanVK mode will apply the next time FSO starts.";
+        });
+        OnPropertyChanged(nameof(PanVkPresentModeIndex));
+    }
+
     public Task DeleteAsync(InstalledVulkanDriverRow row) => row.Driver is not { } driver ? Task.CompletedTask :
         RunAsync("Deleting driver…", async () =>
         {
@@ -117,15 +134,19 @@ public partial class VulkanDriverManagerViewModel : ViewModelBase
 
     private async Task RefreshInstalledAsync()
     {
-        var rows = await Task.Run(() =>
+        var (rows, active) = await Task.Run(() =>
         {
-            var active = store!.GetActive()?.Id;
+            var current = store!.GetActive();
             var installed = store.GetInstalled();
-            return new[] { new InstalledVulkanDriverRow(null, active == null) }
-                .Concat(installed.Select(driver => new InstalledVulkanDriverRow(driver, active == driver.Id)))
+            var installedRows = new[] { new InstalledVulkanDriverRow(null, current == null) }
+                .Concat(installed.Select(driver => new InstalledVulkanDriverRow(driver, current?.Id == driver.Id)))
                 .ToArray();
+            return (installedRows, current);
         });
         InstalledDrivers = rows;
+        activePanVkDriver = active?.IsPanVk == true ? active : null;
+        OnPropertyChanged(nameof(PanVkPresentModeIndex));
+        OnPropertyChanged(nameof(HasActivePanVk));
         UpdateDownloadRows();
     }
 

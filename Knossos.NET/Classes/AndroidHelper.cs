@@ -224,6 +224,8 @@ public static class AndroidHelper
                 {
                     intent.PutExtra("vulkanDriverDirectory", drivers.GetDirectory(driver.Id));
                     intent.PutExtra("vulkanDriverLibrary", driver.LibraryName);
+                    if (driver.PanVkCopyBack)
+                        intent.PutExtra("panVkCopyBack", true);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

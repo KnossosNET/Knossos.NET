@@ -10,7 +10,11 @@ using System.Threading.Tasks;
 
 namespace Knossos.NET.Classes;
 
-internal sealed record InstalledVulkanDriver(Guid Id, string Name, string ZipName, string LibraryName, string? DownloadUrl);
+internal sealed record InstalledVulkanDriver(
+    Guid Id, string Name, string ZipName, string LibraryName, string? DownloadUrl, bool PanVkCopyBack = false)
+{
+    internal bool IsPanVk => LibraryName == "libvulkan_panfrost.so";
+}
 
 internal sealed class VulkanDriverStore
 {
@@ -65,11 +69,26 @@ internal sealed class VulkanDriverStore
         if (Find(id.Value) == null)
             throw new IOException("This Vulkan driver is no longer installed.");
 
+        WriteAtomically(ActiveFile, id.Value.ToString("D"));
+    }
+
+    public void SetPanVkCopyBack(Guid id, bool enabled)
+    {
+        var driver = Find(id);
+        if (driver?.IsPanVk != true)
+            throw new IOException("This PanVK driver is no longer installed.");
+
+        var installPath = Path.Combine(GetDirectory(id), InstallFile);
+        WriteAtomically(installPath, JsonSerializer.Serialize(driver with { PanVkCopyBack = enabled }));
+    }
+
+    private void WriteAtomically(string path, string contents)
+    {
         var temporary = Path.Combine(root, "." + Guid.NewGuid());
         try
         {
-            File.WriteAllText(temporary, id.Value.ToString("D"));
-            File.Move(temporary, ActiveFile, overwrite: true);
+            File.WriteAllText(temporary, contents);
+            File.Move(temporary, path, overwrite: true);
         }
         finally
         {

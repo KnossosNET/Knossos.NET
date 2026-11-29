@@ -29,6 +29,16 @@ public partial class VulkanDriverManagerView : UserControl
             await manager.ActivateAsync(row);
     }
 
+    private async void OnPanVkModeChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is VulkanDriverManagerViewModel manager && sender is ComboBox { SelectedIndex: 0 or 1 } selector)
+        {
+            await manager.SetPanVkCopyBackAsync(selector.SelectedIndex == 1);
+            if (ReferenceEquals(DataContext, manager))
+                selector.SelectedIndex = manager.PanVkPresentModeIndex;
+        }
+    }
+
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is VulkanDriverManagerViewModel manager && sender is Button { DataContext: InstalledVulkanDriverRow row })
