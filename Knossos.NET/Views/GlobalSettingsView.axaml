@@ -225,7 +225,8 @@
 					</StackPanel>
 				</Expander>
 
-				<Expander IsVisible="{Binding IsAndroid}" VerticalAlignment="Top" Margin="5" MinWidth="740">
+				<Expander IsVisible="{Binding IsAndroid}" IsExpanded="{Binding VulkanDrivers.IsExpanded, Mode=TwoWay}"
+						  VerticalAlignment="Top" Margin="5" MinWidth="740">
 					<Expander.Header>
 						<Label Margin="5,0,0,0" FontWeight="Bold" FontSize="18">Custom Vulkan Drivers</Label>
 					</Expander.Header>

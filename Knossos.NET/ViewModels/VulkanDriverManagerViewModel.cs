@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -25,29 +26,55 @@ public sealed class InstalledVulkanDriverRow
     public string ActivationLabel => IsActive ? "Active" : "Activate";
 }
 
-public sealed record VulkanDriverDownloadRow(VulkanDriverReleaseZip Zip, bool IsDownloaded)
+public sealed partial class VulkanDriverDownloadRow : ObservableObject
 {
+    public VulkanDriverDownloadRow(VulkanDriverReleaseZip zip) => Zip = zip;
+
+    public VulkanDriverReleaseZip Zip { get; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DownloadLabel))]
+    private bool isDownloaded;
     public string DownloadLabel => IsDownloaded ? "Downloaded" : "Download";
+}
+
+public sealed partial class VulkanDriverReleaseGroup : ObservableObject
+{
+    internal VulkanDriverReleaseGroup(VulkanDriverRelease release, bool expanded)
+    {
+        Id = release.Id;
+        Name = release.Name;
+        Files = release.Zips.Select(zip => new VulkanDriverDownloadRow(zip)).ToArray();
+        isExpanded = expanded;
+    }
+
+    internal int Id { get; }
+    public string Name { get; }
+    public IReadOnlyList<VulkanDriverDownloadRow> Files { get; }
+    [ObservableProperty] private bool isExpanded;
 }
 
 public partial class VulkanDriverManagerViewModel : ViewModelBase
 {
     private readonly VulkanDriverStore? store = AndroidHelper.VulkanDrivers;
-    private readonly Dictionary<string, IReadOnlyList<VulkanDriverReleaseZip>> releaseCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IReadOnlyList<VulkanDriverReleaseGroup>> releaseCache = new(StringComparer.OrdinalIgnoreCase);
     private InstalledVulkanDriver? activePanVkDriver;
+    private CancellationTokenSource? catalogRequest;
+    private bool repositoriesLoaded;
 
     public bool SupportsCustomDrivers => store != null;
     public bool HasActivePanVk => activePanVkDriver != null;
     public int PanVkPresentModeIndex => activePanVkDriver?.PanVkCopyBack == true ? 1 : 0;
+    public bool CanUseCatalog => !IsBusy && !IsCatalogLoading;
 
-    [ObservableProperty] private bool isBusy;
+    [ObservableProperty] private bool isExpanded;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUseCatalog))] private bool isBusy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUseCatalog))] private bool isCatalogLoading;
     [ObservableProperty] private string? status;
     [ObservableProperty] private string? catalogStatus = "Reload releases to browse drivers.";
     [ObservableProperty] private IReadOnlyList<InstalledVulkanDriverRow> installedDrivers =
         new[] { new InstalledVulkanDriverRow(null, active: true) };
     [ObservableProperty] private IReadOnlyList<VulkanDriverRepository> repositories = Array.Empty<VulkanDriverRepository>();
     [ObservableProperty] private VulkanDriverRepository? selectedRepository;
-    [ObservableProperty] private IReadOnlyList<VulkanDriverDownloadRow> availableZips = Array.Empty<VulkanDriverDownloadRow>();
+    [ObservableProperty] private IReadOnlyList<VulkanDriverReleaseGroup> availableReleases = Array.Empty<VulkanDriverReleaseGroup>();
 
     public Task LoadInstalledAsync() => RunAsync("Reading installed drivers…", RefreshInstalledAsync);
 
@@ -104,25 +131,53 @@ public partial class VulkanDriverManagerViewModel : ViewModelBase
             Status = $"Deleted {driver.Name}.";
         });
 
-    public Task ReloadReleasesAsync() => RunAsync("Loading driver releases…", async () =>
+    partial void OnIsExpandedChanged(bool value)
     {
-        var previousPath = SelectedRepository?.GitHubPath;
-        var repositories = await VulkanDriverCatalog.GetRepositoriesAsync();
-        Repositories = repositories;
-        SelectedRepository = repositories.FirstOrDefault(repo =>
-            repo.GitHubPath.Equals(previousPath, StringComparison.OrdinalIgnoreCase)) ?? repositories.FirstOrDefault();
-
-        if (SelectedRepository is not { } selected)
+        if (value)
         {
-            CatalogStatus = "No Vulkan driver repositories are available.";
+            if (!repositoriesLoaded && (!IsBusy || Repositories.Count == 0))
+                _ = RunCatalogRequestAsync("Loading driver repositories…", LoadRepositoriesAsync, RepositoryLoadError);
             return;
         }
-        CatalogStatus = "Loading driver releases…";
-        releaseCache[selected.GitHubPath] = await VulkanDriverCatalog.GetReleaseZipsAsync(selected);
-        RefreshAvailableZips();
-    }, catalog: true);
 
-    public Task DownloadAsync(VulkanDriverDownloadRow row) => row.IsDownloaded ? Task.CompletedTask :
+        if (catalogRequest is { } request)
+        {
+            catalogRequest = null;
+            request.Cancel();
+            IsCatalogLoading = false;
+            UpdateCatalogStatus();
+        }
+    }
+
+    public Task ReloadReleasesAsync()
+    {
+        if (!CanUseCatalog)
+            return Task.CompletedTask;
+
+        VulkanDriverRepository? requested = null;
+        return RunCatalogRequestAsync("Loading driver releases…", async cancellationToken =>
+        {
+            if (SelectedRepository == null)
+                await LoadRepositoriesAsync(cancellationToken);
+            requested = SelectedRepository;
+            if (requested is not { } repository)
+                return;
+
+            CatalogStatus = $"Loading releases from {repository.Name}…";
+            var releases = await VulkanDriverCatalog.GetReleasesAsync(repository, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            releaseCache.TryGetValue(repository.GitHubPath, out var previous);
+            var expandedIds = previous?.Where(group => group.IsExpanded).Select(group => group.Id).ToHashSet();
+            releaseCache[repository.GitHubPath] = releases.Select(release =>
+                new VulkanDriverReleaseGroup(release, expandedIds?.Contains(release.Id) == true)).ToArray();
+            UpdateAvailableReleases();
+        }, () => requested is not { } repository ? RepositoryLoadError() :
+            SelectedRepository?.GitHubPath == repository.GitHubPath && releaseCache.ContainsKey(repository.GitHubPath)
+                ? "Could not refresh releases. Showing the last loaded list."
+                : $"Could not load releases from {repository.Name}. Tap Reload releases to retry.");
+    }
+
+    public Task DownloadAsync(VulkanDriverDownloadRow row) => row.IsDownloaded || !CanUseCatalog ? Task.CompletedTask :
         RunAsync($"Downloading {row.Zip.ZipName}…", async () =>
         {
             await VulkanDriverCatalog.DownloadAsync(row.Zip, store!);
@@ -130,7 +185,12 @@ public partial class VulkanDriverManagerViewModel : ViewModelBase
             CatalogStatus = $"Installed {row.Zip.ZipName}.";
         }, catalog: true);
 
-    partial void OnSelectedRepositoryChanged(VulkanDriverRepository? value) => RefreshAvailableZips();
+    partial void OnSelectedRepositoryChanged(VulkanDriverRepository? value)
+    {
+        UpdateAvailableReleases();
+        if (!IsCatalogLoading)
+            UpdateCatalogStatus();
+    }
 
     private async Task RefreshInstalledAsync()
     {
@@ -147,28 +207,92 @@ public partial class VulkanDriverManagerViewModel : ViewModelBase
         activePanVkDriver = active?.IsPanVk == true ? active : null;
         OnPropertyChanged(nameof(PanVkPresentModeIndex));
         OnPropertyChanged(nameof(HasActivePanVk));
-        UpdateDownloadRows();
+        UpdateDownloadedFiles();
     }
 
-    private void RefreshAvailableZips()
+    private async Task LoadRepositoriesAsync(CancellationToken cancellationToken)
     {
-        var loaded = UpdateDownloadRows();
-        CatalogStatus = !loaded ? "Reload releases to browse drivers."
-            : AvailableZips.Count == 0 ? "This repository has no ZIP assets." : null;
-    }
-
-    private bool UpdateDownloadRows()
-    {
-        if (SelectedRepository == null || !releaseCache.TryGetValue(SelectedRepository.GitHubPath, out var zips))
+        if (Repositories.Count == 0)
         {
-            AvailableZips = Array.Empty<VulkanDriverDownloadRow>();
-            return false;
+            var saved = await store!.ReadCachedRepositoriesAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            ApplyRepositories(saved);
         }
+        var repositories = await VulkanDriverCatalog.GetRepositoriesAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        ApplyRepositories(repositories);
+        repositoriesLoaded = true;
+        await Task.Run(() => store!.CacheRepositories(repositories), cancellationToken);
+    }
 
+    private void ApplyRepositories(IReadOnlyList<VulkanDriverRepository> repositories)
+    {
+        if (Repositories.SequenceEqual(repositories))
+            return;
+        var previousPath = SelectedRepository?.GitHubPath;
+        Repositories = repositories;
+        SelectedRepository = repositories.FirstOrDefault(repo =>
+            repo.GitHubPath.Equals(previousPath, StringComparison.OrdinalIgnoreCase)) ?? repositories.FirstOrDefault();
+    }
+
+    private string RepositoryLoadError() => Repositories.Count > 0
+        ? "Could not refresh the repository list. Using saved repositories."
+        : "Could not load repositories. Tap Reload releases to retry.";
+
+    private void UpdateCatalogStatus()
+    {
+        CatalogStatus = SelectedRepository == null ? "No Vulkan driver repositories are available."
+            : !releaseCache.ContainsKey(SelectedRepository.GitHubPath) ? "Reload releases to browse drivers."
+            : AvailableReleases.Count == 0 ? "This repository has no ZIP assets." : null;
+    }
+
+    private void UpdateAvailableReleases()
+    {
+        AvailableReleases = SelectedRepository != null &&
+            releaseCache.TryGetValue(SelectedRepository.GitHubPath, out var releases)
+            ? releases : Array.Empty<VulkanDriverReleaseGroup>();
+        UpdateDownloadedFiles();
+    }
+
+    private void UpdateDownloadedFiles()
+    {
         var installedUrls = InstalledDrivers.Select(row => row.Driver?.DownloadUrl).OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
-        AvailableZips = zips.Select(zip => new VulkanDriverDownloadRow(zip, installedUrls.Contains(zip.DownloadUrl))).ToArray();
-        return true;
+        foreach (var file in AvailableReleases.SelectMany(release => release.Files))
+            file.IsDownloaded = installedUrls.Contains(file.Zip.DownloadUrl);
+    }
+
+    private async Task RunCatalogRequestAsync(string progress, Func<CancellationToken, Task> operation, Func<string> failure)
+    {
+        if (store == null || catalogRequest != null)
+            return;
+        using var request = new CancellationTokenSource();
+        catalogRequest = request;
+        IsCatalogLoading = true;
+        CatalogStatus = progress;
+        try
+        {
+            await operation(request.Token);
+            if (!request.IsCancellationRequested)
+                UpdateCatalogStatus();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                Log.Add(Log.LogSeverity.Warning, nameof(VulkanDriverManagerViewModel), ex);
+                CatalogStatus = failure();
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(catalogRequest, request))
+            {
+                catalogRequest = null;
+                IsCatalogLoading = false;
+            }
+        }
     }
 
     private async Task RunAsync(string progress, Func<Task> operation, bool catalog = false)

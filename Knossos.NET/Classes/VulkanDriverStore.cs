@@ -6,7 +6,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
+using Knossos.NET.Models;
 
 namespace Knossos.NET.Classes;
 
@@ -28,6 +30,7 @@ internal sealed class VulkanDriverStore
     private readonly string root;
     private readonly int androidApi;
     private string ActiveFile => Path.Combine(root, "active");
+    private string RepositoryCacheFile => Path.Combine(root, "repositories.json");
 
     public VulkanDriverStore(string root, int androidApi)
     {
@@ -36,6 +39,36 @@ internal sealed class VulkanDriverStore
     }
 
     public string GetDirectory(Guid id) => Path.Combine(root, id.ToString("D"));
+
+    public async Task<IReadOnlyList<VulkanDriverRepository>> ReadCachedRepositoriesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (File.Exists(RepositoryCacheFile))
+            {
+                var json = await File.ReadAllTextAsync(RepositoryCacheFile, cancellationToken).ConfigureAwait(false);
+                return JsonSerializer.Deserialize<VulkanDriverRepository[]>(json) ?? Array.Empty<VulkanDriverRepository>();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Log.Add(Log.LogSeverity.Warning, nameof(VulkanDriverStore), ex);
+        }
+        return Array.Empty<VulkanDriverRepository>();
+    }
+
+    public void CacheRepositories(IReadOnlyList<VulkanDriverRepository> repositories)
+    {
+        try
+        {
+            Directory.CreateDirectory(root);
+            WriteAtomically(RepositoryCacheFile, JsonSerializer.Serialize(repositories));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Add(Log.LogSeverity.Warning, nameof(VulkanDriverStore), ex);
+        }
+    }
 
     public IReadOnlyList<InstalledVulkanDriver> GetInstalled()
     {
