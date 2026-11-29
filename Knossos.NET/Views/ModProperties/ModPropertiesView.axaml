@@ -102,6 +102,8 @@
             <Button Classes="accent" Content="Play on YouTube ↗" IsVisible="{Binding IsVideoModal}" Command="{Binding PlayVideoCommand}" Margin="4"/>
             <Button Content="Next →" IsVisible="{Binding CanBrowseMedia}" Command="{Binding ChangeMediaCommand}" CommandParameter="1" Margin="4"/>
             <Button Classes="accent" Content="{Binding ConfirmLabel}" IsVisible="{Binding IsConfirmationModal}" Command="{Binding ConfirmModalCommand}" IsEnabled="{Binding !IsSubmitting}" Margin="4"/>
+            <Button Content="Keep Editing" IsVisible="{Binding IsIngameSettingsSaveError}" Command="{Binding CloseModalCommand}" Margin="4"/>
+            <Button Classes="danger" Content="Discard Changes and Close" IsVisible="{Binding IsIngameSettingsSaveError}" Command="{Binding DiscardIngameSettingsAndCloseCommand}" Margin="4"/>
             <ProgressBar IsVisible="{Binding IsSubmitting}" IsIndeterminate="True" Width="120" Height="4" Margin="12"/>
           </WrapPanel>
         </Grid>

@@ -500,22 +500,35 @@ namespace Knossos.NET.Models
             process.Start();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            using var registration = timeout.Token.Register(() =>
-            {
-                try { if (!process.HasExited) process.Kill(true); }
-                catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception) { }
-            });
+            var exit = process.WaitForExitAsync();
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             try
             {
-                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdout, stderr)
-                    .WaitAsync(timeout.Token).ConfigureAwait(false);
+                await Task.WhenAll(exit, stdout, stderr).WaitAsync(timeout.Token).ConfigureAwait(false);
                 return new LauncherQueryResult(await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false), process.ExitCode);
             }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
+                try
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+                {
+                    if (!process.HasExited) throw new IOException("Unable to stop the FSO launcher query.", ex);
+                }
+
+                try
+                {
+                    await exit.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                }
+                catch (TimeoutException ex)
+                {
+                    throw new IOException("The FSO launcher query did not exit after termination.", ex);
+                }
+
+                token.ThrowIfCancellationRequested();
                 throw new TimeoutException("Timed out waiting for the FSO launcher query.");
             }
 #endif

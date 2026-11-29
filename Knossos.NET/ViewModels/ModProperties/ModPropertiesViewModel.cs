@@ -49,6 +49,7 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty] private bool isReportModal;
         [ObservableProperty] private bool isConfirmationModal;
         [ObservableProperty] private bool isCompressionScopeModal;
+        [ObservableProperty] private bool isIngameSettingsSaveError;
         [ObservableProperty] private string activeCompressionVersionLabel = string.Empty;
         [ObservableProperty] private bool isSubmitting;
         [ObservableProperty] private string confirmLabel = "Confirm";
@@ -267,8 +268,18 @@ namespace Knossos.NET.ViewModels
             {
                 Log.Add(Log.LogSeverity.Error, "ModProperties.SaveIngameSettings", ex);
                 ShowMessage("Unable to save in-game settings", ex.Message);
+                IsIngameSettingsSaveError = true;
                 return false;
             }
+        }
+
+        [RelayCommand]
+        private void DiscardIngameSettingsAndClose()
+        {
+            if (!IsIngameSettingsSaveError || view == null) return;
+            ingameSettings.DiscardEdits();
+            CloseModal();
+            view.Close();
         }
 
         public void InstalledVersionChanged(Mod installed)
@@ -375,6 +386,7 @@ namespace Knossos.NET.ViewModels
             pendingCompressionScope?.TrySetResult(null);
             pendingCompressionScope = null;
             IsCompressionScopeModal = false;
+            IsIngameSettingsSaveError = false;
             IsMediaModal = IsVideoModal = IsReportModal = IsConfirmationModal = false;
             PreviewPath = null;
             ModalText = ReportReason = string.Empty;

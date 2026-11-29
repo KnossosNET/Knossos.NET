@@ -142,6 +142,11 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
         expansionChanges.Clear();
     }
 
+    internal void DiscardEdits()
+    {
+        foreach (var profile in pending.Values) profile.Changes.Clear();
+    }
+
     internal void CancelLoad() => query?.Cancel();
 
     public void Dispose() => CancelLoad();
@@ -253,8 +258,7 @@ public partial class IngameSetting : ObservableObject
                     "unknown" => " · Support could not be verified",
                     _ => string.Empty
                 })
-                : IsSelection && ChoiceCount == 0 ? "No choices available"
-                : option.RestartNeeded ? "Applies on the next launch" : null
+                : IsSelection && ChoiceCount == 0 ? "No choices available" : null
         };
     }
 

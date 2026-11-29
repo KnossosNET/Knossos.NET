@@ -51,30 +51,32 @@ static partial class Program
             OperatingSystem.IsWindows() ? "ModProperties.Checks.exe" : "ModProperties.Checks");
         Directory.CreateDirectory(mod.fullPath);
         var inherited = Path.Combine(root, "fs2_open.ini");
+        var settings = Path.Combine(root, "data", "test-mod_settings.ini");
         File.WriteAllText(inherited, "# Preserve this comment\n[Graphics]\nUntouched=\"existing\"\n[Input]\nDeadZone=5\n");
         var reply = new
         {
             version = 1,
             mod = mod.folderName,
             in_game_options = true,
+            settings_file = settings,
+            settings_inherited = true,
             options = new object[]
             {
                 new { key = "Input.DeadZone", title = "Joystick Dead Zone", category = "Input", type = "range",
                     description = "How far you can move the joystick before the game responds. Increase the dead zone if the centered stick registers movement on its own.",
-                    range = new { min = 0, max = 45, integer = true }, current = 5, @default = 10 },
+                    range = new { min = 0, max = 45, integer = true }, saved = 5, effective = 5, @default = 10, restart_needed = true },
                 new { key = "Input.Device.Primary", title = "Input Device", category = "Input", type = "selection",
                     values = new[] { new { value = "default", display = "Default flight stick with throttle, pedals and additional controls from the system" }, new { value = "Stick#1;Pro", display = "Flight stick" } },
-                    current = "default", @default = "default" },
+                    saved = "default", effective = "default", @default = "default" },
                 new { key = "Input.Locked", title = "Locked by Flag", category = "Input", type = "range",
-                    range = new { min = 0, max = 10, integer = true }, current = 4, @default = 2,
+                    range = new { min = 0, max = 10, integer = true }, saved = 3, effective = 4, @default = 2,
                     overridden_by = "cmdline", override_reason = "-test_flag" },
                 new { key = "Input.Sensitivity", title = "Sensitivity", category = "Input", type = "range",
-                    range = new { min = 0, max = 3, integer = false }, current = 0.5, @default = 0.5 },
+                    range = new { min = 0, max = 3, integer = false }, saved = 0.5, effective = 0.5, @default = 0.5 },
             }
         };
         File.WriteAllText(Path.Combine(root, "fso-options.json"), JsonSerializer.Serialize(reply));
         var trace = Path.Combine(root, "fso-queries.log");
-        var settings = Path.Combine(root, "data", "test-mod_settings.ini");
 
         using var model = new ModPropertiesViewModel(mod);
         var view = new ModPropertiesView { DataContext = model };
@@ -124,8 +126,9 @@ static partial class Program
         var device = options.Single(option => option.Title == "Input Device");
         var locked = options.Single(option => option.Title == "Locked by Flag");
         var sensitivity = options.Single(option => option.Title == "Sensitivity");
-        Check(range.Min == 0 && range.Max == 45 && range.Number == 5 && !locked.CanEdit && locked.Status == "Set by -test_flag",
-            "the editor honors exported bounds, current values and command-line locks");
+        Check(range.Min == 0 && range.Max == 45 && range.Number == 5 && locked.Number == 4 && !locked.CanEdit && locked.Status == "Set by -test_flag",
+            "the editor honors exported bounds, effective values and command-line locks");
+        Check(range.Status == null, "restart metadata does not add a repeated notice to each option");
         var queries = File.ReadAllLines(trace).Select(json => JsonSerializer.Deserialize<string[]>(json)!).ToArray();
         Check(queries.Length == 5 && queries[3].Take(2).SequenceEqual(new[] { "-get_options", "json_v1" }) &&
             queries[3].Contains(mod.folderName) && queries[3].Contains("with spaces") && queries[4].Contains("-get_options_no_gpu"),
@@ -169,8 +172,49 @@ static partial class Program
             saved.Contains("# Preserve this comment") && File.ReadAllText(inherited).Contains("DeadZone=5"),
             "close writes only edited values as typed JSON into the mod profile and preserves inherited settings");
         window.Close();
+        CheckFailedIngameSave(mod, settings);
         CheckReportedIngameProfile(root, mod, inherited: true);
         CheckReportedIngameProfile(root, mod, inherited: false);
+        CheckLegacyIngameProfile(root, mod);
+    }
+
+    static void CheckFailedIngameSave(Mod mod, string settings)
+    {
+        var original = File.ReadAllText(settings);
+        using var model = new ModPropertiesViewModel(mod, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.IngameSettings);
+        var view = new ModPropertiesView { DataContext = model };
+        var owner = new Window();
+        owner.Show();
+        view.Show(owner);
+        var window = (Window)TopLevel.GetTopLevel(view)!;
+        var closed = false;
+        view.Closed += (_, _) => closed = true;
+        var page = (ModIngameSettingsViewModel)model.CurrentPage!;
+        WaitForIngameSettings(page);
+        var option = page.Groups.Single().Options.Single(item => item.Title == "Joystick Dead Zone");
+        option.Number = 19;
+
+        using (File.Open(settings, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            window.Close();
+            Pump();
+            Check(!closed && model.IsModalOpen && model.IsIngameSettingsSaveError, "a failed save keeps Mod Properties open and offers recovery");
+            var keep = view.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Keep Editing"));
+            Check(keep.IsVisible, "the save error shows a Keep Editing button");
+            keep.Command!.Execute(null);
+            Check(!model.IsModalOpen && option.Number == 19, "Keep Editing retains unsaved changes");
+
+            view.Close();
+            Pump();
+            var discard = view.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Discard Changes and Close"));
+            Check(discard.IsVisible && model.IsModalOpen, "a subsequent failed close offers to discard again");
+            discard.Command!.Execute(null);
+            Pump();
+            Check(closed, "discarding unsaved settings closes Mod Properties even while the profile is locked");
+        }
+
+        Check(File.ReadAllText(settings) == original, "discarding the draft leaves the profile untouched");
+        owner.Close();
     }
 
     static void CheckReportedIngameProfile(string root, Mod mod, bool inherited)
@@ -222,6 +266,32 @@ static partial class Program
         var profile = File.ReadAllText(Path.Combine(root, advertisedPath));
         Check(profile.Contains("DeadZone=15") && profile.Contains("Preserved=true") == inherited,
             inherited ? "FSO's reported profile is seeded from inherited settings" : "FSO's fresh profile contains only edited values");
+    }
+
+    static void CheckLegacyIngameProfile(string root, Mod mod)
+    {
+        var reply = new
+        {
+            version = 1, mod = "legacy-profile-1.2.3-DevEnv", in_game_options = true,
+            options = new[]
+            {
+                new { key = "Input.DeadZone", title = "Dead Zone", category = "Input", type = "range",
+                    range = new { min = 0, max = 45, integer = true }, current = 5, @default = 10 }
+            }
+        };
+        File.WriteAllText(Path.Combine(root, "fso-options.json"), JsonSerializer.Serialize(reply));
+        using var model = new ModPropertiesViewModel(mod, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.IngameSettings);
+        var view = new ModPropertiesView { DataContext = model };
+        var page = (ModIngameSettingsViewModel)model.CurrentPage!;
+        WaitForIngameSettings(page);
+        var option = page.Groups.Single().Options.Single();
+        Check(option.Number == 5, "an older GetOptions reply can still supply the current value");
+        option.Number = 18;
+        view.Close();
+        Pump();
+        var profile = File.ReadAllText(Path.Combine(root, "data", "legacy-profile_settings.ini"));
+        Check(profile.Contains("DeadZone=18") && profile.Contains("# Preserve this comment"),
+            "an older GetOptions reply falls back to the mod profile name and inherited settings");
     }
 
     static void WaitForIngameSettings(ModIngameSettingsViewModel page)

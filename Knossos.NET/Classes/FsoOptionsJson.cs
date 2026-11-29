@@ -36,7 +36,6 @@ internal sealed class FsoOption
     [JsonPropertyName("requires")] public string? Requires { get; init; }
     [JsonPropertyName("requires_text")] public string? RequiresText { get; init; }
     [JsonPropertyName("requires_support")] public string? RequiresSupport { get; init; }
-    [JsonPropertyName("restart_needed")] public bool RestartNeeded { get; init; }
 }
 
 public sealed class FsoOptionChoice
