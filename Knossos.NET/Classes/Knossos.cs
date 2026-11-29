@@ -1412,13 +1412,6 @@ namespace Knossos.NET
                 }
             }
 
-            if (!launch.UsesMultipleLibraries && launch.Roots.Count > 0)
-            {
-                cmdline += " -mod " + launch.GetLegacyModFlag(mod);
-            }
-
-            
-
             if (!KnUtils.IsAndroid && globalSettings.warnNewSettingsSystem && !CustomLauncher.IsCustomMode)
             {
                 try
@@ -1474,7 +1467,7 @@ namespace Knossos.NET
             }
 
             //Launch FSO!!!
-            var fsoResult = await FsoBootstrap.RunAsync(fsoBuild, fsoExecType, cmdline, mod.id, launch);
+            var fsoResult = await FsoBootstrap.RunAsync(fsoBuild, fsoExecType, cmdline, mod, launch);
 
             if (!fsoResult.IsSuccess)
             {

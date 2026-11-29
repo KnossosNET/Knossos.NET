@@ -12,10 +12,32 @@ namespace Knossos.NET.Classes
     {
         public string GetLegacyModFlag(Mod mod)
         {
-            return string.Join(",", Roots.Select(root => root.Path).Select(path => !mod.devMode && path == mod.fullPath
-                ? mod.folderName
-                : Path.GetRelativePath(WorkingFolder, path).TrimEnd('/', '\\')));
+            return string.Join(",", Roots.Select(root => GetLegacyRootPath(root, mod)));
         }
+
+        private string GetLegacyRootPath(FsoModRoot root, Mod? selected) =>
+            selected != null && !selected.devMode && root.Path == selected.fullPath
+                ? selected.folderName
+                : Path.GetRelativePath(WorkingFolder, root.Path).TrimEnd('/', '\\');
+
+        internal string? GetRootUserPath(FsoModRoot root, string modId)
+        {
+            var legacy = GetLegacyRootPath(root, root.Mod.id == modId ? root.Mod : null).Replace('\\', '/');
+            if (IsProfileRelativePath(legacy))
+                return legacy;
+
+            // A different library can produce an absolute path or a path with ".."
+            // against the launch working folder. Preserve the owner's package layout instead.
+            var modPath = Path.TrimEndingDirectorySeparator(root.Mod.fullPath);
+            var folder = Path.GetFileName(modPath);
+            var package = Path.GetRelativePath(modPath, root.Path);
+            var relative = (package == "." ? folder : Path.Combine(folder, package)).Replace('\\', '/');
+            return IsProfileRelativePath(relative) ? relative : null;
+        }
+
+        private static bool IsProfileRelativePath(string path) =>
+            path.Length != 0 && !Path.IsPathRooted(path) && !path.Contains(':') &&
+            !path.Split('/').Any(part => part is "." or "..");
 
         public static FsoModLaunch? Create(Mod mod, List<Mod> dependencies, bool standaloneServer)
         {

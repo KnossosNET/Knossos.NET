@@ -2,8 +2,6 @@ using Knossos.NET.Models;
 using System;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,54 +11,37 @@ namespace Knossos.NET.Classes
     internal static class FsoBootstrap
     {
         internal const string CommandLineOption = "-bootstrap";
-        private const string FileName = "bootstrap.json";
         private const int LatestSupportedVersion = 1;
         private static readonly SemaphoreSlim LaunchGate = new(1, 1);
-        private sealed record ManagedBootstrap(string Path, string Hash, string? PreviousHash)
-        {
-            public bool Owns(string hash) => Hash == hash || PreviousHash == hash;
-        }
 
         public static async Task<FsoResult> RunAsync(
-            FsoBuild build, FsoExecType executableType, string cmdline, string modId, FsoModLaunch launch)
+            FsoBuild build, FsoExecType executableType, string cmdline, Mod mod, FsoModLaunch launch)
         {
             await LaunchGate.WaitAsync().ConfigureAwait(false);
+            string? writtenPath = null;
             try
             {
                 var workingFolder = launch.WorkingFolder;
-                // Store ownership in the launcher data folder so it survives a restart
-                // or a change in which preferences directory the engine reports.
-                var registration = Path.Combine(KnUtils.GetKnossosDataFolderPath(), "managed-fso-bootstrap.json");
-                var managed = ReadRegistration(registration);
-                if (!launch.UsesMultipleLibraries)
-                {
-                    RemoveManagedBootstrap(managed, registration);
-                    return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
-                }
-
-                var wineArch = build.GetWineArchitecture(executableType);
                 var portableMode = KnUtils.SplitCmdLineFlags(cmdline)?.Any(flag =>
                     string.Equals(flag.Trim(), "portable_mode", StringComparison.OrdinalIgnoreCase)) == true;
                 var (maximumVersion, preferencesPath) = await build.GetBootstrapSupportAsync(executableType, workingFolder, portableMode)
                     .ConfigureAwait(false);
                 if (maximumVersion == 0)
                 {
-                    return new FsoResult(false, $"This mod uses content from multiple libraries, and FSO {build.version} does not report support for multiple libraries. " +
-                        "Select a compatible engine build or move the mod and its dependencies into the same library.");
+                    if (launch.UsesMultipleLibraries)
+                    {
+                        return new FsoResult(false, $"This mod uses content from multiple libraries, and FSO {build.version} does not report support for multiple libraries. " +
+                            "Select a compatible engine build or move the mod and its dependencies into the same library.");
+                    }
+
+                    if (launch.Roots.Count > 0)
+                        cmdline += " -mod " + launch.GetLegacyModFlag(mod);
+                    return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
                 }
 
+                var wineArch = build.GetWineArchitecture(executableType);
                 var path = await ResolveBootstrapPathAsync(preferencesPath, workingFolder, portableMode, wineArch)
                     .ConfigureAwait(false);
-                if (managed != null && !Knossos.LibraryPathComparer.Equals(managed.Path, path))
-                {
-                    RemoveManagedBootstrap(managed, registration);
-                    managed = null;
-                }
-
-                var existing = File.Exists(path) ? File.ReadAllText(path) : null;
-                var existingHash = existing == null ? null : GetHash(existing);
-                if (existingHash != null && managed?.Owns(existingHash) != true)
-                    return ExistingBootstrapError(path);
 
                 var roots = launch.Roots.Select(root => root.Path);
                 var winePaths = wineArch.HasValue
@@ -70,26 +51,21 @@ namespace Knossos.NET.Classes
                 var bootstrapArgumentPath = winePaths?[0] ?? path;
                 var rootPaths = winePaths != null ? winePaths[1..] : roots.Select(FormatEnginePath).ToArray();
                 var version = Math.Min(maximumVersion, LatestSupportedVersion);
-                var contents = SerializeManifest(version, modId, launch, rootPaths);
-                var current = new ManagedBootstrap(path, GetHash(contents), existingHash);
-                if (contents != existing)
-                {
-                    // Register both hashes before replacing the file. If interrupted,
-                    // the next launch can still recognize either version as its own.
-                    WriteFileAtomically(registration, JsonSerializer.Serialize(current));
-                    WriteFileAtomically(path, contents);
-                }
+                var contents = SerializeManifest(version, mod.id, launch, rootPaths);
+                WriteFileAtomically(path, contents);
+                writtenPath = path;
                 Log.Add(Log.LogSeverity.Information, "FsoBootstrap", "Used bootstrap file: " + path);
                 Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using bootstrap version: {version}");
-                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using mod ID: {modId}");
+                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using mod ID: {mod.id}");
                 Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using roots (in order, count: {rootPaths.Length})");
                 for (var index = 0; index < rootPaths.Length; index++)
                     Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Root {index + 1}: {rootPaths[index]}");
 
                 var result = await build.RunFSO(executableType, cmdline, workingFolder, bootstrapPath: bootstrapArgumentPath)
                     .ConfigureAwait(false);
-                if (!result.IsSuccess)
-                    RemoveManagedBootstrap(current, registration);
+                // The editor can reuse this exact file when it invokes Run FreeSpace.
+                if (result.IsSuccess)
+                    writtenPath = null;
                 return result;
             }
             catch (Exception ex)
@@ -99,6 +75,17 @@ namespace Knossos.NET.Classes
             }
             finally
             {
+                if (writtenPath != null)
+                {
+                    try
+                    {
+                        File.Delete(writtenPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Add(Log.LogSeverity.Warning, "FsoBootstrap", ex);
+                    }
+                }
                 LaunchGate.Release();
             }
         }
@@ -108,11 +95,13 @@ namespace Knossos.NET.Classes
             return JsonSerializer.Serialize(new
             {
                 version,
-                mod_id = modId,
+                // A retail launch with no mods keeps the default FSO profile.
+                mod_id = modId == "FS2" && launch.Roots.Count == 0 ? null : modId,
                 workfolder = (string?)null,
                 roots = launch.Roots.Select((root, index) => new
                 {
                     path = rootPaths[index],
+                    user_path = launch.GetRootUserPath(root, modId),
                     metadata = new
                     {
                         id = root.Mod.id,
@@ -123,10 +112,6 @@ namespace Knossos.NET.Classes
                 })
             });
         }
-
-        private static FsoResult ExistingBootstrapError(string path) =>
-            new(false, "There is a bootstrap.json at " + path +
-                " that Knossos did not create. Move that file out of FSO's preferences folder before launching this mod.");
 
         private static async Task<string> ResolveBootstrapPathAsync(
             string? reportedPath, string workingFolder, bool portableMode, FsoExecArch? wineArch)
@@ -168,28 +153,11 @@ namespace Knossos.NET.Classes
         }
 
         private static string GetBootstrapPath(string preferencesFolder, string workingFolder) =>
-            Path.GetFullPath(Path.Combine(preferencesFolder, FileName), Path.GetFullPath(workingFolder));
+            Path.GetFullPath(Path.Combine(preferencesFolder, "bootstrap", $"bootstrap-{Guid.NewGuid():N}.json"),
+                Path.GetFullPath(workingFolder));
 
         private static string FormatEnginePath(string path) =>
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)).Replace(Path.DirectorySeparatorChar, '/');
-
-        private static string GetHash(string contents) =>
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
-
-        private static ManagedBootstrap? ReadRegistration(string registration) => File.Exists(registration)
-            ? JsonSerializer.Deserialize<ManagedBootstrap>(File.ReadAllText(registration))
-            : null;
-
-        private static void RemoveManagedBootstrap(ManagedBootstrap? managed, string registration)
-        {
-            if (managed == null)
-                return;
-
-            if (File.Exists(managed.Path) && managed.Owns(GetHash(File.ReadAllText(managed.Path))))
-                File.Delete(managed.Path);
-
-            File.Delete(registration);
-        }
 
         private static void WriteFileAtomically(string path, string contents)
         {
@@ -198,7 +166,7 @@ namespace Knossos.NET.Classes
             try
             {
                 File.WriteAllText(temporary, contents);
-                File.Move(temporary, path, overwrite: true);
+                File.Move(temporary, path);
             }
             finally
             {
