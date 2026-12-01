@@ -373,7 +373,7 @@ namespace Knossos.NET.Models
         /// Gets private mods from nebula and display them on UI
         /// </summary>
         /// <param name="cancellationToken"></param>
-        private static async Task LoadPrivateMods(CancellationTokenSource? cancellationToken)
+        public static async Task LoadPrivateMods(CancellationTokenSource? cancellationToken = null)
         {
             try
             {
@@ -392,7 +392,8 @@ namespace Knossos.NET.Models
                             var isInstalled = Knossos.GetInstalledBuildsList(mod.id)?.FirstOrDefault(b => b.version == mod.version);
                             if (isInstalled == null)
                             {
-                                Dispatcher.UIThread.Invoke(() => FsoBuildsViewModel.Instance?.AddBuildToUi(new FsoBuild(mod)), DispatcherPriority.Background);
+                                //UpdateBuildUI replaces an existing entry, so this can run again after a later login
+                                Dispatcher.UIThread.Invoke(() => FsoBuildsViewModel.Instance?.UpdateBuildUI(new FsoBuild(mod)), DispatcherPriority.Background);
                             }
                             else
                             {
