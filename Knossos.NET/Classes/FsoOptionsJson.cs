@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -53,6 +54,8 @@ internal sealed class FsoOptionRange
 
 internal static class FsoOptionsFile
 {
+    private static readonly char[] LineSeparators = { '\r', '\n' };
+
     internal static string ResolvePath(string preferencesPath, string modList)
     {
         const string globalFile = "fs2_open.ini";
@@ -96,21 +99,27 @@ internal static class FsoOptionsFile
             // file is writable before replacing it, since FSO also inherits from a read-only profile.
             using var writable = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
         }
-        var lines = File.Exists(source) ? File.ReadAllLines(source).ToList() : new List<string>();
+        var bytes = File.Exists(source) ? File.ReadAllBytes(source) : Array.Empty<byte>();
+        var bom = Encoding.UTF8.GetPreamble();
+        var bomLength = bytes.AsSpan().StartsWith(bom) ? bom.Length : 0;
+        // Use a reversible byte mapping so the original INI can contain legacy text or UTF-8.
+        var lines = SplitLines(Encoding.Latin1.GetString(bytes, bomLength, bytes.Length - bomLength));
+        var lineEnding = lines.FirstOrDefault(line => line.Ending.Length != 0).Ending ?? Environment.NewLine;
 
         foreach (var (key, json) in changes)
         {
-            var dot = key.IndexOf('.');
-            var section = key[..dot];
-            var entry = key[(dot + 1)..];
+            var encodedKey = EncodeIniText(key);
+            var dot = encodedKey.IndexOf('.');
+            var section = encodedKey[..dot];
+            var entry = encodedKey[(dot + 1)..];
             var insertAt = -1;
             var inSection = false;
             var replaced = false;
             // FSO strips comment characters before decoding the JSON, even inside quotes.
-            var value = entry + "=" + json.Replace(";", "\\u003b").Replace("#", "\\u0023");
+            var value = entry + "=" + EncodeIniText(json.Replace(";", "\\u003b").Replace("#", "\\u0023"));
             for (var index = 0; index < lines.Count; index++)
             {
-                var line = lines[index];
+                var (line, ending) = lines[index];
                 var comment = line.IndexOfAny(new[] { ';', '#' });
                 var content = (comment >= 0 ? line[..comment] : line).Trim();
                 if (content.StartsWith('[') && content.IndexOf(']') is var closing && closing > 1)
@@ -120,7 +129,7 @@ internal static class FsoOptionsFile
                 }
                 else if (inSection && content.IndexOf('=') is var equals && equals > 0 && content[..equals] == entry)
                 {
-                    lines[index] = comment >= 0 ? value + " " + line[comment..] : value;
+                    lines[index] = (comment >= 0 ? value + " " + line[comment..] : value, ending);
                     replaced = true;
                     break;
                 }
@@ -129,23 +138,55 @@ internal static class FsoOptionsFile
             if (replaced) continue;
             if (insertAt < 0)
             {
-                if (lines.Count > 0 && lines[^1].Length > 0) lines.Add(string.Empty);
-                lines.Add("[" + section + "]");
+                if (lines.Count > 0 && lines[^1].Text.Length > 0) lines.Add((string.Empty, lineEnding));
+                lines.Add(("[" + section + "]", lineEnding));
                 insertAt = lines.Count;
             }
-            lines.Insert(insertAt, value);
+            lines.Insert(insertAt, (value, lineEnding));
         }
 
         Directory.CreateDirectory(directory);
         var temporary = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            File.WriteAllLines(temporary, lines);
+            using (var stream = File.Create(temporary))
+            {
+                stream.Write(bytes.AsSpan(0, bomLength));
+                using var writer = new StreamWriter(stream, Encoding.Latin1);
+                for (var index = 0; index < lines.Count; index++)
+                {
+                    var (line, ending) = lines[index];
+                    writer.Write(line);
+                    writer.Write(ending.Length == 0 && index + 1 < lines.Count ? lineEnding : ending);
+                }
+            }
             File.Move(temporary, path, overwrite: true);
         }
         finally
         {
             File.Delete(temporary);
         }
+    }
+
+    private static string EncodeIniText(string text) => Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));
+
+    private static List<(string Text, string Ending)> SplitLines(string text)
+    {
+        var lines = new List<(string Text, string Ending)>();
+        for (var start = 0; start < text.Length;)
+        {
+            var end = text.IndexOfAny(LineSeparators, start);
+            if (end < 0)
+            {
+                lines.Add((text[start..], string.Empty));
+                break;
+            }
+
+            var next = end + 1;
+            if (text[end] == '\r' && next < text.Length && text[next] == '\n') next++;
+            lines.Add((text[start..end], text[end..next]));
+            start = next;
+        }
+        return lines;
     }
 }

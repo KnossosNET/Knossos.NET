@@ -282,7 +282,9 @@ namespace Knossos.NET.ViewModels
                 FsoExecType.QtFredDebug => IsQtFredDebugAvailable,
                 _ => false
             };
-            if (available) Knossos.PlayMod(mod, type, vrMode: vrMode);
+            if (!available) return;
+            if (type is FsoExecType.Release or FsoExecType.Debug && !owner.SaveIngameSettings(closing: false)) return;
+            Knossos.PlayMod(mod, type, vrMode: vrMode);
         }
 
         [RelayCommand]

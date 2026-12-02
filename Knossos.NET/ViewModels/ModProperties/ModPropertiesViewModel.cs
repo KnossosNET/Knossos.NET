@@ -257,7 +257,7 @@ namespace Knossos.NET.ViewModels
             if (options != null && ReferenceEquals(CurrentPage, options)) options.SaveSettings();
         }
 
-        internal bool SaveIngameSettings()
+        internal bool SaveIngameSettings(bool closing)
         {
             try
             {
@@ -268,7 +268,7 @@ namespace Knossos.NET.ViewModels
             {
                 Log.Add(Log.LogSeverity.Error, "ModProperties.SaveIngameSettings", ex);
                 ShowMessage("Unable to save in-game settings", ex.Message);
-                IsIngameSettingsSaveError = true;
+                IsIngameSettingsSaveError = closing;
                 return false;
             }
         }

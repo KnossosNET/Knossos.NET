@@ -36,6 +36,7 @@
       <StackPanel Spacing="4" Margin="4,0,0,4">
         <TextBlock Classes="heading" Text="Ingame Settings"/>
         <TextBlock Classes="muted" Text="{Binding BuildLabel}" TextWrapping="Wrap" FontSize="16"/>
+        <TextBlock Classes="muted" Text="Close FreeSpace Open before changing these settings." TextWrapping="Wrap" FontSize="13"/>
       </StackPanel>
       <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="3" Foreground="{DynamicResource FuturisticAccent}"/>
       <Border Classes="surface" IsVisible="{Binding HasMessage}" Padding="14">

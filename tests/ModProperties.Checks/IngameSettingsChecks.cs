@@ -4,12 +4,21 @@ using Avalonia.VisualTree;
 using Knossos.NET.Models;
 using Knossos.NET.ViewModels;
 using Knossos.NET.Views;
+using System.Text;
 using System.Text.Json;
 
 static partial class Program
 {
     static bool AnswerFsoQuery(string[] args)
     {
+        if (args.Length > 0 && args[0] == "-parse_cmdline_only" && File.Exists("test-play-profile"))
+        {
+            var profile = File.ReadAllText("test-play-profile");
+            File.WriteAllText("test-play-started.tmp", File.Exists(profile) ? File.ReadAllText(profile) : string.Empty);
+            File.Move("test-play-started.tmp", "test-play-started");
+            return true;
+        }
+
         if (args.Length < 2 || (args[0] != "-get_flags" && args[0] != "-get_options")) return false;
         File.AppendAllLines("fso-queries.log", new[] { JsonSerializer.Serialize(args) });
         if (args[0] == "-get_flags")
@@ -52,7 +61,9 @@ static partial class Program
         Directory.CreateDirectory(mod.fullPath);
         var inherited = Path.Combine(root, "fs2_open.ini");
         var settings = Path.Combine(root, "data", "test-mod_settings.ini");
-        File.WriteAllText(inherited, "# Preserve this comment\n[Graphics]\nUntouched=\"existing\"\n[Input]\nDeadZone=5\n");
+        const string untouched = "# Preserve this comment\n[Graphics]\r\nUntouched=\"existing\"\r\n[Player]\nCallsign=José";
+        var inheritedBytes = Encoding.Latin1.GetBytes("[Input]\r\nDeadZone=5 ; Réglage\r\n" + untouched);
+        File.WriteAllBytes(inherited, inheritedBytes);
         var reply = new
         {
             version = 1,
@@ -105,6 +116,9 @@ static partial class Program
         navigation.Command.Execute(navigation.CommandParameter);
         WaitForIngameSettings(page);
         Check(page.Groups.Single().Name == "Input" && !page.HasMessage, "valid flags v2 JSON with exit code 1 still loads the options");
+        Check(view.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+            text.IsVisible && text.Text == "Close FreeSpace Open before changing these settings."),
+            "the settings page shows the running-game notice inline");
         var group = page.Groups.Single();
         var expander = view.GetVisualDescendants().OfType<Expander>().Single(item => ReferenceEquals(item.DataContext, group));
         var wasExpanded = Knossos.NET.Knossos.globalSettings.expandedIngameSettingsCategories.Contains(group.Name);
@@ -140,7 +154,7 @@ static partial class Program
         Check(range.Number == 24, "the futuristic settings page binds its range control to the draft");
         device.SelectedChoice = device.Choices.Single(choice => choice.Display == "Flight stick");
         sensitivity.Number = 1;
-        Check(!File.Exists(settings), "editing creates no INI before Mod Properties closes");
+        Check(!File.Exists(settings), "editing alone creates no INI");
         var preview = window.CaptureRenderedFrame();
         preview?.Save(Path.Combine(output, "ingame-settings.png"));
         preview?.Dispose();
@@ -166,16 +180,40 @@ static partial class Program
         model.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.Information);
         view.Close();
         Pump();
-        var saved = File.ReadAllText(settings);
-        Check(saved.Contains("DeadZone=24") && saved.Contains("Device.Primary=\"Stick\\u00231\\u003bPro\"") &&
-            saved.Contains("Sensitivity=1.0") && !saved.Contains("Locked=") && saved.Contains("Untouched=\"existing\"") &&
-            saved.Contains("# Preserve this comment") && File.ReadAllText(inherited).Contains("DeadZone=5"),
-            "close writes only edited values as typed JSON into the mod profile and preserves inherited settings");
+        var saved = Encoding.Latin1.GetString(File.ReadAllBytes(settings));
+        Check(saved.Contains("DeadZone=24 ; Réglage\r\n") && saved.Contains("Device.Primary=\"Stick\\u00231\\u003bPro\"") &&
+            saved.Contains("Sensitivity=1.0") && !saved.Contains("Locked=") && saved.EndsWith(untouched, StringComparison.Ordinal) &&
+            File.ReadAllBytes(inherited).SequenceEqual(inheritedBytes),
+            "close writes the edited JSON values and preserves inherited legacy bytes and line endings");
         window.Close();
         CheckFailedIngameSave(mod, settings);
+        CheckIngameSaveBeforeLaunch(root, mod, settings);
         CheckReportedIngameProfile(root, mod, inherited: true);
         CheckReportedIngameProfile(root, mod, inherited: false);
         CheckLegacyIngameProfile(root, mod);
+    }
+
+    static void CheckIngameSaveBeforeLaunch(string root, Mod mod, string settings)
+    {
+        File.WriteAllText(Path.Combine(root, "test-play-profile"), settings);
+        using var model = new ModPropertiesViewModel(mod, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.IngameSettings);
+        var page = (ModIngameSettingsViewModel)model.CurrentPage!;
+        WaitForIngameSettings(page);
+        page.Groups.Single().Options.Single(option => option.Title == "Joystick Dead Zone").Number = 31;
+        model.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.Information);
+
+        var warn = Knossos.NET.Knossos.globalSettings.warnNewSettingsSystem;
+        try
+        {
+            Knossos.NET.Knossos.globalSettings.warnNewSettingsSystem = false;
+            model.Information.LaunchCommand.Execute("Release");
+            var started = Path.Combine(root, "test-play-started");
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!File.Exists(started) && DateTime.UtcNow < deadline) Pump();
+            Check(File.Exists(started) && File.ReadAllText(started).Contains("DeadZone=31"),
+                "the game launched by Play sees the pending settings as soon as it starts");
+        }
+        finally { Knossos.NET.Knossos.globalSettings.warnNewSettingsSystem = warn; }
     }
 
     static void CheckFailedIngameSave(Mod mod, string settings)
@@ -222,7 +260,9 @@ static partial class Program
         var folder = inherited ? "inherited-profile" : "fresh-profile";
         var preferences = Path.Combine(root, folder);
         Directory.CreateDirectory(preferences);
-        File.WriteAllText(Path.Combine(preferences, "fs2_open.ini"), "[Graphics]\nPreserved=true\n");
+        var utf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+        const string seed = "[Input]\nDeadZone=7\n[Graphics]\nPreserved=true\nCallsign=José\n";
+        File.WriteAllText(Path.Combine(preferences, "fs2_open.ini"), seed, utf8Bom);
         var advertisedPath = Path.Combine(folder, "data", "engine-picked.ini");
         var reply = new
         {
@@ -263,9 +303,18 @@ static partial class Program
         options["Dead Zone"].Number = 15;
         view.Close();
         Pump();
-        var profile = File.ReadAllText(Path.Combine(root, advertisedPath));
-        Check(profile.Contains("DeadZone=15") && profile.Contains("Preserved=true") == inherited,
-            inherited ? "FSO's reported profile is seeded from inherited settings" : "FSO's fresh profile contains only edited values");
+        var profile = File.ReadAllBytes(Path.Combine(root, advertisedPath));
+        if (inherited)
+        {
+            var expected = utf8Bom.GetPreamble().Concat(utf8Bom.GetBytes(seed.Replace("DeadZone=7", "DeadZone=15")));
+            Check(profile.SequenceEqual(expected), "the inherited profile retains its UTF-8 BOM and updates the first section in place");
+        }
+        else
+        {
+            var text = Encoding.UTF8.GetString(profile);
+            Check(text.Contains("DeadZone=15") && !text.Contains("Preserved=true"),
+                "FSO's fresh profile contains only edited values");
+        }
     }
 
     static void CheckLegacyIngameProfile(string root, Mod mod)
