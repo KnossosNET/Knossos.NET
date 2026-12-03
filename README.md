@@ -45,6 +45,17 @@ Exec type options:<br />
 The "Settings" window on a mod displays the Command Line to play that mod directly via Quick Launch. You can copy that Quick Launch Command Line and use it to create a shortcut to easily launch that mod. <br />
 
 <br /><br />
+## **Launching FSO Across Libraries**<br />
+
+Knossos.NET resolves the selected mod, dependencies and enabled developer packages before launching FSO. It queries the selected game or editor executable with `-get_flags json_v2` and uses bootstrap whenever the executable reports a compatible `bootstrap_version`, including for single-library launches. Builds without bootstrap support can launch content from one library using `-mod`. Launching content from several libraries requires a compatible build.
+
+For each bootstrap launch, Knossos.NET writes a separate JSON manifest and passes its absolute path with `-bootstrap`. Each root describes the directory to mount, the profile-relative `user_path` and the owning mod. The root order follows the launcher’s mod and package resolution so dependencies or DLC can intentionally override content from the selected mod. The selected mod still owns the settings and default write location. The legacy `-mod` fallback uses its first entry as the primary mod.
+
+The manifest is written under the effective FSO preferences directory, in `bootstrap/bootstrap-<id>.json`. An editor can reuse its original manifest when running FreeSpace, even after another mod is launched. Failed launches clean up their own manifests. Successful launches leave the small manifest files in place.
+
+See the [multi-library design](https://github.com/KnossosNET/Knossos.NET/issues/480) and the [FSO bootstrap documentation](https://github.com/scp-fs2open/fs2open.github.com/pull/8086).
+
+<br /><br />
 ## **Tool Quick Launch:**<br />
 You can launch installed mod development tools with a Command Line argument (just like how you can launch mods with QuickLaunch).<br />
 KnossosNET.exe -tool {tool-id}
