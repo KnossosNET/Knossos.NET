@@ -22,46 +22,27 @@ namespace Knossos.NET.Classes
             try
             {
                 var workingFolder = launch.WorkingFolder;
-                var portableMode = KnUtils.SplitCmdLineFlags(cmdline)?.Any(flag =>
-                    string.Equals(flag.Trim(), "portable_mode", StringComparison.OrdinalIgnoreCase)) == true;
+                var portableMode = LaunchCommandLine.SplitArguments(cmdline).Contains("-portable_mode", StringComparer.OrdinalIgnoreCase);
                 var (maximumVersion, preferencesPath) = await build.GetBootstrapSupportAsync(executableType, workingFolder, portableMode)
                     .ConfigureAwait(false);
                 if (maximumVersion == 0)
                 {
                     if (launch.UsesMultipleLibraries)
                     {
-                        return new FsoResult(false, $"This mod uses content from multiple libraries, and FSO {build.version} does not report support for multiple libraries. " +
-                            "Select a compatible engine build or move the mod and its dependencies into the same library.");
+                        return new FsoResult(false, UnsupportedLibraryMessage(build));
                     }
 
                     if (launch.Roots.Count > 0)
-                        cmdline += " -mod " + launch.GetLegacyModFlag(mod);
+                        cmdline += " -mod " + LaunchCommandLine.Quote(launch.GetLegacyModFlag(mod), windows: true);
                     return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
                 }
 
                 var wineArch = build.GetWineArchitecture(executableType);
-                var path = await ResolveBootstrapPathAsync(preferencesPath, workingFolder, portableMode, wineArch)
+                var manifest = await WriteManifestAsync(maximumVersion, preferencesPath, portableMode, wineArch, mod, launch)
                     .ConfigureAwait(false);
+                writtenPath = manifest.Path;
 
-                var roots = launch.Roots.Select(root => root.Path);
-                var winePaths = wineArch.HasValue
-                    ? await Wine.ConvertPathsAsync(workingFolder, wineArch.Value, toWindows: true,
-                        roots.Prepend(path).Select(Path.GetFullPath).ToArray()).ConfigureAwait(false)
-                    : null;
-                var bootstrapArgumentPath = winePaths?[0] ?? path;
-                var rootPaths = winePaths != null ? winePaths[1..] : roots.Select(FormatEnginePath).ToArray();
-                var version = Math.Min(maximumVersion, LatestSupportedVersion);
-                var contents = SerializeManifest(version, mod.id, launch, rootPaths);
-                WriteFileAtomically(path, contents);
-                writtenPath = path;
-                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", "Used bootstrap file: " + path);
-                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using bootstrap version: {version}");
-                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using mod ID: {mod.id}");
-                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using roots (in order, count: {rootPaths.Length})");
-                for (var index = 0; index < rootPaths.Length; index++)
-                    Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Root {index + 1}: {rootPaths[index]}");
-
-                var result = await build.RunFSO(executableType, cmdline, workingFolder, bootstrapPath: bootstrapArgumentPath)
+                var result = await build.RunFSO(executableType, cmdline, workingFolder, bootstrapPath: manifest.ArgumentPath)
                     .ConfigureAwait(false);
                 // The editor can reuse this exact file when it invokes Run FreeSpace.
                 if (result.IsSuccess)
@@ -75,19 +56,42 @@ namespace Knossos.NET.Classes
             }
             finally
             {
-                if (writtenPath != null)
-                {
-                    try
-                    {
-                        File.Delete(writtenPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Add(Log.LogSeverity.Warning, "FsoBootstrap", ex);
-                    }
-                }
+                if (writtenPath != null) DeleteManifest(writtenPath);
                 LaunchGate.Release();
             }
+        }
+
+        internal static string UnsupportedLibraryMessage(FsoBuild build) =>
+            $"This mod uses content from multiple libraries, and FSO {build.version} does not report support for multiple libraries. " +
+            "Select a compatible engine build or move the mod and its dependencies into the same library.";
+
+        internal static async Task<(string Path, string ArgumentPath)> WriteManifestAsync(int maximumVersion,
+            string? preferencesPath, bool portableMode, FsoExecArch? wineArch, Mod mod, FsoModLaunch launch)
+        {
+            var workingFolder = launch.WorkingFolder;
+            var path = await ResolveBootstrapPathAsync(preferencesPath, workingFolder, portableMode, wineArch)
+                .ConfigureAwait(false);
+            var roots = launch.Roots.Select(root => root.Path);
+            var winePaths = wineArch.HasValue
+                ? await Wine.ConvertPathsAsync(workingFolder, wineArch.Value, toWindows: true,
+                    roots.Prepend(path).Select(Path.GetFullPath).ToArray()).ConfigureAwait(false)
+                : null;
+            var rootPaths = winePaths != null ? winePaths[1..] : roots.Select(FormatEnginePath).ToArray();
+            var version = Math.Min(maximumVersion, LatestSupportedVersion);
+            WriteFileAtomically(path, SerializeManifest(version, mod.id, launch, rootPaths));
+            Log.Add(Log.LogSeverity.Information, "FsoBootstrap", "Used bootstrap file: " + path);
+            Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using bootstrap version: {version}");
+            Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using mod ID: {mod.id}");
+            Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Using roots (in order, count: {rootPaths.Length})");
+            for (var index = 0; index < rootPaths.Length; index++)
+                Log.Add(Log.LogSeverity.Information, "FsoBootstrap", $"Root {index + 1}: {rootPaths[index]}");
+            return (path, winePaths?[0] ?? path);
+        }
+
+        internal static void DeleteManifest(string path)
+        {
+            try { File.Delete(path); }
+            catch (Exception ex) { Log.Add(Log.LogSeverity.Warning, "FsoBootstrap", ex); }
         }
 
         private static string SerializeManifest(int version, string modId, FsoModLaunch launch, string[] rootPaths)

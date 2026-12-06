@@ -877,6 +877,7 @@ static partial class Program
     static void Main(string[] args)
     {
         if (CaptureBootstrapLaunch(args)) return;
+        if (AnswerFsoQuery(args)) return;
         AppBuilder.Configure<CheckApplication>().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).UseSkia().WithInterFont().SetupWithoutStarting();
         var output = Path.GetFullPath(Path.Combine("artifacts", "mod-versions-checks", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(output);
@@ -884,7 +885,8 @@ static partial class Program
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
         else if (args.Contains("--libraries")) LibraryChecks(output);
         else if (args.Contains("--missing-dependency")) MissingDependencyChecks(output);
-        else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); }
+        else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
+        else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

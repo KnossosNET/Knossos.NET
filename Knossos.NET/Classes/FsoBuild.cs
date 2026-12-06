@@ -242,7 +242,8 @@ namespace Knossos.NET.Models
                     Log.Add(Log.LogSeverity.Error, "FsoBuild.RunFSO()", "Could not find a executable type for the requested fso build :" + executableType.ToString() + " Requested Type: " + executableType);
                     return new FsoResult(false, "Could not find a executable type for the requested fso build :" + executableType.ToString() + " Requested Type: " + executableType);
                 }
-                var launchCmdline = bootstrapPath == null ? cmdline : AppendBootstrapArgument(cmdline, bootstrapPath);
+                var launchCmdline = bootstrapPath == null ? cmdline :
+                    $"{cmdline} {FsoBootstrap.CommandLineOption} {LaunchCommandLine.Quote(bootstrapPath, windows: true)}";
                 Log.Add(Log.LogSeverity.Information, "FsoBuild.RunFSO()", "Used cmdLine : " + launchCmdline);
 #if ANDROID
                 AndroidHelper.LaunchFSO(execPath, workingFolder, cmdline, bootstrapPath);
@@ -286,30 +287,55 @@ namespace Knossos.NET.Models
             }
         }
 
-        private static string AppendBootstrapArgument(string cmdline, string bootstrapPath)
-        {
-            var arguments = new StringBuilder(cmdline).Append(' ').Append(FsoBootstrap.CommandLineOption).Append(" \"");
-            // Escape backslashes immediately before a quote in ProcessStartInfo.Arguments.
-            var backslashes = 0;
-            foreach (var character in bootstrapPath)
-            {
-                if (character == '"')
-                    arguments.Append('\\', backslashes + 1);
-                arguments.Append(character);
-                backslashes = character == '\\' ? backslashes + 1 : 0;
-            }
-            return arguments.Append('\\', backslashes).Append('"').ToString();
-        }
-
         /// <summary>
         /// Get FSO flags structure of this build using the JSON format V1
         /// </summary>
         /// <returns>A FlagsJsonV1 structure or null if failed</returns>
         public Task<FlagsJsonV1?> GetFlagsV1Async() => GetFlagsV1Async(CancellationToken.None);
 
+        public async Task<FlagsJsonV1?> GetFlagsV1Async(CancellationToken cancellationToken, bool showErrors = true)
+        {
+            var executable = GetExecutablePath(GetExecutable(FsoExecType.Flags))
+                ?? GetGameQueryExecutable();
+            if (executable == null)
+            {
+                Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlagsV1", "No executable found for " + this);
+                return null;
+            }
+
+            try
+            {
 #if ANDROID
-        private static readonly SemaphoreSlim androidFlagsGate = new(1, 1);
+                const string format = "json_v2";
+#else
+                const string format = "json_v1";
 #endif
+                var result = await RunLauncherQueryAsync(executable, new[] { "-get_flags", format }, folderPath, cancellationToken)
+                    .ConfigureAwait(false);
+                var flags = ReadFlagsJson(result.Output);
+                if (flags != null) return flags;
+
+                if (KnUtils.IsLinux && (result.Error.Contains("fuse", StringComparison.OrdinalIgnoreCase)
+                    || result.Output.Contains("fuse", StringComparison.OrdinalIgnoreCase)) && !_flagErrorOneWarn && showErrors)
+                {
+                    _flagErrorOneWarn = true;
+                    const string message = "libfuse is missing! FSO AppImages needs fuse to run. Install with:\n" +
+                        "Ubuntu/Debian: sudo apt install libfuse2\nFedora: sudo dnf install fuse\nArch: sudo pacman -S fuse2";
+                    await Dispatcher.UIThread.InvokeAsync(async () => await MessageBox.Show(MainWindow.instance, message,
+                        "Unable to run FSO", MessageBox.MessageBoxButtons.OK));
+                }
+                var legacyFlags = Path.Combine(folderPath, "flags.lch");
+                if (File.Exists(legacyFlags)) File.Delete(legacyFlags);
+                Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlagsV1",
+                    $"FSO exited with code {result.ExitCode} without flags JSON.\n{result.Error}\n{result.Output}");
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlagsV1", ex); }
+            return null;
+        }
+
+        internal string? GetGameQueryExecutable() => GetExecutablePath(GetExecutable(FsoExecType.Release))
+            ?? GetExecutablePath(GetExecutable(FsoExecType.Debug));
 
         internal FsoExecArch? GetWineArchitecture(FsoExecType executableType)
         {
@@ -321,25 +347,14 @@ namespace Knossos.NET.Models
             FsoExecType executableType, string workingFolder, bool portableMode)
         {
             var executable = GetExecutable(executableType);
-            var fullpath = GetExecutablePath(executable);
-            if (fullpath == null)
-                return (0, null);
+            var path = GetExecutablePath(executable);
+            if (path == null) return (0, null);
+
             try
             {
-                var (output, _, _) = await ReadFlagsAsync(fullpath, "json_v2", workingFolder,
-                    portableMode, CancellationToken.None, executable?.useWine == true ? executable.arch : null)
-                    .ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(output) ||
-                    output.Contains("OUTPUT TYPE NOT SUPPORTED", StringComparison.OrdinalIgnoreCase))
-                    return (0, null);
-
-                var root = ParseFlagsJson(output);
-                var prefPath = root.TryGetProperty("pref_path", out var preferences) &&
-                               preferences.ValueKind == JsonValueKind.String ? preferences.GetString() : null;
-                var maximumVersion = root.TryGetProperty("bootstrap_version", out var bootstrapVersion) &&
-                                     bootstrapVersion.ValueKind == JsonValueKind.Number &&
-                                     bootstrapVersion.TryGetInt32(out var version) && version > 0 ? version : 0;
-                return (maximumVersion, prefPath);
+                var flags = await GetFlagsV2Async(path, workingFolder, portableMode, CancellationToken.None,
+                    executable?.useWine == true ? executable.arch : null, includePrefix: true).ConfigureAwait(false);
+                return (flags?.BootstrapVersion ?? 0, flags?.pref_path);
             }
             catch (Exception ex)
             {
@@ -348,131 +363,168 @@ namespace Knossos.NET.Models
             }
         }
 
-        public async Task<FlagsJsonV1?> GetFlagsV1Async(CancellationToken cancellationToken, bool showErrors = true)
+        internal async Task<FlagsJsonV1?> GetFlagsV2Async(string executable, string workingFolder, bool portableMode,
+            CancellationToken token, FsoExecArch? wineArch = null, bool includePrefix = false)
         {
-            var executable = GetExecutable(FsoExecType.Flags);
-            var fullpath = GetExecutablePath(executable);
-            if (fullpath == null)
-            {
-                executable = GetExecutable(FsoExecType.Release);
-                fullpath = GetExecutablePath(executable);
-            }
-            if (fullpath == null)
-            {
-                executable = GetExecutable(FsoExecType.Debug);
-                fullpath = GetExecutablePath(executable);
-            }
-            if (fullpath == null)
-            {
-                Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlags()", "Unable to find a valid executable for this build: " + this.ToString());
-                return null;
-            }
-
-            Log.Add(Log.LogSeverity.Information, "FsoBuild.GetFlags()", "Getting FSO Flags from file: " + fullpath);
-            string output = string.Empty;
-            try
-            {
-                var (result, stderr, exitCode) = await ReadFlagsAsync(fullpath, "json_v1", folderPath,
-                    false, cancellationToken).ConfigureAwait(false);
-                output = result;
-                if (KnUtils.IsLinux && !result.Contains("{"))
-                {
-                    // Possible missing dependency libraries on Linux, such as libfuse for AppImages.
-                    var errorMsg = $"FSO exited with code {exitCode}\n\nStdout:\n{output}\n\nStderr:\n{stderr}";
-                    Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlagsV1()", errorMsg);
-                    if (stderr.Contains("fuse", StringComparison.OrdinalIgnoreCase) || output.Contains("fuse", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var libfuseError = "libfuse is missing! FSO AppImages needs fuse to run. Install with:\n" +
-                            "Ubuntu/Debian: sudo apt install libfuse2\n" +
-                            "Fedora: sudo dnf install fuse\n" +
-                            "Arch: sudo pacman -S fuse2";
-                        Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlagsV1()", libfuseError);
-                        if (!_flagErrorOneWarn && showErrors)
-                        {
-                            _flagErrorOneWarn = true;
-                            await Dispatcher.UIThread.InvokeAsync(async () => { await MessageBox.Show(MainWindow.instance, libfuseError, "Unable to run FSO", MessageBox.MessageBoxButtons.OK); });
-                        }
-                    }
-                    else
-                    {
-                        _flagErrorOneWarn = true;
-                    }
-                    return null;
-                }
-                if (KnUtils.IsAndroid && string.IsNullOrWhiteSpace(result))
-                    return null;
-                return ParseFlagsJson(result).Deserialize<FlagsJsonV1>();
-            }
-            catch (OperationCanceledException) { return null; }
-            catch (JsonException exJson)
-            {
-                //json failed try to see if it exported a binary
-                if(File.Exists(folderPath+Path.DirectorySeparatorChar+"flags.lch"))
-                {
-                    Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlagsV1()", "FSO build "+ this +" seems to be below the minimum supported version (3.8.1) and does not support exporting flags as Json.");
-                    File.Delete(folderPath + Path.DirectorySeparatorChar + "flags.lch");
-                }
-                else
-                {
-                    Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlags()", exJson);
-                    Log.Add(Log.LogSeverity.Error, "FSO EXE OUTPUT ", output);
-                }
-                return null;
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "FsoBuild.GetFlags()", ex);
-                Log.Add(Log.LogSeverity.Error, "FSO EXE OUTPUT ", output);
-                return null;
-            }
+            var args = new List<string> { "-get_flags", "json_v2" };
+            if (portableMode) args.Add("-portable_mode");
+            var result = await RunLauncherQueryAsync(executable, args, workingFolder, token, useLaunchEnvironment: true,
+                wineArch: wineArch, includePrefix: includePrefix).ConfigureAwait(false);
+            // FSO can print valid flags and exit with 1 because the command-line handler stops normal startup.
+            if (result.Output.Contains("OUTPUT TYPE NOT SUPPORTED", StringComparison.OrdinalIgnoreCase)) return null;
+            var flags = ReadFlagsJson(result.Output);
+            if (flags != null || result.ExitCode == 0)
+                return flags;
+            throw new IOException(QueryError(result, "get_flags"));
         }
 
-        private static JsonElement ParseFlagsJson(string output)
+        internal async Task<FsoOptionsJson> GetOptionsAsync(string executable, string workingFolder, IReadOnlyList<string> launchArgs, CancellationToken token)
         {
-            // FSO can log a legacy configuration message before the JSON.
-            var start = output.IndexOf('{');
-            using var json = JsonDocument.Parse(start < 0 ? output : output[start..]);
-            return json.RootElement.Clone();
-        }
-
-        private static async Task<(string Output, string Error, int ExitCode)> ReadFlagsAsync(
-            string executablePath, string format, string workingFolder, bool portableMode, CancellationToken cancellationToken,
-            FsoExecArch? wineArch = null)
-        {
-            var forLaunch = format == "json_v2";
+            var args = new List<string> { "-get_options", "json_v1" };
+            args.AddRange(launchArgs);
+            var skipGpuProbe = args.Contains("-get_options_no_gpu", StringComparer.OrdinalIgnoreCase);
 #if ANDROID
-            // Android already uses json_v2 for the flags shown in the launcher.
-            await androidFlagsGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // The Android query activity does not run the game's graphics surface.
+            if (!skipGpuProbe) args.Add("-get_options_no_gpu");
+            skipGpuProbe = true;
+#endif
+            LauncherQueryResult result;
             try
             {
-                var output = await AndroidHelper.GetFlagsStringFSOAsync(executablePath,
-                    workingFolder: forLaunch ? workingFolder : null, portableMode: portableMode).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                return (output, string.Empty, 0);
+                result = await Query().ConfigureAwait(false);
             }
-            finally
+            catch (TimeoutException ex) when (!skipGpuProbe)
             {
-                androidFlagsGate.Release();
+                result = new LauncherQueryResult(string.Empty, ex.Message, -1);
             }
+            var options = ReadOptions(result);
+            if (options != null) return options;
+            if (!skipGpuProbe)
+            {
+                // A driver may fail during the windowless GPU probe. Retry with the rest of the query intact.
+                args.Add("-get_options_no_gpu");
+                result = await Query().ConfigureAwait(false);
+                options = ReadOptions(result);
+            }
+            return options ?? throw new IOException(QueryError(result, "get_options"));
+
+            Task<LauncherQueryResult> Query() => RunLauncherQueryAsync(executable, args, workingFolder, token, useLaunchEnvironment: true);
+            static FsoOptionsJson? ReadOptions(LauncherQueryResult reply) => reply.ExitCode == 0
+                ? ReadLauncherJson<FsoOptionsJson>(reply.Output, json => json.Version == 1 && json.Options != null) : null;
+        }
+
+        private static string QueryError(LauncherQueryResult result, string query)
+        {
+            var detail = string.IsNullOrWhiteSpace(result.Error) ? result.Output : result.Error;
+            var message = $"FSO did not return a valid {query} response (exit code {result.ExitCode}).";
+            if (string.IsNullOrWhiteSpace(detail)) return message;
+            Log.Add(Log.LogSeverity.Error, "FsoBuild." + query, message + "\n" + detail[..Math.Min(4096, detail.Length)].Trim());
+            return message + " See the Knossos log for details.";
+        }
+
+        private static FlagsJsonV1? ReadFlagsJson(string output) => ReadLauncherJson<FlagsJsonV1>(output,
+            flags => flags.version != null || flags.flags != null || flags.caps != null || flags.bootstrap_version != null);
+
+        private static T? ReadLauncherJson<T>(string output, Func<T, bool> isResponse) where T : class
+        {
+            var start = output.IndexOf('{');
+            var end = output.LastIndexOf('}');
+            if (start < 0 || end <= start) return null;
+            var response = Read(output.Substring(start, end - start + 1));
+            if (response != null) return response;
+            // Graphics drivers can print their own lines before or after the compact JSON reply.
+            foreach (var line in output.Split('\n'))
+            {
+                if (!line.TrimStart().StartsWith('{')) continue;
+                response = Read(line);
+                if (response != null) return response;
+            }
+            return null;
+
+            T? Read(string json)
+            {
+                try
+                {
+                    var item = JsonSerializer.Deserialize<T>(json);
+                    return item != null && isResponse(item) ? item : null;
+                }
+                catch (JsonException) { return null; }
+            }
+        }
+
+        private sealed record LauncherQueryResult(string Output, string Error, int ExitCode);
+
+        private static async Task<LauncherQueryResult> RunLauncherQueryAsync(string executable, IReadOnlyList<string> args,
+            string workingFolder, CancellationToken token, bool useLaunchEnvironment = false,
+            FsoExecArch? wineArch = null, bool includePrefix = false)
+        {
+#if ANDROID
+            var output = await AndroidHelper.QueryFSOAsync(executable, workingFolder, args, token).ConfigureAwait(false);
+            return new LauncherQueryResult(output, string.Empty, 0);
 #else
-            var args = (portableMode ? "-portable_mode " : "") + "-get_flags " + format;
-            ProcessStartInfo startInfo;
+            token.ThrowIfCancellationRequested();
+            var commandLine = string.Join(" ", args.Select(argument => LaunchCommandLine.Quote(argument, windows: true)));
+            ProcessStartInfo start;
             if (wineArch.HasValue)
             {
-                startInfo = await Wine.PrepareFred2Async(executablePath, args, workingFolder, wineArch.Value).ConfigureAwait(false);
+                start = await Wine.PrepareFred2Async(executable, commandLine, workingFolder, wineArch.Value).ConfigureAwait(false);
             }
             else
             {
-                if (KnUtils.IsLinux || KnUtils.IsMacOS)
-                    KnUtils.Chmod(executablePath, "+x");
-
-                startInfo = new ProcessStartInfo { WorkingDirectory = workingFolder };
-                SetProcessCommand(startInfo, executablePath, args, includePrefix: forLaunch);
-                SetProcessEnvironment(startInfo, includeGlobalVariables: forLaunch);
+                if (KnUtils.IsLinux || KnUtils.IsMacOS) KnUtils.Chmod(executable, "+x");
+                start = new ProcessStartInfo { WorkingDirectory = workingFolder };
+                if (includePrefix)
+                    SetProcessCommand(start, executable, commandLine, includePrefix: true);
+                else
+                {
+                    start.FileName = executable;
+                    foreach (var argument in args) start.ArgumentList.Add(argument);
+                }
+                SetProcessEnvironment(start, includeGlobalVariables: useLaunchEnvironment);
             }
-            // Preserve the JSON response when FSO would otherwise redirect stdout.
-            startInfo.Environment["FSO_KEEP_STDOUT"] = "1";
-            return await ReadProcessOutputAsync(startInfo, cancellationToken).ConfigureAwait(false);
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+            start.StandardOutputEncoding = new UTF8Encoding(false);
+            if (KnUtils.IsWindows || wineArch.HasValue || includePrefix) start.Environment["FSO_KEEP_STDOUT"] = "1";
+
+            token.ThrowIfCancellationRequested();
+            using var process = new Process { StartInfo = start };
+            process.Start();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            var exit = process.WaitForExitAsync();
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            try
+            {
+                await Task.WhenAll(exit, stdout, stderr).WaitAsync(timeout.Token).ConfigureAwait(false);
+                return new LauncherQueryResult(await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false), process.ExitCode);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+                {
+                    if (!process.HasExited) throw new IOException("Unable to stop the FSO launcher query.", ex);
+                }
+
+                try
+                {
+                    await exit.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                }
+                catch (TimeoutException ex)
+                {
+                    throw new IOException("The FSO launcher query did not exit after termination.", ex);
+                }
+
+                token.ThrowIfCancellationRequested();
+                throw new TimeoutException("Timed out waiting for the FSO launcher query.");
+            }
 #endif
         }
 

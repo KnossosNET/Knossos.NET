@@ -23,6 +23,7 @@ namespace Knossos.NET.ViewModels
         private bool UnCommitedChanges = false;
 
         internal bool IsAndroid { get; } = KnUtils.IsAndroid;
+        public VulkanDriverManagerViewModel? VulkanDrivers { get; } = KnUtils.IsAndroid ? new() : null;
 
         [ObservableProperty]
         private IReadOnlyList<string> libraryPaths = Array.Empty<string>();

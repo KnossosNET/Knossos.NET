@@ -10,6 +10,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Knossos.NET.Classes;
@@ -70,6 +72,21 @@ public static class AndroidHelper
     }
 
 #if ANDROID
+    private static readonly Lazy<VulkanDriverStore> VulkanDriverStorage = new(() =>
+        new VulkanDriverStore(Path.Combine(GetInternalAppFilesDir(), "vulkan-drivers"), (int)Build.VERSION.SdkInt));
+
+    internal static VulkanDriverStore? VulkanDrivers
+    {
+        get
+        {
+            var nativeDir = Application.Context.ApplicationInfo?.NativeLibraryDir;
+            return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 && !string.IsNullOrEmpty(nativeDir) &&
+                File.Exists(Path.Combine(nativeDir, "libfsovulkan.so")) &&
+                File.Exists(Path.Combine(nativeDir, "libmain_hook.so")) &&
+                File.Exists(Path.Combine(nativeDir, "libhook_impl.so")) ? VulkanDriverStorage.Value : null;
+        }
+    }
+
     /// <summary>
     /// App main storage inside the internal phone memory
     /// </summary>
@@ -255,6 +272,22 @@ public static class AndroidHelper
             if (args.Count > 0)
                 intent.PutStringArrayListExtra("fsoArgs", args);
 
+            try
+            {
+                var drivers = VulkanDrivers;
+                if (drivers?.GetActive() is { } driver)
+                {
+                    intent.PutExtra("vulkanDriverDirectory", drivers.GetDirectory(driver.Id));
+                    intent.PutExtra("vulkanDriverLibrary", driver.LibraryName);
+                    if (driver.PanVkCopyBack)
+                        intent.PutExtra("panVkCopyBack", true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Add(Log.LogSeverity.Warning, "AndroidHelper.LaunchFSO", ex);
+            }
+
             ctx.StartActivity(intent);
         }
         catch (Exception ex)
@@ -264,81 +297,79 @@ public static class AndroidHelper
         }
     }
 
-    /// <summary>
-    /// Gets FSO flags
-    /// </summary>
-    /// <param name="engineLibPath"></param>
-    /// <param name="timeoutMs"></param>
-    /// <returns>json string or empty string</returns>
-    public static async Task<string> GetFlagsStringFSOAsync(string engineLibPath, int timeoutMs = 30000,
-        string? workingFolder = null, bool portableMode = false)
+    private static readonly SemaphoreSlim queryGate = new(1, 1);
+
+    public static async Task<string> QueryFSOAsync(string engineLibPath, string workingFolder,
+        IReadOnlyList<string> args, CancellationToken token)
     {
+        var context = Application.Context;
+        var resultPath = Path.Combine(context.CacheDir!.AbsolutePath, "fso-query-" + Guid.NewGuid().ToString("N") + ".json");
+        await queryGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var ctx = Application.Context;
-            string dstAbiDir = System.IO.Path.Combine(ctx.FilesDir!.AbsolutePath, "natives");
-            var fi = new FileInfo(engineLibPath);
-            var folderPath = fi.Directory!.FullName;
-            if (!folderPath.EndsWith("/"))
-                folderPath += "/";
-            StageAllToInternal(folderPath, dstAbiDir);
-            var libName = fi.Name;
+            var engine = new FileInfo(engineLibPath);
+            var queryLibraries = Path.Combine(context.FilesDir!.AbsolutePath, "query-natives");
+            StageAllToInternal(engine.Directory!.FullName, queryLibraries);
+            var result = new TaskCompletionSource<IBinder?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var receiver = new QueryResultReceiver(result);
 
-            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var receiver = new FlagsResultReceiver(tcs);
-
-            var intent = new Intent();
-            intent.SetClassName(ctx, "com.knossosnet.knossosnet.FlagsActivity");
+            using var intent = new Intent();
+            intent.SetClassName(context, "com.knossosnet.knossosnet.FlagsActivity");
             intent.AddFlags(ActivityFlags.NewTask);
-            intent.PutExtra("engineLibName", System.IO.Path.Combine(dstAbiDir, libName));
-            if (workingFolder != null)
-                intent.PutExtra("workingFolder", workingFolder);
-
-            var args = new List<string> { "-get_flags", "json_v2" };
-            if (portableMode)
-                args.Insert(0, "-portable_mode");
-            intent.PutStringArrayListExtra("fsoArgs", args);
+            intent.PutExtra("engineLibName", Path.Combine(queryLibraries, engine.Name));
+            intent.PutExtra("workingFolder", workingFolder);
+            intent.PutExtra("resultPath", resultPath);
+            intent.PutStringArrayListExtra("fsoArgs", new List<string>(args));
             intent.PutExtra("flagsReceiver", receiver);
 
-            ctx.StartActivity(intent);
-
-            var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)).ConfigureAwait(false);
-            if (completed != tcs.Task)
+            token.ThrowIfCancellationRequested();
+            context.StartActivity(intent);
+            // Let the isolated process exit before another query loads the engine in it.
+            var process = await result.Task.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+            if (process != null)
             {
-                Log.Add(Log.LogSeverity.Error, "AndroidHelper.GetFlagsStringFSO", "Timeout waiting for fso flags (" + timeoutMs + "ms).");
-                return "";
+                using var death = new QueryProcessDeath();
+                try
+                {
+                    process.LinkToDeath(death, 0);
+                    await death.Completion.Task.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+                }
+                catch (RemoteException) { /* The query process already exited. */ }
             }
 
-            return await tcs.Task.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(resultPath)) throw new IOException("FSO exited without sending a launcher query result.");
+            return await File.ReadAllTextAsync(resultPath, token).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        finally
         {
-            Log.Add(Log.LogSeverity.Error, "AndroidHelper.GetFlagsStringFSO", ex);
+            try { File.Delete(resultPath); }
+            finally { queryGate.Release(); }
         }
-        return "";
     }
 
-    private sealed class FlagsResultReceiver : ResultReceiver
+    private sealed class QueryResultReceiver : ResultReceiver
     {
-        private readonly TaskCompletionSource<string> _tcs;
+        private readonly TaskCompletionSource<IBinder?> result;
 
-        public FlagsResultReceiver(TaskCompletionSource<string> tcs)
-            : base(new Handler(Looper.MainLooper!))
+        public QueryResultReceiver(TaskCompletionSource<IBinder?> result) : base(new Handler(Looper.MainLooper!))
         {
-            _tcs = tcs;
+            this.result = result;
         }
 
         protected override void OnReceiveResult(int resultCode, Bundle? resultData)
-        {
-            if (resultCode == (int)Result.Ok)
-                _tcs.TrySetResult(resultData?.GetString("flagsJson") ?? "");
-            else
-                _tcs.TrySetResult("");
-        }
+            => result.TrySetResult(resultData?.GetBinder("queryProcess"));
+    }
+
+    private sealed class QueryProcessDeath : Java.Lang.Object, IBinderDeathRecipient
+    {
+        public TaskCompletionSource<bool> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void BinderDied() => Completion.TrySetResult(true);
     }
 
 #else
     //Stubs
+    internal static VulkanDriverStore? VulkanDrivers => null;
     public static string? GetExternalAppFilesDir() => "";
     public static string GetInternalAppFilesDir() => "";
     internal static IReadOnlyList<AndroidLibraryVolume> GetLibraryVolumes() => Array.Empty<AndroidLibraryVolume>();
@@ -348,13 +379,11 @@ public static class AndroidHelper
     public static string GetDefaultFSODataDir() => "";
     public static string GetUpdateApkPath() => "";
     public static void LaunchFSO(string engineLibPath, string? workingFolder, string cmdline, string? bootstrapPath = null) {  }
-    public static Task<string> GetFlagsStringFSOAsync(string engineLibPath, int timeoutMs = 30000,
-        string? workingFolder = null, bool portableMode = false) => Task.FromResult(string.Empty);
 #endif
 
     internal static List<string> GetLaunchArguments(string cmdline, string? bootstrapPath)
     {
-        var args = new List<string>(cmdline.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var args = new List<string>(LaunchCommandLine.SplitArguments(cmdline));
         if (bootstrapPath != null)
         {
             // SDL receives an argv array. Keep the whole path in one entry, including any spaces.

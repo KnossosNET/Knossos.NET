@@ -1376,32 +1376,9 @@ namespace Knossos.NET
                 }
             }
 
-            /* Build the cmdline, take in consideration systemcmd, globalcmd, modcmd(with user changes if any) */
-            var modCmd = KnUtils.SplitCmdLineFlags(mod.GetModCmdLine())?.ToList();
-            var systemCmd = KnUtils.SplitCmdLineFlags(Knossos.globalSettings.GetSystemCMD(fsoBuild));
-            var globalCmd = KnUtils.SplitCmdLineFlags(Knossos.globalSettings.globalCmdLine);
-
             if(!standaloneServer)
             {
-                if (!mod.modSettings.ignoreGlobalCmd)
-                {
-                    if (modCmd != null && modCmd.Any() && !globalSettings.noSystemCMD)
-                    {
-                        foreach(var flag in modCmd.ToList())
-                        {
-                            if(GlobalSettings.SystemFlags.Contains(flag.ToLower().Trim().Split(' ')[0]))
-                                modCmd.Remove(flag);
-                        }
-                    }
-                    if (!globalSettings.noSystemCMD)
-                        cmdline = KnUtils.CmdLineBuilder(cmdline, systemCmd);
-                    cmdline = KnUtils.CmdLineBuilder(cmdline, globalCmd);
-                }
-                cmdline = KnUtils.CmdLineBuilder(cmdline, modCmd?.ToArray());
-                if (inSingleTCMode && CustomLauncher.CustomCmdlineArray != null && CustomLauncher.CustomCmdlineArray.Any())
-                {
-                    cmdline = KnUtils.CmdLineBuilder(cmdline, CustomLauncher.CustomCmdlineArray);
-                }
+                cmdline = ApplyModLaunchFlags(cmdline, mod, fsoBuild);
             }
             else
             {
@@ -1474,6 +1451,33 @@ namespace Knossos.NET
                 Log.Add(Log.LogSeverity.Error, "Knossos.PlayMod()", fsoResult.ErrorMessage);
                 await MessageBox.Show(MainWindow.instance, fsoResult.ErrorMessage, "Error launching mod", MessageBox.MessageBoxButtons.OK);
             }
+        }
+
+        internal static string ApplyModLaunchFlags(string cmdline, Mod mod, FsoBuild build)
+        {
+            var modCmd = KnUtils.SplitCmdLineFlags(mod.GetModCmdLine())?.ToList();
+            var systemCmd = KnUtils.SplitCmdLineFlags(globalSettings.GetSystemCMD(build));
+            var globalCmd = KnUtils.SplitCmdLineFlags(globalSettings.globalCmdLine);
+            if (!mod.modSettings.ignoreGlobalCmd)
+            {
+                if (modCmd != null && modCmd.Any() && !globalSettings.noSystemCMD)
+                {
+                    foreach(var flag in modCmd.ToList())
+                    {
+                        if(GlobalSettings.SystemFlags.Contains(flag.ToLower().Trim().Split(' ')[0]))
+                            modCmd.Remove(flag);
+                    }
+                }
+                if (!globalSettings.noSystemCMD)
+                    cmdline = KnUtils.CmdLineBuilder(cmdline, systemCmd);
+                cmdline = KnUtils.CmdLineBuilder(cmdline, globalCmd);
+            }
+            cmdline = KnUtils.CmdLineBuilder(cmdline, modCmd?.ToArray());
+            if (inSingleTCMode && CustomLauncher.CustomCmdlineArray != null && CustomLauncher.CustomCmdlineArray.Any())
+            {
+                cmdline = KnUtils.CmdLineBuilder(cmdline, CustomLauncher.CustomCmdlineArray);
+            }
+            return cmdline;
         }
 
         /// <summary>

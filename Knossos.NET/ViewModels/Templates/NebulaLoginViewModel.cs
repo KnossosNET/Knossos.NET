@@ -112,6 +112,7 @@ namespace Knossos.NET.ViewModels
             }
             else
             {
+                await Nebula.LoadPrivateMods();
                 UpdateUI();
             }
         }
