@@ -31,7 +31,7 @@ namespace Knossos.NET.ViewModels
             [ObservableProperty]
             internal string updateTooltip = "";
             [ObservableProperty]
-            internal string description = "";
+            internal bool descriptionExpanded;
             [ObservableProperty]
             public Tool tool;
             public Tool? repo;
@@ -40,7 +40,6 @@ namespace Knossos.NET.ViewModels
             public ToolItem(Tool tool, DevToolManagerViewModel? toolMgr) 
             { 
                 this.tool = tool;
-                Description = tool.description + "\n\n\nLast Updated: " + tool.lastUpdate;
                 IsInstalled = tool.isInstalled;
                 if (Tool.isFavorite)
                     FavoriteColor = Brushes.Yellow;

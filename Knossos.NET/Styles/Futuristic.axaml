@@ -210,4 +210,31 @@
   <Style Selector=".Futuristic StackPanel.narrow Button.thumbnail">
     <Setter Property="Padding" Value="0"/>
   </Style>
+  <Style Selector=".Futuristic TabControl.editorTabs > TabItem">
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticMuted}"/>
+    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="MinHeight" Value="32"/>
+  </Style>
+  <Style Selector=".Futuristic TabControl.editorTabs > TabItem:selected">
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
+  <Style Selector=".Futuristic TabControl.editorTabs.primaryTabs > TabItem">
+    <Setter Property="FontSize" Value="26"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Padding" Value="16,8"/>
+    <Setter Property="MinHeight" Value="50"/>
+  </Style>
+  <Style Selector=".Futuristic TextBox.editorField">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+  </Style>
+  <Style Selector=".EditorWorkspace Button">
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="Padding" Value="10,6"/>
+  </Style>
+  <Style Selector=".EditorWorkspace TextBlock.heading">
+    <Setter Property="FontSize" Value="18"/>
+  </Style>
 </Styles>

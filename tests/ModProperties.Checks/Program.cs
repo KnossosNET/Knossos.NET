@@ -886,6 +886,7 @@ static partial class Program
         else if (args.Contains("--libraries")) LibraryChecks(output);
         else if (args.Contains("--missing-dependency")) MissingDependencyChecks(output);
         else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
+        else if (args.Contains("--developer-editor")) DeveloperEditorChecks(output);
         else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }

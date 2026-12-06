@@ -1,12 +1,9 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes;
 using Knossos.NET.Models;
 using Knossos.NET.Views;
-using Knossos.NET.ViewModels;
 using System;
-using System.Collections.ObjectModel;
 using System.Linq;
-using Avalonia.Controls;
 using Avalonia.Threading;
 using System.Globalization;
 using System.Collections.Generic;
@@ -18,274 +15,241 @@ namespace Knossos.NET.ViewModels
     /// </summary>
     public partial class DeveloperModsViewModel : ViewModelBase
     {
-        private enum SortType
-        {
-            Default,
-            Name,
-            Mod_Type,
-            Update_Date
-        }
-
-        public int sortSelectedIndex = 0;
-        internal int SortSelectedIndex
-        {
-            get => sortSelectedIndex;
-            set
-            {
-                if (value != sortSelectedIndex)
-                {
-                    this.SetProperty(ref sortSelectedIndex, value);
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        try
-                        {
-                            CloseEditor();
-                            List<Mod>? tempList = null;
-                            switch (value)
-                            {
-                                case (int)SortType.Default: tempList = Mods.OrderBy(x => x.folderName).ToList(); break;
-                                case (int)SortType.Name: tempList = Mods.OrderBy(x => x.title).ToList(); break;
-                                case (int)SortType.Update_Date: tempList = Mods.OrderByDescending(x => x.lastUpdate != null ? DateTime.Parse(x.lastUpdate, CultureInfo.InvariantCulture) : DateTime.MinValue)
-                                                                .ThenBy(x => x.title).ToList(); break;
-                                case (int)SortType.Mod_Type: tempList = Mods.OrderBy(x => x.type.ToString()).ThenBy(x => x.title).ToList(); break;
-                            }
-                            if (tempList != null)
-                            {
-                                for (int i = 0; i < tempList.Count(); i++)
-                                {
-                                    Mods.Move(Mods.IndexOf(tempList[i]), i);
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Add(Log.LogSeverity.Error, "DevelopersModsViewModel.ChangeSort()", ex);
-                        }
-                    }, DispatcherPriority.Background);
-                    Knossos.globalSettings.devModSort = value;
-                    Knossos.globalSettings.Save(false);
-                }
-            }
-        }
-
-        [ObservableProperty]
-        public ObservableCollection<ComboBoxItem> sortBoxItems = new ObservableCollection<ComboBoxItem>();
+        private enum SortType { Default, Name, ModType, UpdateDate }
 
         public static DeveloperModsViewModel? Instance;
+        private readonly List<Mod> projects = new();
+        private bool updatingList;
+        private bool scanningLibrary;
+
+        internal string[] SortOptions { get; } = { "Folder", "Name", "Type", "Last updated" };
+        internal string[] FilterOptions { get; } = { "All", "Mod", "TC", "Engine", "DLC" };
+
         [ObservableProperty]
-        internal ObservableCollection<Mod> mods = new ObservableCollection<Mod>();
+        internal IReadOnlyList<Mod> visibleMods = Array.Empty<Mod>();
         [ObservableProperty]
         internal DevModEditorViewModel? modEditor;
         [ObservableProperty]
-        internal NebulaLoginViewModel nebulaLoginVM = new NebulaLoginViewModel();
+        internal NebulaLoginViewModel nebulaLoginVM = new();
         [ObservableProperty]
-        internal DevToolManagerViewModel devToolManager = new DevToolManagerViewModel();
+        internal DevToolManagerViewModel devToolManager = new();
+        [ObservableProperty]
+        internal string searchText = string.Empty;
+        [ObservableProperty]
+        internal int filterIndex;
         internal bool ToolsAvailable { get; } = !KnUtils.IsAndroid;
+        internal bool HasVisibleMods => VisibleMods.Count > 0;
+        internal bool HasEditor => ModEditor != null;
+
         [ObservableProperty]
         public string latestStable = string.Empty;
         [ObservableProperty]
         public string latestNightly = string.Empty;
-
         [ObservableProperty]
-        public bool nightlyInstalled = false;
+        public bool nightlyInstalled;
         [ObservableProperty]
-        public bool stableInstalled = false;
+        public bool stableInstalled;
 
-        internal int tabIndex = 0;
+        private int tabIndex;
         internal int TabIndex
         {
             get => tabIndex;
             set
             {
-                if (value != tabIndex)
-                {
-                    this.SetProperty(ref tabIndex, value);
-                    if (tabIndex == 0) //MODS
-                    {
-                    }
-                    if (tabIndex == 1) //Tools
-                    {
-                        if (ToolsAvailable)
-                            DevToolManager.LoadTools();
-                    }
-                    if (tabIndex == 2) //Nebula Login
-                    {
-                        NebulaLoginVM.UpdateUI();
-                    }
-                }
+                if (!SetProperty(ref tabIndex, value)) return;
+                if (value == 1 && ToolsAvailable) DevToolManager.LoadTools();
+                if (value == 2) NebulaLoginVM.UpdateUI();
             }
         }
 
-        internal int selectedIndex = -1;
-        internal int SelectedIndex
+        private int sortSelectedIndex;
+        internal int SortSelectedIndex
         {
-            get
-            {
-                return selectedIndex;
-            }
+            get => sortSelectedIndex;
             set
             {
-                if (selectedIndex != value || ModEditor == null)
-                {
-                    if (value >= 0)
-                        this.SetProperty(ref selectedIndex, value);
-                    else
-                        selectedIndex = 0;
-
-                    if (Mods.Count > selectedIndex)
-                    {
-                        if(ModEditor == null)
-                            ModEditor = new DevModEditorViewModel();
-                        ModEditor.StartModEditor(Mods[selectedIndex]);
-                    }
-                }
+                if (value < 0 || value >= SortOptions.Length || !SetProperty(ref sortSelectedIndex, value)) return;
+                RefreshList();
+                Knossos.globalSettings.devModSort = value;
+                Knossos.globalSettings.Save(false);
             }
         }
 
-        /// <summary>
-        /// Fill the mod sorting combobox
-        /// </summary>
-        private void FillSortBox()
+        private Mod? selectedMod;
+        internal Mod? SelectedMod
         {
-            foreach(var e in Enum.GetValues(typeof(SortType)))
+            get => selectedMod;
+            set
             {
-                Dispatcher.UIThread.Invoke(() =>
-                {
-                    var cmb = new ComboBoxItem();
-                    cmb.Tag = e;
-                    cmb.Content = e.ToString()?.Replace("_"," ");
-                    SortBoxItems.Add(cmb);
-                }, DispatcherPriority.Background);
+                if (scanningLibrary || updatingList || value == null || !VisibleMods.Contains(value)) return;
+                if (SetProperty(ref selectedMod, value)) OpenProject(value);
             }
         }
 
         public DeveloperModsViewModel()
         {
             Instance = this;
-            FillSortBox();
         }
 
-        /// <summary>
-        /// On entering devmodetab check the sorting is the last selected one
-        /// </summary>
+        partial void OnSearchTextChanged(string value) => RefreshList();
+        partial void OnFilterIndexChanged(int value) => RefreshList();
+        partial void OnVisibleModsChanged(IReadOnlyList<Mod> value) => OnPropertyChanged(nameof(HasVisibleMods));
+        partial void OnModEditorChanged(DevModEditorViewModel? value) => OnPropertyChanged(nameof(HasEditor));
+
         public void MaybeChangeSorting()
         {
-            if (TabIndex == 0 && Knossos.globalSettings.devModSort != SortSelectedIndex)
+            if (TabIndex == 0) SortSelectedIndex = Knossos.globalSettings.devModSort;
+        }
+
+        private void OpenProject(Mod project)
+        {
+            if (ModEditor?.ProjectId == project.id) return;
+
+            var editor = new DevModEditorViewModel(project);
+            SetEditor(editor);
+        }
+
+        private void SetEditor(DevModEditorViewModel? editor)
+        {
+            var previous = ModEditor;
+            ModEditor = editor;
+            previous?.Dispose();
+        }
+
+        private void RefreshList(int? replacementIndex = null)
+        {
+            var words = SearchText?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+            var filter = FilterIndex > 0 && FilterIndex < FilterOptions.Length ? FilterOptions[FilterIndex] : null;
+            var matches = projects.Where(mod =>
+                (filter == null || string.Equals(mod.type?.ToString(), filter, StringComparison.OrdinalIgnoreCase))
+                && words.All(word => mod.title.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+                                  || mod.id.Contains(word, StringComparison.OrdinalIgnoreCase)));
+
+            var ordered = (SortType)SortSelectedIndex switch
             {
-                SortSelectedIndex = Knossos.globalSettings.devModSort;
+                SortType.Name => matches.OrderBy(mod => mod.title, StringComparer.CurrentCultureIgnoreCase),
+                SortType.ModType => matches.OrderBy(mod => mod.type?.ToString(), StringComparer.OrdinalIgnoreCase)
+                                           .ThenBy(mod => mod.title, StringComparer.CurrentCultureIgnoreCase),
+                SortType.UpdateDate => matches.OrderByDescending(mod =>
+                    DateTime.TryParse(mod.lastUpdate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                        ? date : DateTime.MinValue).ThenBy(mod => mod.title, StringComparer.CurrentCultureIgnoreCase),
+                _ => matches.OrderBy(mod => mod.folderName, StringComparer.CurrentCultureIgnoreCase)
+            };
+
+            updatingList = true;
+            try
+            {
+                VisibleMods = ordered.ToArray();
+                var selection = VisibleMods.FirstOrDefault(mod => mod.id == ModEditor?.ProjectId);
+                if (selection == null && ModEditor == null && VisibleMods.Count > 0 && !scanningLibrary)
+                {
+                    selection = VisibleMods[Math.Clamp(replacementIndex ?? 0, 0, VisibleMods.Count - 1)];
+                    OpenProject(selection);
+                }
+
+                selectedMod = selection;
+                OnPropertyChanged(nameof(SelectedMod));
+            }
+            finally
+            {
+                updatingList = false;
             }
         }
 
-        /// <summary>
-        /// Close Mod Editor
-        /// </summary>
-        public void CloseEditor()
+        public void AddMod(Mod mod)
         {
-            ModEditor = null;
-            if (Mods.Count > 0)
+            if (mod.modSource != ModSource.nebula) return;
+            UpdateProject(mod.id, mod.type, mod);
+        }
+
+        public void RefreshProject(string modId, ModType? type)
+        {
+            if (!Dispatcher.UIThread.CheckAccess())
             {
-                SelectedIndex = 0;
+                Dispatcher.UIThread.Post(() => RefreshProject(modId, type));
+                return;
+            }
+            if (projects.Any(mod => mod.id == modId)) UpdateProject(modId, type);
+            ModEditor?.RefreshLaunchActions();
+        }
+
+        private void UpdateProject(string modId, ModType? type, Mod? added = null)
+        {
+            var index = projects.FindIndex(mod => mod.id == modId);
+            var versions = DevModEditorViewModel.GetInstalledVersions(modId, type);
+            if (added != null && versions.All(mod => mod.version != added.version))
+            {
+                versions.Add(added);
+                versions.Sort(Mod.CompareVersion);
+            }
+            // Prefer published versions as the row representative, since DevEnv has no release date.
+            var representative = versions.LastOrDefault(mod => mod.version != "999.0.0-DevEnv") ?? versions.LastOrDefault();
+            var editor = ModEditor?.ProjectId == modId ? ModEditor : null;
+            int? replacementIndex = null;
+
+            if (representative == null)
+            {
+                if (index < 0) return;
+                if (editor != null)
+                {
+                    replacementIndex = VisibleMods.ToList().FindIndex(mod => mod.id == modId);
+                    SetEditor(null);
+                }
+                projects.RemoveAt(index);
+                DevModEditorViewModel.ForgetVersion(modId);
             }
             else
             {
-                SelectedIndex = -1;
+                if (index < 0) projects.Add(representative);
+                else projects[index] = representative;
+                editor?.RefreshVersions(versions);
             }
-            GC.Collect();
+
+            RefreshList(replacementIndex);
         }
 
-
-        /// <summary>
-        /// Updates the Version Manager Version List
-        /// If modid is passed it will be only be updated IF loaded mod id matches the modid
-        /// </summary>
-        /// <param name="modid"></param>
-        public void UpdateVersionManager(string? modid = null)
+        public void UpdateVersionManager(string? modId = null)
         {
-            ModEditor?.UpdateVersionManager(modid); 
+            if (!Dispatcher.UIThread.CheckAccess())
+            {
+                Dispatcher.UIThread.Post(() => UpdateVersionManager(modId));
+                return;
+            }
+            if (modId == null || ModEditor?.ProjectId == modId)
+                ModEditor?.VersionsView?.RefreshVersionList();
         }
 
-        /// <summary>
-        /// If the mod editor is open this will refresh the listed build options in the Fso Settings tabs
-        /// </summary>
         public void UpdateListedFsoBuildVersionsInEditor()
         {
-            ModEditor?.UpdateFsoSettingsComboBox();
+            if (Dispatcher.UIThread.CheckAccess())
+                ModEditor?.UpdateFsoSettingsComboBox();
+            else
+                Dispatcher.UIThread.Post(UpdateListedFsoBuildVersionsInEditor);
         }
 
-        /// <summary>
-        /// Resets the mod editor
-        /// Reloads the currently loaded mod in editor if it matches the passed id, null for always
-        /// </summary>
-        /// <param name="modid"></param>
-        public void ResetModEditor(string? modid = null)
+        public void ResetModEditor(string? modId = null)
         {
-            if (ModEditor != null && ( modid == null || modid == ModEditor.ActiveVersion.id))
-            {
-                ModEditor = new DevModEditorViewModel();
-                ModEditor.StartModEditor(Mods[selectedIndex]);
-            }
+            var editor = ModEditor;
+            if (editor != null && (modId == null || editor.ProjectId == modId))
+                RefreshProject(editor.ProjectId, editor.ActiveVersion.type);
         }
 
-        /// <summary>
-        /// Delete a mod from the Dev Mod list
-        /// </summary>
-        /// <param name="modid"></param>
-        public void DeleteMod(string modid)
-        {
-            var mod = Mods.FirstOrDefault(m=>m.id == modid);
-            if(mod != null)
-                Mods.Remove(mod);
-        }
-
-        /// <summary>
-        /// Add a mod to the Dev Mod list
-        /// Only one version can exist in this list at any given time
-        /// </summary>
-        /// <param name="mod"></param>
-        public void AddMod(Mod mod)
-        {
-            try
-            {
-                var exist = Mods.FirstOrDefault(m => m.id == mod.id);
-                if (exist == null)
-                {
-                    if(mod.modSource == ModSource.nebula)
-                        Mods.Add(mod);
-                }
-                else
-                {
-                    //Do not consider DevEnv versions here because they dont have a proper "last update" date for the sorting
-                    //So always replace them if a normal version is found and ignore it if picked up later
-                    if (exist.version == "999.0.0-DevEnv" || mod.version != "999.0.0-DevEnv" && SemanticVersion.Compare(exist.version, mod.version) < 1)
-                    {
-                        var index = Mods.IndexOf(exist);
-                        if (index != -1)
-                        {
-                            Mods.RemoveAt(index);
-                            Mods.Insert(index, mod);
-                        }
-                    }
-                    if (ModEditor != null && ModEditor.ActiveVersion.id == mod.id)
-                    {
-                        ModEditor.AddModToList(mod);
-                    }
-                }
-            }catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "DeveloperModsViewModel.AddMod()", ex);
-            }
-        }
-
-        /// <summary>
-        /// Clear view
-        /// </summary>
-        /// <exception cref="NotImplementedException"></exception>
         internal void ClearView()
         {
-            Mods.Clear();
-            CloseEditor();
+            projects.Clear();
+            SetEditor(null);
+            RefreshList();
         }
 
+        internal void BeginLibraryScan() => scanningLibrary = true;
+
+        internal void EndLibraryScan()
+        {
+            if (!scanningLibrary) return;
+            scanningLibrary = false;
+            RefreshList();
+            ModEditor?.RefreshLaunchActions();
+        }
         /* Buttons */
 
         /// <summary>

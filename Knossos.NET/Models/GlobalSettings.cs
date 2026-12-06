@@ -160,6 +160,8 @@ namespace Knossos.NET.Models
         public Decompressor decompressor { get; set; } = Decompressor.Auto;
         [JsonPropertyName("dev_mod_sort")]
         public int devModSort { get; set; } = 0;
+        [JsonPropertyName("dev_editor_versions")]
+        public Dictionary<string, string> devEditorVersions { get; set; } = new(StringComparer.Ordinal);
         [JsonPropertyName("auto_update_fso_builds")]
         public AutoUpdateFsoBuilds autoUpdateBuilds { get; set; } = new AutoUpdateFsoBuilds();
         [JsonPropertyName("warn_new_settings_system")]
@@ -652,7 +654,8 @@ namespace Knossos.NET.Models
             {
                 if (File.Exists(KnUtils.GetKnossosDataFolderPath() + Path.DirectorySeparatorChar + "settings.json"))
                 {
-                    using FileStream jsonFile = File.OpenRead(KnUtils.GetKnossosDataFolderPath() + Path.DirectorySeparatorChar + "settings.json");
+                    using FileStream jsonFile = new(Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json"),
+                        FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                     var tempSettings = JsonSerializer.Deserialize<GlobalSettings>(jsonFile)!;
                     jsonFile.Close();
                     if (tempSettings != null)
@@ -688,6 +691,7 @@ namespace Knossos.NET.Models
                         deleteUploadedFiles = tempSettings.deleteUploadedFiles;
                         decompressor = tempSettings.decompressor;
                         devModSort = tempSettings.devModSort;
+                        devEditorVersions = tempSettings.devEditorVersions ?? new(StringComparer.Ordinal);
                         autoUpdateBuilds = tempSettings.autoUpdateBuilds;
                         noSystemCMD = tempSettings.noSystemCMD;
                         prefixCMD = tempSettings.prefixCMD;
@@ -962,6 +966,29 @@ namespace Knossos.NET.Models
 
         private static readonly object settingsWriteLock = new();
 
+        internal string? GetDeveloperVersion(string id)
+        {
+            lock (settingsWriteLock)
+                return devEditorVersions.GetValueOrDefault(id);
+        }
+
+        internal void SetDeveloperVersion(string id, string? version)
+        {
+            lock (settingsWriteLock)
+            {
+                if (version == null)
+                {
+                    if (!devEditorVersions.Remove(id)) return;
+                }
+                else
+                {
+                    if (devEditorVersions.GetValueOrDefault(id) == version) return;
+                    devEditorVersions[id] = version;
+                }
+                if (!TrySave(false)) pendingChangesOnAppClose = true;
+            }
+        }
+
         internal bool TrySave(bool writeIni)
         {
             SetCustomModeValues();
@@ -991,17 +1018,7 @@ namespace Knossos.NET.Models
                         : null;
 
                     var settingsPath = Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json");
-                    var temporaryPath = settingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    try
-                    {
-                        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(this, options), new UTF8Encoding(false));
-                        File.Move(temporaryPath, settingsPath, overwrite: true);
-                    }
-                    finally
-                    {
-                        if (File.Exists(temporaryPath))
-                            File.Delete(temporaryPath);
-                    }
+                    AtomicTextFile.Write(settingsPath, JsonSerializer.Serialize(this, options));
                 }
                 Log.Add(Log.LogSeverity.Information, "GlobalSettings.Save()", "Global settings have been saved.");
                 pendingChangesOnAppClose = false;

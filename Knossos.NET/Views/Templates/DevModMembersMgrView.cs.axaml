@@ -1,40 +1,31 @@
-<UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-             x:Class="Knossos.NET.Views.DevModMembersMgrView"
-	         xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:DevModMembersMgrViewModel">
-
-	<Design.DataContext>
-		<vm:DevModMembersMgrViewModel/>
-	</Design.DataContext>
-
-	<ScrollViewer Background="{StaticResource BackgroundColorSecondary}">
-		<StackPanel IsEnabled="{Binding ButtonsEnabled}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-			<WrapPanel IsVisible="{Binding !Loading}" Margin="20">
-				<Button Command="{Binding NewMember}" Classes="Primary"  Content="Add Member"/>
-				<Button Command="{Binding Save}" Classes="Accept" Margin="20,0,0,0" Content="Save Changes"/>
-			</WrapPanel>
-			<Label IsVisible="{Binding Loading}" FontSize="32" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">Loading...</Label>
-			<ListBox IsVisible="{Binding !Loading}" ItemsSource="{Binding MemberItems}">
-				<ListBox.ItemTemplate>
-					<DataTemplate>
-						<Grid ColumnDefinitions="*,Auto,Auto">
-							<Label IsVisible="{Binding !IsEnabled}" ToolTip.Tip="You can not change your own permissions!" Margin="5" Grid.Column="0" FontSize="20" Content="{Binding ModMember.user}"/>
-							<TextBox ToolTip.Tip="User Nebula Username" IsReadOnly="{Binding IsReadOnly}" IsVisible="{Binding IsEnabled}" Margin="5" Grid.Column="0" FontSize="20" Text="{Binding ModMember.user}"/>
-							<ComboBox IsEnabled="{Binding IsEnabled}" ToolTip.Tip="User Access" Margin="5" Width="200" FontSize="20" HorizontalAlignment="Right" Grid.Column="1" SelectedIndex="{Binding RoleIndex}" ItemsSource="{Binding RoleItems}"/>
-							<Button IsEnabled="{Binding IsEnabled}" Margin="50,5,5,5" FontSize="20" ToolTip.Tip="Remove User" Command="{Binding Delete}" Grid.Column="2" Classes="Cancel" HorizontalAlignment="Right" Content="X"/>
-						</Grid>
-					</DataTemplate>
-				</ListBox.ItemTemplate>
-			</ListBox>
-			<TextBlock Margin="20" Width="400" TextWrapping="Wrap" IsVisible="{Binding ShowLoginError}" FontSize="20" Foreground="Red">
-				You must be logged in to Nebula to manage your mod development team.
-			</TextBlock>
-		</StackPanel>
-	</ScrollViewer>
-	
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             x:Class="Knossos.NET.Views.DevModMembersMgrView" x:DataType="vm:DevModMembersMgrViewModel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="8">
+    <WrapPanel IsVisible="{Binding !Loading}" IsEnabled="{Binding ButtonsEnabled}">
+      <Button Command="{Binding NewMember}" Content="Add member" Margin="0,0,6,4"/>
+      <Button Command="{Binding Save}" Classes="accent" Content="Save changes" Margin="0,0,0,4"/>
+    </WrapPanel>
+    <ProgressBar Grid.Row="1" IsVisible="{Binding Loading}" IsIndeterminate="True" VerticalAlignment="Top"
+                 AutomationProperties.Name="Loading members"/>
+    <ListBox Grid.Row="1" IsVisible="{Binding !Loading}" IsEnabled="{Binding ButtonsEnabled}" ItemsSource="{Binding MemberItems}"
+             Background="{DynamicResource FuturisticBackground}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Grid ColumnDefinitions="*,150,Auto" ColumnSpacing="6" Margin="4">
+            <TextBlock IsVisible="{Binding !IsEnabled}" Text="{Binding ModMember.user}" ToolTip.Tip="Your own permissions"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBox Classes="editorField" IsReadOnly="{Binding IsReadOnly}" IsVisible="{Binding IsEnabled}"
+                     Text="{Binding ModMember.user}" Watermark="Nebula username" AutomationProperties.Name="Nebula username"/>
+            <ComboBox Grid.Column="1" IsEnabled="{Binding IsEnabled}" HorizontalAlignment="Stretch"
+                      SelectedIndex="{Binding RoleIndex}" ItemsSource="{Binding RoleItems}" AutomationProperties.Name="User role"/>
+            <Button Grid.Column="2" IsEnabled="{Binding IsEnabled}" Command="{Binding Delete}"
+                    Classes="danger" Content="Remove"/>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <TextBlock Grid.Row="1" IsVisible="{Binding ShowLoginError}" Classes="muted" TextWrapping="Wrap" Margin="12"
+               Text="Sign in to Nebula to manage this project's team."/>
+  </Grid>
 </UserControl>

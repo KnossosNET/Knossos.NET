@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Models;
@@ -86,7 +86,7 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal bool buttonsEnabled = true;
         [ObservableProperty]
-        internal bool loading = true;
+        internal bool loading;
         [ObservableProperty]
         internal bool showLoginError = false;
 
@@ -101,44 +101,42 @@ namespace Knossos.NET.ViewModels
 
         public async void UpdateUI()
         {
-            if (editor != null && !MemberItems.Any())
+            if (editor is not { IsDisposed: false } || Loading || MemberItems.Any()) return;
+
+            ShowLoginError = !Nebula.userIsLoggedIn;
+            ButtonsEnabled = false;
+            if (ShowLoginError) return;
+
+            Loading = true;
+            try
             {
-                if (Nebula.userIsLoggedIn) {
-                    //verify if the modid is already uploaded to nebula
-                    if(await Nebula.IsModIdInNebula(editor.ActiveVersion.id) == false)
-                    {
-                        _ = MessageBox.Show(MainWindow.instance, "The mod id: " + editor.ActiveVersion.id + ", was not found in Nebula's database. This likely means your mod was never uploaded to Nebula.\nYou need to upload at least one version to Nebula (public or private) in order to manage mod members.\nIt can also be caused by a network error.", "Mod ID not in Nebula", MessageBox.MessageBoxButtons.OK);
-                        ButtonsEnabled = false;
-                        return;
-                    }
-                    ButtonsEnabled = true;
-                    ShowLoginError = false;
-                    var members = await Nebula.GetTeamMembers(editor.ActiveVersion.id).ConfigureAwait(false);
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        if (members != null)
-                        {
-                            foreach (var member in members)
-                            {
-                                MemberItems.Add(new MemberItem(member, this));
-                            }
-                        }
-                        else
-                        {
-                            _ = MessageBox.Show(MainWindow.instance, "An error has ocurred while retrieving the mod member list. The log may provide more information.", "Error", MessageBox.MessageBoxButtons.OK);
-                        }
-                    });
-                } else {
-                    ButtonsEnabled = false;
-                    ShowLoginError = true;
+                var id = editor.ProjectId;
+                if (!await Nebula.IsModIdInNebula(id))
+                {
+                    if (!editor.IsDisposed && editor.TabIndex == 4)
+                        _ = MessageBox.Show(MainWindow.instance, "Publish a version of " + id +
+                            " to Nebula before managing its team.", "Mod ID unavailable", MessageBox.MessageBoxButtons.OK);
+                    return;
                 }
+
+                var members = await Nebula.GetTeamMembers(id);
+                if (editor.IsDisposed) return;
+                if (members == null)
+                {
+                    if (editor.TabIndex == 4)
+                        _ = MessageBox.Show(MainWindow.instance, "Could not retrieve the team from Nebula.",
+                            "Team unavailable", MessageBox.MessageBoxButtons.OK);
+                    return;
+                }
+
+                foreach (var member in members) MemberItems.Add(new MemberItem(member, this));
+                ButtonsEnabled = true;
             }
-            Dispatcher.UIThread.Invoke(() =>
+            finally
             {
                 Loading = false;
-            });
+            }
         }
-
         internal async void Save()
         {
             try

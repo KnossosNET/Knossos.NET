@@ -534,7 +534,8 @@ namespace Knossos.NET.Models
         {
             try
             {
-                using FileStream jsonFile = File.OpenRead(modPath + Path.DirectorySeparatorChar + "mod.json");
+                using FileStream jsonFile = new(Path.Combine(modPath, "mod.json"),
+                    FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 var tempMod = JsonSerializer.Deserialize<Mod>(jsonFile)!;
                 jsonFile.Close();
                 installed = tempMod.installed;
@@ -739,7 +740,11 @@ namespace Knossos.NET.Models
         /// <summary>
         /// Saves all data to the json file
         /// </summary>
-        public void SaveJson()
+        private readonly object jsonWriteLock = new();
+
+        public void SaveJson() => TrySaveJson();
+
+        internal bool TrySaveJson()
         {
             try
             {
@@ -750,9 +755,11 @@ namespace Knossos.NET.Models
                         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                         WriteIndented = true
                     };
-                    var json = JsonSerializer.Serialize(this, options);
-                    File.WriteAllText(fullPath + Path.DirectorySeparatorChar + "mod.json", json, new UTF8Encoding(false));
-                    Log.Add(Log.LogSeverity.Information, "ModJson.SaveJson", "mod.json has been saved to " + fullPath + Path.DirectorySeparatorChar + "mod.json");
+                    var path = Path.Combine(fullPath, "mod.json");
+                    lock (jsonWriteLock)
+                        AtomicTextFile.Write(path, JsonSerializer.Serialize(this, options));
+                    Log.Add(Log.LogSeverity.Information, "ModJson.SaveJson", "mod.json has been saved to " + path);
+                    return true;
                 }
                 else
                 {
@@ -763,6 +770,7 @@ namespace Knossos.NET.Models
             {
                 Log.Add(Log.LogSeverity.Error, "ModJson.SaveJson", ex);
             }
+            return false;
         }
 
         /// <summary>

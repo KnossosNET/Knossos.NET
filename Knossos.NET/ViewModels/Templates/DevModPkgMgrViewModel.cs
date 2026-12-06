@@ -19,10 +19,29 @@ namespace Knossos.NET.ViewModels
         /*********************************************DEPENDENCY ITEM************************************************************/
         public partial class EditorDependencyItem : ObservableObject
         {
+            public partial class PackageChoice : ObservableObject
+            {
+                private readonly EditorDependencyItem dependency;
+                public string Name { get; }
+                public bool CanSelect { get; }
+                [ObservableProperty]
+                private bool selected;
+
+                public PackageChoice(ModPackage package, bool selected, EditorDependencyItem dependency)
+                {
+                    Name = package.name;
+                    CanSelect = package.status != "required";
+                    this.selected = selected || !CanSelect;
+                    this.dependency = dependency;
+                }
+
+                partial void OnSelectedChanged(bool value) => dependency.QueueSave();
+            }
+
             public ModDependency Dependency { get; set; }
 
             [ObservableProperty]
-            internal List<ModPackage> packages = new List<ModPackage>();
+            internal List<PackageChoice> packages = new();
 
             [ObservableProperty]
             internal bool displayPackages = false;
@@ -31,6 +50,15 @@ namespace Knossos.NET.ViewModels
             //Cleared on any user interaction with the mod, version, or operator dropdowns. While set,
             //GetDependency() returns the original Dependency unchanged so the constraint round-trips intact.
             private bool preserveOriginalConstraint = false;
+            private bool initialized;
+            private bool changed;
+
+            private void QueueSave()
+            {
+                if (!initialized) return;
+                changed = true;
+                EditorPackageItem.PkgMgr.QueueSave();
+            }
 
             internal int versionSelectedIndex = 0;
             internal int VersionSelectedIndex
@@ -41,11 +69,12 @@ namespace Knossos.NET.ViewModels
                 }
                 set
                 {
-                    if(versionSelectedIndex != value)
+                    if (value >= 0 && value < VersionItems.Count && versionSelectedIndex != value)
                     {
                         SetProperty(ref versionSelectedIndex, value);
                         preserveOriginalConstraint = false;
                         FillPackages();
+                        QueueSave();
                     }
                 }
             }
@@ -64,6 +93,7 @@ namespace Knossos.NET.ViewModels
                     FillAllVersions();
                     VersionSelectedIndex = 1;
                 }
+                if (value >= 0) QueueSave();
             }
 
             internal int modSelectedIndex = 0;
@@ -75,13 +105,18 @@ namespace Knossos.NET.ViewModels
                 }
                 set
                 {
-                    if (modSelectedIndex != value)
+                    if (value >= 0 && value < ModItems.Count && modSelectedIndex != value)
                     {
                         SetProperty(ref modSelectedIndex, value);
                         preserveOriginalConstraint = false;
                         VersionItems.Clear();
                         FillAllVersions();
-                        VersionSelectedIndex = 1;
+                        var index = VersionItems.Count > 1 ? 1 : 0;
+                        if (versionSelectedIndex != index)
+                            VersionSelectedIndex = index;
+                        else
+                            FillPackages();
+                        QueueSave();
                     }
                 }
             }
@@ -162,6 +197,7 @@ namespace Knossos.NET.ViewModels
                     itemVer.Content = dep.version != null ? StripVersionOperators(dep.version) : "Any";
                     VersionItems.Add(itemVer);
                 }
+                initialized = true;
             }
 
             private void FillModList()
@@ -254,8 +290,7 @@ namespace Knossos.NET.ViewModels
             {
                 try
                 {
-                    Packages.Clear();
-                    DisplayPackages = false;
+                    var choices = new List<PackageChoice>();
                     if (VersionItems.Count > VersionSelectedIndex && VersionSelectedIndex != -1)
                     {
                         var moditem = VersionItems[VersionSelectedIndex].DataContext as Mod;
@@ -263,24 +298,13 @@ namespace Knossos.NET.ViewModels
                         {
                             foreach (var pkg in moditem.packages)
                             {
-                                var displayPkg = new ModPackage();
-                                displayPkg.name = pkg.name;
-                                //Pre-selected for required 
-                                displayPkg.isSelected = pkg.status == "required" ? true : false;
-                                //Only allow to select/deselect non required packages
-                                displayPkg.isEnabled = !displayPkg.isSelected;
-                                //Mark previusly enabled packages as enabled
-                                if (Dependency.packages != null && Dependency.id == moditem.id && Dependency.packages.IndexOf(pkg.name) != -1)
-                                {
-                                    displayPkg.isSelected = true;
-                                }
-                                Packages.Add(displayPkg);
-                                DisplayPackages = true;
+                                var selected = Dependency.id == moditem.id && Dependency.packages?.Contains(pkg.name) == true;
+                                choices.Add(new PackageChoice(pkg, selected, this));
                             }
                         }
                     }
-                    if(Packages.Count() > 1)
-                        Packages = Packages.OrderByDescending(x => x.isEnabled).ToList();
+                    Packages = choices.OrderByDescending(choice => choice.CanSelect).ToList();
+                    DisplayPackages = Packages.Count > 0;
                 }catch (Exception ex)
                 {
                     Log.Add(Log.LogSeverity.Error, "EditorDependencyItem.FillPackages()", ex);
@@ -318,6 +342,8 @@ namespace Knossos.NET.ViewModels
 
             public ModDependency? GetDependency()
             {
+                if (!changed)
+                    return string.IsNullOrEmpty(Dependency.id) ? null : Dependency;
                 try
                 {
                     //If we are reading a missing dep, return original data
@@ -351,8 +377,8 @@ namespace Knossos.NET.ViewModels
                         var newPkgs = new List<string>();
                         foreach (var pkg in Packages)
                         {
-                            if (pkg.isSelected && pkg.isEnabled)
-                                newPkgs.Add(pkg.name);
+                            if (pkg.Selected && pkg.CanSelect)
+                                newPkgs.Add(pkg.Name);
                         }
                         Dependency.packages = newPkgs;
                         return Dependency;
@@ -419,6 +445,12 @@ namespace Knossos.NET.ViewModels
                 }
 
                 UpdateFolderSize();
+                DependencyItems.CollectionChanged += (_, _) => PkgMgr.QueueSave();
+                PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(PackageStatusIndex) or nameof(PackageNotes) or nameof(IsEnabled) or nameof(PackVP))
+                        PkgMgr.QueueSave();
+                };
             }
 
             private void UpdateFolderSize()
@@ -445,7 +477,6 @@ namespace Knossos.NET.ViewModels
 
             public ModPackage GetPackage() 
             {
-                UpdateFolderSize();
                 Package.isEnabled = IsEnabled;
                 Package.isVp = PackVP;
                 Package.notes = PackageNotes;
@@ -496,11 +527,11 @@ namespace Knossos.NET.ViewModels
                 int oldIndex = DependencyItems.IndexOf(dependency);
                 if (oldIndex != -1)
                 {
-                    DeleteDependency(dependency);
+                    PkgMgr.editor?.FlushEdits();
                     try
                     {
                         if (PkgMgr.editor != null && oldIndex <= DependencyItems.Count())
-                            DependencyItems.Insert(oldIndex, new EditorDependencyItem(dependency.Dependency, this, PkgMgr.editor.ActiveVersion.id, PkgMgr.editor.ActiveVersion.parent));
+                            DependencyItems[oldIndex] = new EditorDependencyItem(dependency.Dependency, this, PkgMgr.editor.ActiveVersion.id, PkgMgr.editor.ActiveVersion.parent);
                     }
                     catch (Exception ex)
                     {
@@ -602,6 +633,8 @@ namespace Knossos.NET.ViewModels
         /**************************************************** PACKAGE MANAGER *************************************************************/
 
         public DevModEditorViewModel? editor;
+        private readonly Mod editedVersion = null!;
+        private bool applyingChanges;
         [ObservableProperty]
         internal ObservableCollection<EditorFlagItem> editorFlagItems = new ObservableCollection<EditorFlagItem>();
         [ObservableProperty]
@@ -635,6 +668,7 @@ namespace Knossos.NET.ViewModels
         public DevModPkgMgrViewModel(DevModEditorViewModel editor)
         {
             this.editor = editor;
+            editedVersion = editor.ActiveVersion;
             foreach (var item in editor.ActiveVersion.modFlag)
             {
                 EditorFlagItems.Add(new EditorFlagItem(item, this, item == editor.ActiveVersion.id));
@@ -644,13 +678,31 @@ namespace Knossos.NET.ViewModels
             {
                 EditorPackageItems.Add(new EditorModPackageItem(item, this));
             }
+            EditorPackageItems.CollectionChanged += (_, _) => QueueSave();
+            EditorFlagItems.CollectionChanged += (_, _) => QueueSave();
         }
 
-        /* Button Commands */
-        internal void Save()
+        internal void QueueSave()
         {
-            if (editor == null)
-                return;
+            if (!applyingChanges)
+                editor?.QueueMetadataSave(editedVersion, ApplyChanges);
+        }
+
+        private void ApplyChanges()
+        {
+            applyingChanges = true;
+            try
+            {
+                ApplyPackages();
+            }
+            finally
+            {
+                applyingChanges = false;
+            }
+        }
+
+        private void ApplyPackages()
+        {
             var newPkgs = new List<ModPackage>();
             //Get all listed packages with updated data
             foreach (EditorModPackageItem pkg in EditorPackageItems)
@@ -708,9 +760,8 @@ namespace Knossos.NET.ViewModels
                 }
             }
             //Update mod
-            editor.ActiveVersion.packages = newPkgs;
-            editor.ActiveVersion.modFlag = flagList;
-            editor.ActiveVersion.SaveJson();
+            editedVersion.packages = newPkgs;
+            editedVersion.modFlag = flagList;
         }
         internal void CreatePackage()
         {
@@ -742,11 +793,11 @@ namespace Knossos.NET.ViewModels
         {
             try
             {
-                if (editor != null)
+                if (editor is { IsDisposed: false } && ReferenceEquals(editor.ActiveVersion, editedVersion))
                 {
-                    var folderPath = editor.ActiveVersion.fullPath + Path.DirectorySeparatorChar + editorPackageItem.Package.folder;
+                    var folderPath = editedVersion.fullPath + Path.DirectorySeparatorChar + editorPackageItem.Package.folder;
                     var resp = await MessageBox.Show(MainWindow.instance, "This will delete the package: " + editorPackageItem.Package.name + " and ALL FILES on this folder: " + folderPath + " of the mod and version " + editor.ActiveVersion + "\n Do you really want to do this? This action cannot be undone.","Confirm package deletion",MessageBox.MessageBoxButtons.YesNo);
-                    if(resp == MessageBox.MessageBoxResult.Yes)
+                    if(resp == MessageBox.MessageBoxResult.Yes && !editor.IsDisposed && ReferenceEquals(editor.ActiveVersion, editedVersion))
                     {
                         try
                         {

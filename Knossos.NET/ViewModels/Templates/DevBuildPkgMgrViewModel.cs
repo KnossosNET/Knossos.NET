@@ -33,6 +33,11 @@ namespace Knossos.NET.ViewModels
                 modExecutable = modExec;
                 File = modExec.file != null ? modExec.file : string.Empty;
                 FillLabels();
+                PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(File) or nameof(LabelSelectedIndex))
+                        this.editorPackageItem.PkgMgr.QueueSave();
+                };
             }
 
             public ModExecutable? GetExec()
@@ -68,7 +73,7 @@ namespace Knossos.NET.ViewModels
 
                     var result = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(options);
 
-                    if (result != null && result.Count > 0)
+                    if (editorPackageItem.PkgMgr.CanEdit && result != null && result.Count > 0)
                     {
                         File = Path.GetRelativePath(Path.Combine(editorPackageItem.PkgMgr.editor!.ActiveVersion.fullPath, editorPackageItem.Package.folder != null ? editorPackageItem.Package.folder : ""), result[0].Path.LocalPath.ToString()).Replace(@"\", @"/");
                     }
@@ -150,6 +155,12 @@ namespace Knossos.NET.ViewModels
                         executables.Add(new PackageExecItem(exec,this));
                     }
                 }
+                Executables.CollectionChanged += (_, _) => PkgMgr.QueueSave();
+                PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(PackageArchIndex) or nameof(PackageOsIndex) or nameof(PackageNotes))
+                        PkgMgr.QueueSave();
+                };
             }
 
             internal void DeleteExecutable(PackageExecItem packageExecItem)
@@ -271,7 +282,7 @@ namespace Knossos.NET.ViewModels
 
                     var result = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(options);
 
-                    if (result != null && result.Count > 0)
+                    if (PkgMgr.CanEdit && result != null && result.Count > 0)
                     {
                         var fullPath = result[0].Path.LocalPath.ToString();
                         var newFile = Path.Combine(Path.GetDirectoryName(fullPath)!, FsoBuild.GetRealExeName(Path.GetDirectoryName(fullPath)!, Path.GetFileName(fullPath)));
@@ -287,6 +298,8 @@ namespace Knossos.NET.ViewModels
         }
 
         public DevModEditorViewModel? editor;
+        private readonly Mod editedVersion = null!;
+        private bool CanEdit => editor is { IsDisposed: false } && ReferenceEquals(editor.ActiveVersion, editedVersion);
         [ObservableProperty]
         internal ObservableCollection<EditorPackageItem> editorPackageItems = new ObservableCollection<EditorPackageItem>();
         internal string newPackageName = string.Empty;
@@ -317,18 +330,25 @@ namespace Knossos.NET.ViewModels
         public DevBuildPkgMgrViewModel(DevModEditorViewModel devModEditorViewModel)
         {
             editor = devModEditorViewModel;
+            editedVersion = editor.ActiveVersion;
             foreach (var item in editor.ActiveVersion.packages)
             {
                 EditorPackageItems.Add(new EditorPackageItem(item, this));
             }
+            EditorPackageItems.CollectionChanged += (_, _) => QueueSave();
         }
 
-        /* Button Commands */
-        internal async void Save()
+        private void QueueSave()
+        {
+            if (CanEdit)
+                editor!.QueueMetadataSave(editedVersion, ApplyChanges);
+        }
+
+        private void ApplyChanges()
         {
             try
             {
-                if (editor == null)
+                if (!CanEdit)
                     return;
                 var newPkgs = new List<ModPackage>();
                 //Get all listed packages with updated data
@@ -338,18 +358,12 @@ namespace Knossos.NET.ViewModels
                     newPkgs.Add(newPkg);
                 }
                 //Update mod
-                editor.ActiveVersion.packages = newPkgs;
-                editor.ActiveVersion.SaveJson();
-                //Update Build
-                var list = Knossos.GetInstalledBuildsList(editor.ActiveVersion.id);
-                if (list != null && list.Any())
+                editedVersion.packages = newPkgs;
+                var build = Knossos.GetInstalledBuild(editedVersion.id, editedVersion.version);
+                if (build != null)
                 {
-                    var build = list.FirstOrDefault(b => b.version == editor.ActiveVersion.version);
-                    if (build != null)
-                    {
-                        build.UpdateBuildData(editor.ActiveVersion);
-                        await Dispatcher.UIThread.InvokeAsync(() => FsoBuildsViewModel.Instance?.UpdateBuildUI(build), DispatcherPriority.Background);
-                    }
+                    build.UpdateBuildData(editedVersion);
+                    Dispatcher.UIThread.Post(() => FsoBuildsViewModel.Instance?.UpdateBuildUI(build), DispatcherPriority.Background);
                 }
             }catch (Exception ex)
             {
@@ -388,7 +402,7 @@ namespace Knossos.NET.ViewModels
                 {
                     var folderPath = Path.Combine(editor.ActiveVersion.fullPath, editorPackageItem.Package.folder != null ? editorPackageItem.Package.folder : string.Empty);
                     var resp = await MessageBox.Show(MainWindow.instance, "This will delete the package: " + editorPackageItem.Package.name + " and ALL FILES on this folder: " + folderPath + " of the build and version " + editor.ActiveVersion + "\n Do you really want to do this? This action cannot be undone.", "Confirm package deletion", MessageBox.MessageBoxButtons.YesNo);
-                    if (resp == MessageBox.MessageBoxResult.Yes)
+                    if (resp == MessageBox.MessageBoxResult.Yes && CanEdit)
                     {
                         Directory.Delete(folderPath, true);
                         EditorPackageItems.Remove(editorPackageItem);

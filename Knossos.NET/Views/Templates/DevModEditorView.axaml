@@ -1,73 +1,86 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="650"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             xmlns:tools="using:Knossos.NET.Classes"
              x:Class="Knossos.NET.Views.DevModEditorView"
-			 xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:DevModEditorViewModel">
+             x:DataType="vm:DevModEditorViewModel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="10">
+    <Border Classes="surface" Padding="10">
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="64,*" ColumnSpacing="12" RowSpacing="8">
+        <Border Grid.RowSpan="2" MinHeight="84" CornerRadius="4" ClipToBounds="True"
+                BorderThickness="1" BorderBrush="{DynamicResource FuturisticAccent}">
+          <Image Source="{Binding ModImage}" Stretch="UniformToFill"/>
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="2">
+          <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding Name}"/>
+          <TextBlock Classes="muted" Text="{Binding Version, StringFormat='Active version {0}'}" TextWrapping="Wrap"/>
+          <TextBlock IsVisible="{Binding SaveFailed}" Foreground="#FF9898" Text="Could not save changes to disk." TextWrapping="Wrap"/>
+        </StackPanel>
+        <WrapPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+          <Button Classes="play" Command="{Binding PlayMod}" CommandParameter="release" IsVisible="{Binding CanPlay}"
+                  Margin="0,0,6,4" Content="Play"/>
+          <Button Classes="editor" IsVisible="{Binding HasLaunchOptions}" Margin="0,0,6,4" Content="Launch options">
+            <Button.Flyout>
+              <Flyout>
+                <StackPanel Spacing="5" Classes="Futuristic">
+                  <StackPanel.Styles>
+                    <Style Selector="Button">
+                      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                    </Style>
+                  </StackPanel.Styles>
+                  <Button Command="{Binding PlayMod}" CommandParameter="qtfred" Content="QtFred" IsVisible="{Binding CanOpenQtFred}"/>
+                  <Button Command="{Binding PlayMod}" CommandParameter="fred2" Content="Fred2" IsVisible="{Binding CanOpenFred}"/>
+                  <Button Command="{Binding PlayMod}" CommandParameter="debug" Content="Debug" IsVisible="{Binding CanDebug}"/>
+                  <Button Command="{Binding PlayMod}" CommandParameter="qtfreddebug" Content="QtFred Debug" IsVisible="{Binding CanOpenQtFredDebug}"/>
+                  <Button Command="{Binding PlayMod}" CommandParameter="fred2debug" Content="Fred2 Debug" IsVisible="{Binding CanOpenFredDebug}"/>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button Command="{Binding OpenModFolder}" Margin="0,0,6,4" Content="Open folder"/>
+          <Button x:Name="ToolsButton" IsVisible="{Binding ToolsAvailable}" Margin="0,0,0,4" Content="Tools">
+            <Button.Flyout>
+              <Flyout>
+                <StackPanel Spacing="6" Width="220" Classes="Futuristic EditorWorkspace">
+                  <ListBox ItemsSource="{Binding ToolItems}" SelectedItem="{Binding SelectedTool, Mode=TwoWay}"
+                           IsVisible="{Binding HasTools}" MaxHeight="220" Background="{DynamicResource FuturisticBackground}"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Select modding tool">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="tools:Tool">
+                        <TextBlock Text="{Binding name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding name}"/>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <TextBlock Classes="muted" IsVisible="{Binding !HasTools}" Text="No modding tools installed."/>
+                  <Button Command="{Binding OpenTool}" IsEnabled="{Binding CanOpenTool}" Content="Open tool"/>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+        </WrapPanel>
+      </Grid>
+    </Border>
 
-	<Design.DataContext>
-		<vm:DevModEditorViewModel/>
-	</Design.DataContext>
-
-	<Grid ColumnDefinitions="Auto,*">
-		<ScrollViewer Width="190" Margin="10,0,0,0" Grid.Column="0">
-			<StackPanel Width="190" VerticalAlignment="Stretch" HorizontalAlignment="Stretch">
-				<TextBlock HorizontalAlignment="Center" Text="{Binding Name}" TextAlignment="Center" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" Margin="0"></TextBlock>
-				<Image HorizontalAlignment="Center" Margin="10,10,5,10" Source="{Binding ModImage}" Width="150" Height="225"></Image>
-				<TextBlock HorizontalAlignment="Center" Text="Active Version" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" Margin="0"></TextBlock>
-				<TextBlock HorizontalAlignment="Center" Text="{Binding Version}" FontSize="14" TextWrapping="Wrap" Margin="0"></TextBlock>
-				<!--MODS-->
-				<StackPanel Margin="10" HorizontalAlignment="Center" IsVisible="{Binding !IsEngineBuild}">
-					<Button Command="{Binding PlayMod}" CommandParameter="release" Classes="Accept" Margin="2" Width="150">Play</Button>
-					<Button Command="{Binding PlayMod}" CommandParameter="qtfred" Classes="Secondary" Margin="2" Width="150">QtFred</Button>
-					<Button Command="{Binding PlayMod}" CommandParameter="fred2" Classes="Secondary" Margin="2" Width="150">Fred2</Button>
-					<Button Command="{Binding PlayMod}" CommandParameter="debug" Classes="Settings" Margin="2" Width="150">Debug</Button>
-					<Button Command="{Binding PlayMod}" CommandParameter="qtfreddebug" Classes="Settings" Margin="2" Width="150">QtFred Debug</Button>
-					<Button Command="{Binding PlayMod}" CommandParameter="fred2debug" Classes="Settings" Margin="2" Width="150">Fred2 Debug</Button>
-					<Button Command="{Binding OpenModFolder}" Classes="Quaternary" Margin="2" Width="150">Open Folder</Button>
-				</StackPanel>
-				<!--Engine Builds-->
-				<StackPanel Margin="10" HorizontalAlignment="Center" IsVisible="{Binding IsEngineBuild}">
-					<Button Command="{Binding OpenModFolder}" Classes="Quaternary" Margin="2" Width="150">Open Folder</Button>
-				</StackPanel>
-				<!--Tools-->
-				<StackPanel IsVisible="{Binding ToolsAvailable}" Margin="20,10,20,10" HorizontalAlignment="Center">
-					<TextBlock HorizontalAlignment="Center" Text="Tools" FontWeight="Bold" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,3"></TextBlock>
-					<ComboBox ItemsSource="{Binding ToolItems}" Width="154" SelectedIndex="{Binding ToolIndex}"></ComboBox>
-					<Button Classes="Quaternary" Command="{Binding OpenTool}" HorizontalAlignment="Center" Margin="2,4,0,0" Width="150">Open</Button>
-				</StackPanel>
-			</StackPanel>
-		</ScrollViewer>
-		<TabControl SelectedIndex="{Binding TabIndex}" Grid.Column="1">
-			
-			<TabItem Header="Versions">
-				<v:DevModVersionsView Content="{Binding VersionsView}"/>
-			</TabItem>
-
-			<TabItem Header="Details">
-				<v:DevModDetailsView Content="{Binding DetailsView}"/>
-			</TabItem>
-			
-			<TabItem Header="Packages" >
-				<Grid>
-					<v:DevModPkgMgrView IsVisible="{Binding !IsEngineBuild}" Content="{Binding PkgMgrView}"/>
-					<v:DevBuildPkgMgrView IsVisible="{Binding IsEngineBuild}" Content="{Binding PkgMgrView}"/>
-				</Grid>
-			</TabItem>
-
-			<TabItem Header="FSO Settings" IsVisible="{Binding !IsEngineBuild}">
-				<v:DevModFsoSettingsView Content="{Binding FsoSettingsView}"/>
-			</TabItem>
-			
-			<TabItem Header="Members">
-				<v:DevModMembersMgrView Content="{Binding MembersView}"/>
-			</TabItem>
-			
-		</TabControl>
-
-	</Grid>
-
+    <Border Grid.Row="1" Classes="surface" Padding="10,6,10,10">
+      <TabControl Classes="editorTabs" SelectedIndex="{Binding TabIndex}">
+        <TabItem Header="Versions">
+          <ContentControl Margin="0,8,0,0" Content="{Binding VersionsView}"/>
+        </TabItem>
+        <TabItem Header="Details">
+          <ContentControl Margin="0,8,0,0" Content="{Binding DetailsView}"/>
+        </TabItem>
+        <TabItem Header="Packages">
+          <ContentControl Margin="0,8,0,0" Content="{Binding PkgMgrView}"/>
+        </TabItem>
+        <TabItem Header="FSO Settings" IsVisible="{Binding !IsEngineBuild}">
+          <ContentControl Margin="0,8,0,0" Content="{Binding FsoSettingsView}"/>
+        </TabItem>
+        <TabItem Header="Members">
+          <ContentControl Margin="0,8,0,0" Content="{Binding MembersView}"/>
+        </TabItem>
+      </TabControl>
+    </Border>
+  </Grid>
 </UserControl>

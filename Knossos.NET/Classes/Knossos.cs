@@ -972,6 +972,8 @@ namespace Knossos.NET
 
         private static async Task ScanLibrariesAsync(bool isQuickLaunch)
         {
+            if (!isQuickLaunch)
+                await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.BeginLibraryScan());
             try
             {
                 installedMods.Clear();
@@ -992,6 +994,8 @@ namespace Knossos.NET
                     else
                         Log.Add(Log.LogSeverity.Warning, nameof(ScanLibrariesAsync), $"Library '{root}' is unavailable.");
                 }
+                if (!isQuickLaunch)
+                    await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.EndLibraryScan());
                 initialLibraryScanCompletion.TrySetResult(true);
 
                 Log.Add(Log.LogSeverity.Information, "Knossos.LoadBasePath()", "Loaded: " + installedMods.Count() +" installed mods or tcs and " + engineBuilds.Count() + " engine builds." );
@@ -1042,6 +1046,8 @@ namespace Knossos.NET
             }
             finally
             {
+                if (!isQuickLaunch)
+                    await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.EndLibraryScan());
                 initialLibraryScanCompletion.TrySetResult(true);
             }
         }
@@ -1670,7 +1676,8 @@ namespace Knossos.NET
         /// <param name="build"></param>
         public static void RemoveBuild(FsoBuild build)
         {
-            engineBuilds.Remove(build);
+            if (engineBuilds.Remove(build))
+                DeveloperModsViewModel.Instance?.RefreshProject(build.id, ModType.engine);
         }
 
         /// <summary>
@@ -1728,6 +1735,10 @@ namespace Knossos.NET
             {
                 Log.Add(Log.LogSeverity.Error, "Knossos.RemoveMod()", ex);
             }
+            finally
+            {
+                DeveloperModsViewModel.Instance?.RefreshProject(modId, ModType.mod);
+            }
         }
 
         /// <summary>
@@ -1751,7 +1762,8 @@ namespace Knossos.NET
                     // this should work on all platforms but doesn't use the Recycle Bin / Trash
                     Directory.Delete(mod.fullPath, true);
                 }
-                installedMods.Remove(mod);
+                if (installedMods.Remove(mod))
+                    DeveloperModsViewModel.Instance?.RefreshProject(mod.id, mod.type);
             }
             catch (Exception ex)
             {

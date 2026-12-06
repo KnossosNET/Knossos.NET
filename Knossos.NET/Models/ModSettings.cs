@@ -1,5 +1,6 @@
 ﻿
 using System;
+using Knossos.NET.Classes;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -94,7 +95,7 @@ namespace Knossos.NET.Models
                 this.filePath = modFolderPath + Path.DirectorySeparatorChar + "mod_settings.json";
                 if(File.Exists(filePath))
                 {
-                    using FileStream jsonFile = File.OpenRead(filePath);
+                    using FileStream jsonFile = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                     var tempSettings = JsonSerializer.Deserialize<ModSettings>(jsonFile)!;
                     jsonFile.Close();
                     if (tempSettings != null)
@@ -126,7 +127,11 @@ namespace Knossos.NET.Models
         /// <summary>
         /// Save data to mod_settings.json
         /// </summary>
-        public void Save()
+        private readonly object writeLock = new();
+
+        public void Save() => TrySave();
+
+        internal bool TrySave()
         {
             try
             {
@@ -141,9 +146,10 @@ namespace Knossos.NET.Models
                         WriteIndented = true
                     };
 
-                    var json = JsonSerializer.Serialize(this, options);
-                    File.WriteAllText(filePath, json, new UTF8Encoding(false));
+                    lock (writeLock)
+                        AtomicTextFile.Write(filePath, JsonSerializer.Serialize(this, options));
                     Log.Add(Log.LogSeverity.Information, "ModSettings.Save()", "Mod settings have been saved to "+filePath);
+                    return true;
                 }
                 else
                 {
@@ -154,6 +160,7 @@ namespace Knossos.NET.Models
             {
                 Log.Add(Log.LogSeverity.Error, "ModSettings.Save()", ex);
             }
+            return false;
         }
     }
 }

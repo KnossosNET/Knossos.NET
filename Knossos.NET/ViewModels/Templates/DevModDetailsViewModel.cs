@@ -1,8 +1,9 @@
-﻿using Avalonia.Media.Imaging;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Knossos.NET.Models;
 using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
@@ -72,7 +73,10 @@ namespace Knossos.NET.ViewModels
             }
         }
         /******************************************************************************************/
-        private DevModEditorViewModel? editor;
+        private readonly DevModEditorViewModel? editor;
+        private readonly Mod editedVersion = null!;
+        private bool CanEdit => editor is { IsDisposed: false } && ReferenceEquals(editedVersion, editor.ActiveVersion);
+        private bool initialized;
         [ObservableProperty]
         internal string modName = string.Empty;
         [ObservableProperty]
@@ -80,7 +84,9 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal string? modType = string.Empty;
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasParent))]
         internal string? modParent = string.Empty;
+        internal bool HasParent => !string.IsNullOrWhiteSpace(ModParent);
         [ObservableProperty]
         internal string modDescription = string.Empty;
         [ObservableProperty]
@@ -105,46 +111,62 @@ namespace Knossos.NET.ViewModels
         public DevModDetailsViewModel(DevModEditorViewModel devModEditorViewModel)
         {
             editor = devModEditorViewModel;
-            ModName = editor.ActiveVersion.title;
-            ModId = editor.ActiveVersion.id;
-            ModType = editor.ActiveVersion.type.ToString();
-            ModParent = editor.ActiveVersion.parent;
-            ModDescription = editor.ActiveVersion.description != null ? editor.ActiveVersion.description : string.Empty;
-            ModForumLink = editor.ActiveVersion.releaseThread;
-            if(editor.ActiveVersion.videos != null && editor.ActiveVersion.videos.Length > 0)
+            editedVersion = devModEditorViewModel.ActiveVersion;
+            ModName = editedVersion.title;
+            ModId = editedVersion.id;
+            ModType = editedVersion.type.ToString();
+            ModParent = editedVersion.parent;
+            ModDescription = editedVersion.description != null ? editedVersion.description : string.Empty;
+            ModForumLink = editedVersion.releaseThread;
+            if(editedVersion.videos != null && editedVersion.videos.Length > 0)
             {
-                ModVideos = String.Join(Environment.NewLine, editor.ActiveVersion.videos);
+                ModVideos = String.Join(Environment.NewLine, editedVersion.videos);
             }
-            TileImagePath = editor.ActiveVersion.tile;
+            TileImagePath = editedVersion.tile;
             LoadTileImage();
-            BannerImagePath = editor.ActiveVersion.banner;
+            BannerImagePath = editedVersion.banner;
             LoadBannerImage();
-            if(editor.ActiveVersion.screenshots != null)
+            if(editedVersion.screenshots != null)
             {
-                foreach(var sc in editor.ActiveVersion.screenshots)
+                foreach(var sc in editedVersion.screenshots)
                 {
-                    Screenshots.Add(new DevModScreenshot(editor.ActiveVersion.fullPath, sc,this));
+                    Screenshots.Add(new DevModScreenshot(editedVersion.fullPath, sc,this));
                 }
             }
+            Screenshots.CollectionChanged += (_, _) => QueueSave();
+            initialized = true;
         }
 
-        internal void Save()
+        partial void OnModNameChanged(string value) => QueueSave();
+        partial void OnModDescriptionChanged(string value) => QueueSave();
+        partial void OnModForumLinkChanged(string? value) => QueueSave();
+        partial void OnModVideosChanged(string? value) => QueueSave();
+        partial void OnTileImagePathChanged(string? value) => QueueSave();
+        partial void OnBannerImagePathChanged(string? value) => QueueSave();
+
+        private void QueueSave()
         {
-            if(editor != null)
+            if (initialized && CanEdit)
+                editor!.QueueMetadataSave(editedVersion, ApplyChanges);
+        }
+
+        private void ApplyChanges()
+        {
+            if (CanEdit)
             {
-                editor.ActiveVersion.title = ModName;
-                editor.ActiveVersion.description = ModDescription;
-                editor.ActiveVersion.releaseThread = ModForumLink;
+                editedVersion.title = ModName;
+                editedVersion.description = ModDescription;
+                editedVersion.releaseThread = ModForumLink;
                 if(ModVideos != null && ModVideos.Trim() != string.Empty)
                 {
-                    editor.ActiveVersion.videos = ModVideos.Split(Environment.NewLine,StringSplitOptions.RemoveEmptyEntries);
+                    editedVersion.videos = ModVideos.Split(Environment.NewLine,StringSplitOptions.RemoveEmptyEntries);
                 }
                 else
                 {
-                    editor.ActiveVersion.videos = new string[0];
+                    editedVersion.videos = new string[0];
                 }
-                editor.ActiveVersion.tile = TileImagePath;
-                editor.ActiveVersion.banner = BannerImagePath;
+                editedVersion.tile = TileImagePath;
+                editedVersion.banner = BannerImagePath;
                 if (Screenshots.Any())
                 {
                     var scList = new List<string>();
@@ -152,19 +174,18 @@ namespace Knossos.NET.ViewModels
                     {
                         scList.Add(sc.path);
                     }
-                    editor.ActiveVersion.screenshots = scList.ToArray();
+                    editedVersion.screenshots = scList.ToArray();
                 }
                 else
                 {
-                    editor.ActiveVersion.screenshots = null;
+                    editedVersion.screenshots = null;
                 }
-                editor.ActiveVersion.SaveJson();
             }
         }
 
         internal async void OpenDescriptionEditor()
         {
-            if (editor != null)
+            if (CanEdit)
             {
                 var dialog = new DevModDescriptionEditorView();
                 dialog.DataContext = new DevModDescriptionEditorViewModel(this, ModDescription);
@@ -175,7 +196,7 @@ namespace Knossos.NET.ViewModels
 
         public void UpdateDescription(string description)
         {
-            ModDescription = description;
+            if (CanEdit) ModDescription = description;
         }
 
         internal async void ChangeTileImage()
@@ -191,7 +212,7 @@ namespace Knossos.NET.ViewModels
 
                 var result = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(options);
 
-                if (editor != null && result != null && result.Count > 0)
+                if (CanEdit && result != null && result.Count > 0)
                 {
                     var filepath = result[0].Path.LocalPath.ToString();
 
@@ -214,11 +235,11 @@ namespace Knossos.NET.ViewModels
                             filename = BitConverter.ToString(await checksum.ComputeHashAsync(file)).Replace("-", String.Empty).ToLower();
                         }
                         //Copy to new location
-                        Directory.CreateDirectory(Path.Combine(editor.ActiveVersion.fullPath, "kn_images"));
+                        Directory.CreateDirectory(Path.Combine(editedVersion.fullPath, "kn_images"));
 
                         var extension = Path.GetExtension(filepath);
 
-                        using (FileStream? dest = new FileStream(editor.ActiveVersion.fullPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + filename + extension, FileMode.Create, FileAccess.ReadWrite))
+                        using (FileStream? dest = new FileStream(editedVersion.fullPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + filename + extension, FileMode.Create, FileAccess.ReadWrite))
                         {
                             file.Position = 0;
                             await file.CopyToAsync(dest);
@@ -256,7 +277,7 @@ namespace Knossos.NET.ViewModels
 
                 var result = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(options);
 
-                if (editor != null && result != null && result.Count > 0)
+                if (CanEdit && result != null && result.Count > 0)
                 {
                     var filepath = result[0].Path.LocalPath.ToString();
 
@@ -279,11 +300,11 @@ namespace Knossos.NET.ViewModels
                             filename = BitConverter.ToString(await checksum.ComputeHashAsync(file)).Replace("-", String.Empty).ToLower();
                         }
                         //Copy to new location
-                        Directory.CreateDirectory(Path.Combine(editor.ActiveVersion.fullPath, "kn_images"));
+                        Directory.CreateDirectory(Path.Combine(editedVersion.fullPath, "kn_images"));
 
                         var extension = Path.GetExtension(filepath);
 
-                        using (FileStream? dest = new FileStream(editor.ActiveVersion.fullPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + filename + extension, FileMode.Create, FileAccess.ReadWrite))
+                        using (FileStream? dest = new FileStream(editedVersion.fullPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + filename + extension, FileMode.Create, FileAccess.ReadWrite))
                         {
                             file.Position = 0;
                             await file.CopyToAsync(dest);
@@ -316,7 +337,7 @@ namespace Knossos.NET.ViewModels
                 {
                     if (!BannerImagePath.ToLower().Contains("http") && editor != null)
                     {
-                        BannerImage = new Bitmap(editor.ActiveVersion.fullPath + Path.DirectorySeparatorChar + BannerImagePath);
+                        BannerImage = new Bitmap(editedVersion.fullPath + Path.DirectorySeparatorChar + BannerImagePath);
                     }
                     else
                     {
@@ -349,7 +370,7 @@ namespace Knossos.NET.ViewModels
                 {
                     if (!TileImagePath.ToLower().Contains("http") && editor != null)
                     {
-                        TileImage = new Bitmap(editor.ActiveVersion.fullPath + Path.DirectorySeparatorChar + TileImagePath);
+                        TileImage = new Bitmap(editedVersion.fullPath + Path.DirectorySeparatorChar + TileImagePath);
                     }
                     else
                     {
@@ -391,7 +412,7 @@ namespace Knossos.NET.ViewModels
 
                 var result = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(options);
 
-                if (editor != null && result != null && result.Count > 0)
+                if (CanEdit && result != null && result.Count > 0)
                 {
                     var filepath = result[0].Path.LocalPath.ToString();
 
@@ -414,18 +435,18 @@ namespace Knossos.NET.ViewModels
                             filename = BitConverter.ToString(await checksum.ComputeHashAsync(file)).Replace("-", String.Empty).ToLower();
                         }
                         //Copy to new location
-                        Directory.CreateDirectory(Path.Combine(editor.ActiveVersion.fullPath, "kn_images"));
+                        Directory.CreateDirectory(Path.Combine(editedVersion.fullPath, "kn_images"));
 
                         var extension = Path.GetExtension(filepath);
 
-                        using (FileStream? dest = new FileStream(editor.ActiveVersion.fullPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + filename + extension, FileMode.Create, FileAccess.ReadWrite))
+                        using (FileStream? dest = new FileStream(editedVersion.fullPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + filename + extension, FileMode.Create, FileAccess.ReadWrite))
                         {
                             file.Position = 0;
                             await file.CopyToAsync(dest);
                             dest.Close();
                         }
                         file.Close();
-                        Screenshots.Add(new DevModScreenshot(editor.ActiveVersion.fullPath,"kn_images" + Path.DirectorySeparatorChar + filename + extension,this));
+                        Screenshots.Add(new DevModScreenshot(editedVersion.fullPath,"kn_images" + Path.DirectorySeparatorChar + filename + extension,this));
                     }
                 }
             }

@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes;
 using Knossos.NET.Models;
@@ -24,115 +24,66 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal bool modHasDevEnvVersion = false;
 
-        internal int selectedIndex = -1;
+        private int selectedIndex = -1;
+        private bool updatingVersions;
+        private readonly DevModEditorViewModel? editor;
+
         internal int SelectedIndex
         {
-            get
-            {
-                return selectedIndex;
-            }
+            get => selectedIndex;
             set
             {
-                if (selectedIndex != value)
-                {
-                    SetProperty(ref selectedIndex, value);
-                    selectedIndex = value;
-                    newVersion = string.Empty;
-                    if (selectedIndex < Mods.Count && selectedIndex >= 0 && editor != null)
-                    {
-                        editor.ChangeActiveVersion(Mods[value]);
-                        if (Mods[value].version.Contains("-devenv",StringComparison.OrdinalIgnoreCase))
-                        {
-                            IsDevEnvVersion = true;
-                        }
-                        else
-                        { 
-                            IsDevEnvVersion = false; 
-                        }
-                    }
-                }
+                if (updatingVersions || value < 0 || value >= Mods.Count) return;
+                editor?.ChangeActiveVersion(Mods[value]);
             }
         }
 
-        private DevModEditorViewModel? editor;
+        internal string CurrentVersion => editor?.ActiveVersion.version ?? string.Empty;
 
-        internal string CurrentVersion 
-        {
-            get 
-            {
-                if (editor != null)
-                    return editor.ActiveVersion.version;
-                else
-                    return "1.0.0-Default";
-            }
-        }
-
-        internal string newVersion = string.Empty;
+        private string newVersion = string.Empty;
         internal string NewVersion
         {
-            get 
-            {
-                if (newVersion != string.Empty)
-                    return newVersion;
-                else
-                {
-                    if (!IsDevEnvVersion || Mods.Count() <= 1 || Mods.Count() <= (selectedIndex - 1))
-                        return CurrentVersion;
-                    else
-                        return Mods[SelectedIndex - 1].version;
-                }
-            }
-            set
-            {
-                if(newVersion != value)
-                {
-                    newVersion = value;
-                }
-            }
+            get => newVersion.Length > 0 ? newVersion
+                : IsDevEnvVersion && selectedIndex > 0 ? Mods[selectedIndex - 1].version : CurrentVersion;
+            set => SetProperty(ref newVersion, value);
         }
 
-
-        public DevModVersionsViewModel() 
+        public DevModVersionsViewModel()
         {
         }
 
         public DevModVersionsViewModel(DevModEditorViewModel editor)
         {
             this.editor = editor;
-            Mods = editor.GetModList();
-            foreach (var m in Mods)
+            RefreshVersionList();
+        }
+
+        public void RefreshVersionList()
+        {
+            if (editor is not { IsDisposed: false }) return;
+
+            var previous = selectedIndex >= 0 && selectedIndex < Mods.Count ? Mods[selectedIndex] : null;
+            var active = editor.ActiveVersion;
+            updatingVersions = true;
+            try
             {
-                if (editor.ActiveVersion == m)
-                {
-                    selectedIndex = Mods.IndexOf(m);
-                    if (m.version.Contains("-devenv", StringComparison.OrdinalIgnoreCase))
-                    {
-                        IsDevEnvVersion = true;
-                        ModHasDevEnvVersion = true;
-                    }
-                    else
-                    {
-                        IsDevEnvVersion = false;
-                    }
-                }
-                else
-                {
-                    if (m.version.Contains("-devenv", StringComparison.OrdinalIgnoreCase))
-                    {
-                        ModHasDevEnvVersion = true;
-                    }
-                }
+                Mods = editor.GetModList().ToList();
+                selectedIndex = Mods.IndexOf(active);
+                IsDevEnvVersion = IsDevEnv(active);
+                ModHasDevEnvVersion = Mods.Any(IsDevEnv);
+                VisibilityButtonText = active.isPrivate ? "Make it Public" : "Make it Private";
+                if (!ReferenceEquals(previous, active)) newVersion = string.Empty;
+                OnPropertyChanged(nameof(SelectedIndex));
+                OnPropertyChanged(nameof(CurrentVersion));
+                OnPropertyChanged(nameof(NewVersion));
             }
-            if (editor.ActiveVersion.isPrivate)
+            finally
             {
-                VisibilityButtonText = "Make it Public";
-            }
-            else
-            {
-                VisibilityButtonText = "Make it Private";
+                updatingVersions = false;
             }
         }
 
+        private static bool IsDevEnv(Mod mod) => mod.version.EndsWith("-DevEnv", StringComparison.OrdinalIgnoreCase);
         private bool VerifyNewVersion()
         {
             //Verify Version String
@@ -207,19 +158,13 @@ namespace Knossos.NET.ViewModels
             if (button.Flyout != null)
                 button.Flyout.Hide();
 
-            TaskViewModel.Instance!.CreateModVersion(editor.ActiveVersion, NewVersion, HackUpdateModList);
-        }
-
-        /// <summary>
-        /// Hack to force to update the list in the ui, since Mod class dosent implement observable object
-        /// </summary>
-        public void HackUpdateModList()
-        {
-            Mods = Mods.ToList();
+            editor.FlushEdits();
+            TaskViewModel.Instance!.CreateModVersion(editor.ActiveVersion, NewVersion, RefreshVersionList);
         }
 
         internal async void UploadModAdvanced()
         {
+            editor?.FlushEdits();
             var mod = editor?.ActiveVersion;
             if (mod != null)
             {
@@ -257,6 +202,7 @@ namespace Knossos.NET.ViewModels
 
         private async Task UploadProcess(List<DevModAdvancedUploadData>? advData = null, int parallelCompression = 1, int parallelUploads = 1)
         {
+            editor?.FlushEdits();
             /* 
              *  Pre-Upload Checks:
              *  NO-GO:
@@ -573,52 +519,48 @@ namespace Knossos.NET.ViewModels
 
         internal async void DeleteNebula()
         {
-            if(editor != null)
-            {
-                if(editor.ActiveVersion.inNebula)
-                {
-                    var response = await MessageBox.Show(MainWindow.instance, "Do you really want to remove mod " + editor.ActiveVersion + " from Nebula? " +
-                        "this is not going to affect local files. ", "Delete mod from Nebula", MessageBox.MessageBoxButtons.OKCancel);
-                    if (response == MessageBox.MessageBoxResult.OK)
-                    {
-                        ButtonsEnabled = false;
-                        var result = await Nebula.DeleteModVersion(editor.ActiveVersion);
+            if (editor is not { IsDisposed: false } || !ButtonsEnabled) return;
+            var target = editor.ActiveVersion;
+            if (!target.inNebula) return;
 
-                        if (result != null)
-                        {
-                            if (result == "ok")
-                            {
-                                editor.ActiveVersion.inNebula = false;
-                                HackUpdateModList();
-                                await MessageBox.Show(MainWindow.instance, "The mod " + editor.ActiveVersion + " was deleted from Nebula.", "Mod deleted", MessageBox.MessageBoxButtons.OK);
-                            }
-                            else
-                            {
-                                await MessageBox.Show(MainWindow.instance, "An error has ocurred while trying to remove mod " + editor.ActiveVersion + " from Nebula. Reason: " + result, "Mod delete error", MessageBox.MessageBoxButtons.OK);
-                            }
-                        }
-                        else
-                        {
-                            await MessageBox.Show(MainWindow.instance, "An error has ocurred while trying to remove mod " + editor.ActiveVersion + " from Nebula. Reason: unknown error", "Mod delete error", MessageBox.MessageBoxButtons.OK);
-                        }
-                        ButtonsEnabled = true;
-                    }
+            var response = await MessageBox.Show(MainWindow.instance,
+                "Remove " + target + " from Nebula? Its local files will stay in the library.",
+                "Delete mod from Nebula", MessageBox.MessageBoxButtons.OKCancel);
+            if (response != MessageBox.MessageBoxResult.OK) return;
+
+            ButtonsEnabled = false;
+            try
+            {
+                var result = await Nebula.DeleteModVersion(target);
+                if (result == "ok")
+                {
+                    target.inNebula = false;
+                    DeveloperModsViewModel.Instance?.UpdateVersionManager(target.id);
                 }
+                await MessageBox.Show(MainWindow.instance,
+                    result == "ok" ? target + " was removed from Nebula."
+                        : "Could not remove " + target + " from Nebula. " + (result ?? "Unknown error."),
+                    "Nebula release", MessageBox.MessageBoxButtons.OK);
+            }
+            finally
+            {
+                ButtonsEnabled = true;
             }
         }
 
         internal async void DeleteLocally()
         {
-            if (editor != null && ButtonsEnabled)
+            if (editor is { IsDisposed: false } && ButtonsEnabled)
             {
-                var response = await MessageBox.Show(MainWindow.instance, "This is going to delete the mod/version " + editor.ActiveVersion + " from your library." +
+                var target = editor.ActiveVersion;
+                var response = await MessageBox.Show(MainWindow.instance, "This is going to delete the mod/version " + target + " from your library." +
                     " This is not going to affect anything uploaded to Nebula.", "Delete mod version", MessageBox.MessageBoxButtons.OKCancel);
                 if (response == MessageBox.MessageBoxResult.OK)
                 {
                     ButtonsEnabled = false;
                     try
                     {
-                        await editor.DeleteActiveVersion();
+                        await editor.DeleteVersion(target);
                     }
                     finally
                     {
@@ -644,7 +586,7 @@ namespace Knossos.NET.ViewModels
                     VisibilityButtonText = "Make it Private";
                 }
                 editor.ActiveVersion.SaveJson();
-                HackUpdateModList();
+                RefreshVersionList();
                 ButtonsEnabled = true;
             }
         }
@@ -658,7 +600,7 @@ namespace Knossos.NET.ViewModels
             if (editor == null)
                 return;
             string devVersion = "999.0.0-DevEnv";
-            string explanation = "A DevEnv version is a mod version intended to be used for continuous local development process, and it can't be uploaded to Nebula.\nThis version will always be the default active version every time you start Knet, and" +
+            string explanation = "A DevEnv version is a mod version intended to be used for continuous local development process, and it can't be uploaded to Nebula.\nIt is selected by default unless you saved another active version, and" +
                             " provides a static folder you can always work on.\nWhen you want to release a new version you can create a new version from the DevEnv one and release it.";
 
             if(await MessageBox.Show(MainWindow.instance, explanation, "Creating Dev Environment version", MessageBox.MessageBoxButtons.ContinueCancel) != MessageBox.MessageBoxResult.Continue)
@@ -685,7 +627,8 @@ namespace Knossos.NET.ViewModels
 
             ModHasDevEnvVersion = true;
 
-            TaskViewModel.Instance!.CreateModVersion(editor.ActiveVersion, devVersion, HackUpdateModList);
+            editor.FlushEdits();
+            TaskViewModel.Instance!.CreateModVersion(editor.ActiveVersion, devVersion, RefreshVersionList);
         }
     }
 }
