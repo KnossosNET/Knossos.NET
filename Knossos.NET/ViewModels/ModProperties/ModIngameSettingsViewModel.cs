@@ -39,6 +39,7 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
         Groups = Array.Empty<IngameSettingsGroup>();
         BuildLabel = build == null ? string.Empty : "FSO build · " + (build.directExec == null ? build.ToString() : Path.GetFileName(build.directExec));
         IsLoading = true;
+        string? manifestPath = null;
 
         try
         {
@@ -49,12 +50,15 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var workingFolder = Knossos.GetModLaunchFolder(mod);
-            if (!Directory.Exists(workingFolder))
+            var dependencies = mod.GetModDependencyList(false, true)?.Select(dep => dep.SelectMod()).OfType<Mod>().ToList()
+                ?? new List<Mod>();
+            var launch = FsoModLaunch.Create(mod, dependencies, standaloneServer: false);
+            if (launch == null || !Directory.Exists(launch.WorkingFolder))
             {
                 Message = "Knossos could not find this mod’s game folder.";
                 return;
             }
+            var workingFolder = launch.WorkingFolder;
 
             var cmdline = Knossos.ApplyModLaunchFlags(mod.modSettings.noIngameOptions
                 ? "-parse_cmdline_only -no_ingame_options" : "-parse_cmdline_only", mod, build);
@@ -63,19 +67,29 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
             var portableMode = args.Contains("-portable_mode", StringComparer.OrdinalIgnoreCase);
             var flags = await build.GetFlagsV2Async(executable, workingFolder, portableMode, request.Token);
             request.Token.ThrowIfCancellationRequested();
-            if (flags?.caps?.Contains("GetOptions", StringComparer.Ordinal) != true)
+            if (flags == null || flags.caps?.Contains("GetOptions", StringComparer.Ordinal) != true)
             {
                 Message = $"The selected FSO build ({build}) does not support configuring in-game settings from Knossos.";
                 return;
             }
 
-            var dependencies = mod.GetModDependencyList(false, true)?.Select(dep => dep.SelectMod()).OfType<Mod>().ToArray()
-                ?? Array.Empty<Mod>();
-            var modList = Knossos.GetModLaunchFlag(mod, workingFolder, dependencies);
-            if (!string.IsNullOrEmpty(modList))
+            if (flags.BootstrapVersion > 0)
+            {
+                var manifest = await FsoBootstrap.WriteManifestAsync(flags.BootstrapVersion, flags.pref_path,
+                    portableMode, wineArch: null, mod, launch);
+                manifestPath = manifest.Path;
+                args.Add(FsoBootstrap.CommandLineOption);
+                args.Add(manifest.ArgumentPath);
+            }
+            else if (launch.UsesMultipleLibraries)
+            {
+                Message = FsoBootstrap.UnsupportedLibraryMessage(build);
+                return;
+            }
+            else if (launch.Roots.Count > 0)
             {
                 args.Add("-mod");
-                args.Add(modList);
+                args.Add(launch.GetLegacyModFlag(mod));
             }
 
             var result = await build.GetOptionsAsync(executable, workingFolder, args, request.Token);
@@ -117,6 +131,7 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            if (manifestPath != null) FsoBootstrap.DeleteManifest(manifestPath);
             if (ReferenceEquals(query, request))
             {
                 query = null;

@@ -224,11 +224,13 @@ namespace Knossos.NET.Models
         /// <param name="cmdline"></param>
         /// <param name="workingFolder"></param>
         /// <param name="waitForExit"></param>
+        /// <param name="bootstrapPath">Absolute path to the bootstrap file as seen by the engine.</param>
         /// <returns>
         /// A FsoResult structure with IsSuccess = true if the FSO buld was executed fine
         /// or IsSuccess = false and a ErrorMessage with the reason if failed
         /// </returns>
-        public async Task<FsoResult> RunFSO(FsoExecType executableType, string cmdline, string? workingFolder = null, bool waitForExit = false)
+        public async Task<FsoResult> RunFSO(FsoExecType executableType, string cmdline, string? workingFolder = null,
+            bool waitForExit = false, string? bootstrapPath = null)
         {
             try
             {
@@ -240,8 +242,11 @@ namespace Knossos.NET.Models
                     Log.Add(Log.LogSeverity.Error, "FsoBuild.RunFSO()", "Could not find a executable type for the requested fso build :" + executableType.ToString() + " Requested Type: " + executableType);
                     return new FsoResult(false, "Could not find a executable type for the requested fso build :" + executableType.ToString() + " Requested Type: " + executableType);
                 }
+                var launchCmdline = bootstrapPath == null ? cmdline :
+                    $"{cmdline} {FsoBootstrap.CommandLineOption} {LaunchCommandLine.Quote(bootstrapPath, windows: true)}";
+                Log.Add(Log.LogSeverity.Information, "FsoBuild.RunFSO()", "Used cmdLine : " + launchCmdline);
 #if ANDROID
-                AndroidHelper.LaunchFSO(execPath, workingFolder, cmdline);
+                AndroidHelper.LaunchFSO(execPath, workingFolder, cmdline, bootstrapPath);
                 await Task.Delay(100);
                 return new FsoResult(true);
 #else
@@ -249,12 +254,7 @@ namespace Knossos.NET.Models
                 {
                     //We can assume we are in Linux and this is a cpu arch compatible Fred2 Windows executable
                     //Lets TRY to run this with Wine
-                    var wineTask = Wine.RunFred2(execPath, cmdline, workingFolder, executable.arch);
-                    if (waitForExit)
-                    {
-                        return new FsoResult(await wineTask);
-                    }
-                    return new FsoResult(true);
+                    return new FsoResult(await Wine.RunFred2(execPath, launchCmdline, workingFolder, executable.arch, waitForExit));
                 }
                 else
                 {
@@ -266,49 +266,11 @@ namespace Knossos.NET.Models
 
                     using (var fso = new Process())
                     {
-                        if (Knossos.globalSettings.prefixCMD == "")
-                        {
-                            fso.StartInfo.FileName = execPath;
-                            fso.StartInfo.Arguments = cmdline;
-                        }
-                        else
-                        {
-                            var prefixCMD = Knossos.globalSettings.prefixCMD.Split(" ", 2);
-                            fso.StartInfo.FileName = prefixCMD[0];
-                            if (prefixCMD.Length > 1)
-                            {
-                                fso.StartInfo.Arguments = $"{prefixCMD[1]} \"{execPath}\" {cmdline}";
-                            }
-                            else
-                            {
-                                fso.StartInfo.Arguments = $"\"{execPath}\" {cmdline}";
-                            }
-                        }
-
+                        SetProcessCommand(fso.StartInfo, execPath, launchCmdline, includePrefix: true);
                         fso.StartInfo.UseShellExecute = false;
                         if (workingFolder != null)
                             fso.StartInfo.WorkingDirectory = workingFolder;
-                        if (Knossos.inPortableMode && Knossos.globalSettings.portableFsoPreferences ||
-                            CustomLauncher.IsCustomMode && CustomLauncher.UseCustomFSODataFolder)
-                        {
-                            var prefPath = KnUtils.GetFSODataFolderPath();
-                            if (!prefPath.EndsWith(Path.DirectorySeparatorChar))
-                            {
-                                prefPath += Path.DirectorySeparatorChar;
-                            }
-                            Log.Add(Log.LogSeverity.Information, "FsoBuild.RunFSO()", "Used preferences path: " + prefPath);
-                            fso.StartInfo.EnvironmentVariables.Add("FSO_PREFERENCES_PATH", prefPath);
-                        }
-                        if (Knossos.globalSettings.envVars != "")
-                        {
-                            foreach (var envVar in Knossos.globalSettings.envVars.Split(","))
-                            {
-                                var envVarComponents = envVar.Split("=");
-                                if (envVarComponents.Length != 2)
-                                    continue;
-                                fso.StartInfo.EnvironmentVariables.Add(envVarComponents[0], envVarComponents[1]);
-                            }
-                        }
+                        SetProcessEnvironment(fso.StartInfo, includeGlobalVariables: true);
                         fso.Start();
                         if (waitForExit)
                             await fso.WaitForExitAsync();
@@ -375,14 +337,43 @@ namespace Knossos.NET.Models
         internal string? GetGameQueryExecutable() => GetExecutablePath(GetExecutable(FsoExecType.Release))
             ?? GetExecutablePath(GetExecutable(FsoExecType.Debug));
 
-        internal async Task<FlagsJsonV1?> GetFlagsV2Async(string executable, string workingFolder, bool portableMode, CancellationToken token)
+        internal FsoExecArch? GetWineArchitecture(FsoExecType executableType)
+        {
+            var executable = GetExecutable(executableType);
+            return executable?.useWine == true ? executable.arch : null;
+        }
+
+        internal async Task<(int MaximumVersion, string? PreferencesPath)> GetBootstrapSupportAsync(
+            FsoExecType executableType, string workingFolder, bool portableMode)
+        {
+            var executable = GetExecutable(executableType);
+            var path = GetExecutablePath(executable);
+            if (path == null) return (0, null);
+
+            try
+            {
+                var flags = await GetFlagsV2Async(path, workingFolder, portableMode, CancellationToken.None,
+                    executable?.useWine == true ? executable.arch : null, includePrefix: true).ConfigureAwait(false);
+                return (flags?.BootstrapVersion ?? 0, flags?.pref_path);
+            }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Warning, "FsoBuild.GetBootstrapSupportAsync", ex);
+                return (0, null);
+            }
+        }
+
+        internal async Task<FlagsJsonV1?> GetFlagsV2Async(string executable, string workingFolder, bool portableMode,
+            CancellationToken token, FsoExecArch? wineArch = null, bool includePrefix = false)
         {
             var args = new List<string> { "-get_flags", "json_v2" };
             if (portableMode) args.Add("-portable_mode");
-            var result = await RunLauncherQueryAsync(executable, args, workingFolder, token, useLaunchEnvironment: true).ConfigureAwait(false);
+            var result = await RunLauncherQueryAsync(executable, args, workingFolder, token, useLaunchEnvironment: true,
+                wineArch: wineArch, includePrefix: includePrefix).ConfigureAwait(false);
             // FSO can print valid flags and exit with 1 because the command-line handler stops normal startup.
+            if (result.Output.Contains("OUTPUT TYPE NOT SUPPORTED", StringComparison.OrdinalIgnoreCase)) return null;
             var flags = ReadFlagsJson(result.Output);
-            if (flags != null || result.ExitCode == 0 || result.Output.Contains("OUTPUT TYPE NOT SUPPORTED!", StringComparison.Ordinal))
+            if (flags != null || result.ExitCode == 0)
                 return flags;
             throw new IOException(QueryError(result, "get_flags"));
         }
@@ -432,7 +423,7 @@ namespace Knossos.NET.Models
         }
 
         private static FlagsJsonV1? ReadFlagsJson(string output) => ReadLauncherJson<FlagsJsonV1>(output,
-            flags => flags.version != null || flags.flags != null || flags.caps != null);
+            flags => flags.version != null || flags.flags != null || flags.caps != null || flags.bootstrap_version != null);
 
         private static T? ReadLauncherJson<T>(string output, Func<T, bool> isResponse) where T : class
         {
@@ -464,39 +455,42 @@ namespace Knossos.NET.Models
         private sealed record LauncherQueryResult(string Output, string Error, int ExitCode);
 
         private static async Task<LauncherQueryResult> RunLauncherQueryAsync(string executable, IReadOnlyList<string> args,
-            string workingFolder, CancellationToken token, bool useLaunchEnvironment = false)
+            string workingFolder, CancellationToken token, bool useLaunchEnvironment = false,
+            FsoExecArch? wineArch = null, bool includePrefix = false)
         {
 #if ANDROID
             var output = await AndroidHelper.QueryFSOAsync(executable, workingFolder, args, token).ConfigureAwait(false);
             return new LauncherQueryResult(output, string.Empty, 0);
 #else
-            if (KnUtils.IsLinux || KnUtils.IsMacOS) KnUtils.Chmod(executable, "+x");
-            using var process = new Process();
-            var start = process.StartInfo;
-            start.FileName = executable;
+            token.ThrowIfCancellationRequested();
+            var commandLine = string.Join(" ", args.Select(argument => LaunchCommandLine.Quote(argument, windows: true)));
+            ProcessStartInfo start;
+            if (wineArch.HasValue)
+            {
+                start = await Wine.PrepareFred2Async(executable, commandLine, workingFolder, wineArch.Value).ConfigureAwait(false);
+            }
+            else
+            {
+                if (KnUtils.IsLinux || KnUtils.IsMacOS) KnUtils.Chmod(executable, "+x");
+                start = new ProcessStartInfo { WorkingDirectory = workingFolder };
+                if (includePrefix)
+                    SetProcessCommand(start, executable, commandLine, includePrefix: true);
+                else
+                {
+                    start.FileName = executable;
+                    foreach (var argument in args) start.ArgumentList.Add(argument);
+                }
+                SetProcessEnvironment(start, includeGlobalVariables: useLaunchEnvironment);
+            }
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             start.RedirectStandardOutput = true;
             start.RedirectStandardError = true;
             start.StandardOutputEncoding = new UTF8Encoding(false);
-            start.WorkingDirectory = workingFolder;
-            foreach (var argument in args) start.ArgumentList.Add(argument);
-
-            if (Knossos.inPortableMode && Knossos.globalSettings.portableFsoPreferences ||
-                CustomLauncher.IsCustomMode && CustomLauncher.UseCustomFSODataFolder)
-                start.Environment["FSO_PREFERENCES_PATH"] = KnUtils.GetFSODataFolderPath();
-            if (useLaunchEnvironment)
-            {
-                foreach (var variable in Knossos.globalSettings.envVars.Split(','))
-                {
-                    var pair = variable.Split('=');
-                    if (pair.Length == 2) start.Environment[pair[0]] = pair[1];
-                }
-            }
-            // Keep FSO's stdout on the redirected pipe when Knossos has a parent console on Windows.
-            if (KnUtils.IsWindows) start.Environment["FSO_KEEP_STDOUT"] = "1";
+            if (KnUtils.IsWindows || wineArch.HasValue || includePrefix) start.Environment["FSO_KEEP_STDOUT"] = "1";
 
             token.ThrowIfCancellationRequested();
+            using var process = new Process { StartInfo = start };
             process.Start();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -532,6 +526,85 @@ namespace Knossos.NET.Models
                 throw new TimeoutException("Timed out waiting for the FSO launcher query.");
             }
 #endif
+        }
+
+        internal static async Task<(string Output, string Error, int ExitCode)> ReadProcessOutputAsync(
+            ProcessStartInfo startInfo, CancellationToken cancellationToken)
+        {
+            startInfo.UseShellExecute = false;
+            startInfo.CreateNoWindow = true;
+            startInfo.RedirectStandardOutput = true;
+            startInfo.RedirectStandardInput = true;
+            startInfo.RedirectStandardError = true;
+            startInfo.StandardOutputEncoding = new UTF8Encoding(false);
+            using var cmd = new Process { StartInfo = startInfo };
+            cancellationToken.ThrowIfCancellationRequested();
+            cmd.Start();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            using var registration = timeout.Token.Register(() =>
+            {
+                try { if (!cmd.HasExited) cmd.Kill(true); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            });
+            // Drain both pipes concurrently so large diagnostics cannot block the process.
+            var stdout = cmd.StandardOutput.ReadToEndAsync();
+            var stderr = cmd.StandardError.ReadToEndAsync();
+            await Task.WhenAll(stdout, stderr).WaitAsync(timeout.Token).ConfigureAwait(false);
+            await cmd.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            return (stdout.Result, stderr.Result, cmd.ExitCode);
+        }
+
+#if !ANDROID
+        private static void SetProcessCommand(ProcessStartInfo startInfo, string executable, string args, bool includePrefix)
+        {
+            var prefix = Knossos.globalSettings.prefixCMD;
+            if (!includePrefix || prefix.Length == 0)
+            {
+                startInfo.FileName = executable;
+                startInfo.Arguments = args;
+                return;
+            }
+
+            var parts = prefix.Split(" ", 2);
+            startInfo.FileName = parts[0];
+            startInfo.Arguments = parts.Length > 1
+                ? $"{parts[1]} \"{executable}\" {args}"
+                : $"\"{executable}\" {args}";
+        }
+
+        private static void SetProcessEnvironment(ProcessStartInfo startInfo, bool includeGlobalVariables)
+        {
+            var prefPath = GetPreferencesPathOverride();
+            if (prefPath != null)
+                startInfo.EnvironmentVariables["FSO_PREFERENCES_PATH"] = prefPath;
+
+            if (!includeGlobalVariables)
+                return;
+
+            foreach (var envVar in Knossos.globalSettings.envVars.Split(","))
+            {
+                var parts = envVar.Split("=");
+                if (parts.Length == 2)
+                    startInfo.EnvironmentVariables[parts[0]] = parts[1];
+            }
+        }
+#endif
+
+        internal static string? GetPreferencesPathOverride()
+        {
+            if (KnUtils.IsAndroid)
+                return null;
+
+            if (Knossos.inPortableMode && Knossos.globalSettings.portableFsoPreferences ||
+                CustomLauncher.IsCustomMode && CustomLauncher.UseCustomFSODataFolder)
+            {
+                var path = KnUtils.GetFSODataFolderPath();
+                return Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
+            }
+
+            return null;
         }
 
         /// <summary>

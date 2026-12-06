@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Text.Json;
 
 namespace Knossos.NET.Classes
 {
@@ -13,6 +14,10 @@ namespace Knossos.NET.Classes
         public List<string>? caps { get; set; }
         public List<Display>? displays { get; set; }
         public string pref_path { get; set; } = string.Empty;
+        public JsonElement? bootstrap_version { get; set; }
+
+        internal int BootstrapVersion => bootstrap_version is { ValueKind: JsonValueKind.Number } value &&
+            value.TryGetInt32(out var version) && version > 0 ? version : 0;
     }
 
     public class Version

@@ -27,7 +27,8 @@ static partial class Program
             else
             {
                 var caps = File.Exists("supports-options") ? new[] { "GetOptions" } : Array.Empty<string>();
-                Console.WriteLine(JsonSerializer.Serialize(new { caps, pref_path = Environment.CurrentDirectory },
+                var bootstrap_version = File.Exists("supports-bootstrap") ? 1 : 0;
+                Console.WriteLine(JsonSerializer.Serialize(new { caps, pref_path = Environment.CurrentDirectory, bootstrap_version },
                     new JsonSerializerOptions { WriteIndented = true }));
             }
             Environment.ExitCode = 1;
@@ -39,6 +40,8 @@ static partial class Program
         }
         else
         {
+            var bootstrap = Array.IndexOf(args, "-bootstrap");
+            if (bootstrap >= 0) File.Copy(args[bootstrap + 1], "captured-settings-bootstrap.json", overwrite: true);
             Console.WriteLine("Driver message {this line is not engine JSON}");
             Console.WriteLine(File.ReadAllText("fso-options.json"));
         }
@@ -191,6 +194,48 @@ static partial class Program
         CheckReportedIngameProfile(root, mod, inherited: true);
         CheckReportedIngameProfile(root, mod, inherited: false);
         CheckLegacyIngameProfile(root, mod);
+        CheckMultilibIngameProfile(output, root, mod);
+    }
+
+    static void CheckMultilibIngameProfile(string output, string root, Mod mod)
+    {
+        var otherLibrary = Directory.CreateDirectory(Path.Combine(output, "other ingame library")).FullName;
+        var dependency = Make("ingame-multilib-dependency", "1.0.0");
+        dependency.installed = true;
+        dependency.fullPath = Directory.CreateDirectory(Path.Combine(otherLibrary, dependency.id)).FullName;
+        Knossos.NET.Knossos.AddMod(dependency);
+        mod.modFlag.Insert(0, dependency.id);
+        var settings = Knossos.NET.Knossos.globalSettings;
+        var libraries = settings.libraryPaths;
+        settings.libraryPaths = new() { root, otherLibrary };
+        try
+        {
+            using var model = new ModPropertiesViewModel(mod, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.IngameSettings);
+            var page = (ModIngameSettingsViewModel)model.CurrentPage!;
+            WaitForIngameSettings(page);
+            Check(page.Message?.Contains("does not report support for multiple libraries") == true,
+                "in-game settings explains when an engine cannot read a cross-library mod");
+
+            File.WriteAllText(Path.Combine(root, "supports-bootstrap"), "");
+            model.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.Information);
+            model.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.IngameSettings);
+            WaitForIngameSettings(page);
+            Check(page.Groups.Count > 0 && !page.HasMessage, "in-game settings can query a cross-library mod using bootstrap");
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "captured-settings-bootstrap.json")));
+            Check(manifest.RootElement.GetProperty("mod_id").GetString() == mod.id &&
+                manifest.RootElement.GetProperty("roots").EnumerateArray().Select(item => item.GetProperty("metadata").GetProperty("id").GetString())
+                    .SequenceEqual(new[] { dependency.id, mod.id }), "the settings query uses the same root order and IDs as Play");
+
+            var args = JsonSerializer.Deserialize<string[]>(File.ReadLines(Path.Combine(root, "fso-queries.log")).Last())!;
+            var bootstrap = Array.IndexOf(args, "-bootstrap");
+            Check(bootstrap >= 0 && !args.Contains("-mod") && !File.Exists(args[bootstrap + 1]),
+                "the query cleans up its private manifest after FSO has read it");
+        }
+        finally
+        {
+            settings.libraryPaths = libraries;
+            mod.modFlag.Remove(dependency.id);
+        }
     }
 
     static void CheckIngameSaveBeforeLaunch(string root, Mod mod, string settings)
