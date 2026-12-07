@@ -48,7 +48,8 @@ namespace Knossos.NET.Classes
 
         internal static bool MatchesTarget(Mod dlc, Mod target) =>
             GetCore(dlc) is { } core && IsInTargetRoot(dlc, target)
-            && (core.dependencies is not { Length: > 0 } || core.dependencies.Any(dep => dep.id == target.id));
+            && (core.dependencies is not { Length: > 0 }
+                || core.dependencies.Any(dep => dep.id == target.id && DlcVersionConstraint.Matches(dep.version, target.version)));
 
         internal static FsoBuild? ResolveTestBuild(Mod dlc, Mod? target) =>
             target == null ? null : dlc.modSettings.customBuildId == null
@@ -59,10 +60,13 @@ namespace Knossos.NET.Classes
             if (string.IsNullOrEmpty(dlc.parent)) return "A DLC requires a parent total conversion.";
             if (GetCore(dlc) is not { status: "required" } core)
                 return "A DLC must contain exactly one required package named core.";
-            if (core.dependencies?.Any(dep => string.IsNullOrEmpty(dep.id) || dep.version != null
+            if (core.dependencies?.Any(dep => string.IsNullOrEmpty(dep.id)
                 || dep.packages?.Count > 0) == true
                 || core.dependencies?.Select(dep => dep.id).Distinct(StringComparer.Ordinal).Count() != core.dependencies?.Length)
-                return "DLC target entries must contain unique mod or TC IDs without version or package constraints.";
+                return "DLC target entries must contain unique mod or TC IDs without package constraints.";
+            var invalidTarget = core.dependencies?.FirstOrDefault(dep => !DlcVersionConstraint.TryNormalize(dep.version, out _));
+            if (invalidTarget != null)
+                return $"Invalid version requirement for {invalidTarget.id}. Use a version or comparisons such as >=2.0.0 <3.0.0.";
             if (!string.IsNullOrEmpty(dlc.tile) && !HasValidTile(Path.Combine(dlc.fullPath, dlc.tile)))
                 return "The DLC tile must be a 225 × 150 PNG or JPEG up to 300 KB.";
             if (dlc.tags?.Split(',').Any(tag => tag.Trim().Length > 100) == true)

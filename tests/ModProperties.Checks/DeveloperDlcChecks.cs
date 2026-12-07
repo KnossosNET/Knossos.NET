@@ -147,6 +147,68 @@ static partial class Program
             using var preflight = JsonDocument.Parse((string)serialize.Invoke(null, new object[] { dlc, false })!);
             Check(!preflight.RootElement.TryGetProperty("tile", out _) && doc.GetProperty("tile").GetString() == dlc.tile,
                 "preflight omits the local tile and the release sends its uploaded checksum");
+
+            editor.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 2;
+            Pump();
+            packages = editor.GetVisualDescendants().OfType<DevDlcPackagesView>().Single();
+            testTarget = Picker("Local test target");
+            ComboBox[] Comparisons(string name) => packages.GetVisualDescendants().OfType<ComboBox>()
+                .Where(box => AutomationProperties.GetName(box) == name).ToArray();
+            ComboBox[] Versions() => Comparisons("DLC target version");
+            ComboBox[] Operators() => Comparisons("DLC version comparison");
+            Check(Versions().Single().Items.OfType<string>().SequenceEqual(new[] { "Any", target.version, targetOld.version })
+                && Equals(Versions()[0].SelectedItem, "Any") && Equals(Operators()[0].SelectedValue, "=="),
+                "the version dropdown starts at Any and lists the target's installed versions");
+            Versions()[0].SelectedItem = targetOld.version;
+            Pump(Task.Delay(450));
+            Check(Choices(testTarget).Single().Mod == targetOld
+                && new Mod(dlc.fullPath, dlc.folderName).packages.Single().dependencies!.Single().version == "==1.0.0",
+                "an exact requirement survives saving and filters the local test versions");
+            Operators()[0].SelectedValue = ">=";
+            Versions()[0].SelectedItem = target.version;
+            packages.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Add comparison"))
+                .Command!.Execute(null);
+            Pump();
+            Versions()[1].SelectedItem = target.version;
+            Pump(Task.Delay(450));
+            using var ranged = JsonDocument.Parse((string)serialize.Invoke(null, new object[] { dlc, false })!);
+            Check(Choices(testTarget).Single().Mod == target
+                && ranged.RootElement.GetProperty("packages")[0].GetProperty("dependencies")[0].GetProperty("version").GetString()
+                    == ">=2.0.0 <=2.0.0",
+                "the dropdowns compose a bounded requirement that survives the V1 payload");
+            var editorModel = (DevModEditorViewModel)editor.DataContext!;
+            dlc.packages.Single().dependencies!.Single().version = ">=2.0.0 <3.0.0";
+            packages.DataContext = new DevDlcPackagesViewModel(editorModel);
+            Pump();
+            Check(Operators().Select(box => box.SelectedValue).SequenceEqual(new object[] { ">=", "<" })
+                && Versions().Select(box => box.SelectedItem).SequenceEqual(new object[] { target.version, "3.0.0" }),
+                "opening an existing range restores both comparisons even when a bound is not installed");
+            Versions()[0].SelectedItem = "Any";
+            Pump(Task.Delay(450));
+            Check(Versions().Length == 1 && Choices(testTarget).Count() == 2
+                && new Mod(dlc.fullPath, dlc.folderName).packages.Single().dependencies!.Single().version == null,
+                "choosing Any clears extra comparisons and saves the legacy unrestricted form");
+
+            dlc.packages.Single().dependencies!.Single().version = ">=2.0.0 typo";
+            packages.DataContext = new DevDlcPackagesViewModel(editorModel);
+            Pump();
+            var validate = helper.GetMethod("ValidateForUpload", internals)!;
+            Check(!Choices(testTarget).Any() && Equals(Versions()[0].SelectedItem, ">=2.0.0 typo")
+                && validate.Invoke(null, new object[] { dlc }) is string reason && reason.Contains("Invalid version requirement"),
+                "opening a malformed saved condition keeps it visible and blocks testing and upload");
+            Versions()[0].SelectedItem = "Any";
+            Pump(Task.Delay(450));
+
+            var matcher = typeof(Mod).Assembly.GetType("Knossos.NET.Classes.DlcVersionConstraint")!
+                .GetMethod("Matches", internals)!;
+            bool Matches(string expression, string version) =>
+                (bool)matcher.Invoke(null, new object[] { expression, version })!;
+            Check(Matches(">1.0.0 <=2.0.0", "2.0.0") && !Matches(">1.0.0 <=2.0.0", "1.0.0")
+                && Matches("~2.1.0", "2.1.2") && !Matches("~2.1.0", "2.2.0"),
+                "DLC version comparisons respect strict and inclusive bounds and tilde semantics");
+            Check(Matches("==2.0.0+first", "2.0.0+second") && !Matches(">=2.0.0", "2.0.0-rc.1")
+                && Matches(">2.0.0-rc.2", "2.0.0-rc.10") && !Matches(">=2.0.0-01", "2.0.0"),
+                "DLC matching follows SemVer prerelease and build-metadata precedence");
             CheckDlcBootstrap(output, dlc, target);
         }
         finally

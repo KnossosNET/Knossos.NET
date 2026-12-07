@@ -1720,7 +1720,14 @@ namespace Knossos.NET.Models
                 package.Remove("environment");
                 package.Remove("executables");
                 package["dependencies"] = JsonSerializer.SerializeToNode(
-                    (core.dependencies ?? Array.Empty<ModDependency>()).Select(dep => new { dep.id }));
+                    (core.dependencies ?? Array.Empty<ModDependency>()).Select(dep =>
+                    {
+                        var target = new System.Text.Json.Nodes.JsonObject { ["id"] = dep.id };
+                        if (!DlcVersionConstraint.TryNormalize(dep.version, out var version))
+                            throw new InvalidOperationException($"Invalid version requirement for {dep.id}.");
+                        if (version != null) target["version"] = version;
+                        return target;
+                    }));
             }
             return metadata.ToJsonString();
         }
