@@ -66,6 +66,9 @@ namespace Knossos.NET.ViewModels
         private List<Mod> mods;
         public Mod ActiveVersion { get; private set; }
         internal string ProjectId { get; }
+        internal bool IsDlc { get; }
+        internal double TileWidth => IsDlc ? 128 : 64;
+        internal double TileMaxHeight => IsDlc ? 86 : double.PositiveInfinity;
         internal bool IsDisposed { get; private set; }
         private readonly HashSet<Action> pendingEdits = new();
         private CancellationTokenSource? saveDelay;
@@ -93,6 +96,7 @@ namespace Knossos.NET.ViewModels
         {
             ProjectId = project.id;
             IsEngineBuild = project.type == ModType.engine;
+            IsDlc = project.type == ModType.dlc;
             mods = GetInstalledVersions(project.id, project.type);
             if (mods.Count == 0) mods.Add(project);
             ActiveVersion = GetPreferredVersion();
@@ -105,9 +109,12 @@ namespace Knossos.NET.ViewModels
 
         internal static List<Mod> GetInstalledVersions(string id, ModType? type)
         {
-            var installed = type == ModType.engine
-                ? Knossos.GetInstalledBuildsList(id).Select(build => build.modData).OfType<Mod>()
-                : Knossos.GetInstalledModList(id);
+            var installed = type switch
+            {
+                ModType.engine => Knossos.GetInstalledBuildsList(id).Select(build => build.modData).OfType<Mod>(),
+                ModType.dlc => Knossos.GetInstalledDlcs(id),
+                _ => Knossos.GetInstalledModList(id)
+            };
             var versions = installed.Where(mod => mod.modSource == ModSource.nebula)
                                     .DistinctBy(mod => mod.version).ToList();
             versions.Sort(Mod.CompareVersion);
@@ -184,7 +191,7 @@ namespace Knossos.NET.ViewModels
             }
             else if (!IsEngineBuild)
             {
-                Knossos.RemoveMod(ProjectId);
+                Knossos.RemoveMod(ProjectId, IsDlc ? ModType.dlc : ModType.mod);
             }
         }
 
@@ -214,19 +221,19 @@ namespace Knossos.NET.ViewModels
         private void LoadActiveVersion()
         {
             RefreshHeader();
-            RefreshLaunchActions();
             if (IsEngineBuild)
             {
                 PkgMgrView = new DevBuildPkgMgrViewModel(this);
             }
             else
             {
-                PkgMgrView = new DevModPkgMgrViewModel(this);
+                PkgMgrView = IsDlc ? new DevDlcPackagesViewModel(this) : new DevModPkgMgrViewModel(this);
                 FsoSettingsView = new DevModFsoSettingsViewModel(this);
             }
             DetailsView = new DevModDetailsViewModel(this);
             if (MembersView == null)
                 MembersView = new DevModMembersMgrViewModel(this);
+            RefreshLaunchActions();
         }
 
         public void Dispose()
@@ -240,7 +247,15 @@ namespace Knossos.NET.ViewModels
 
         internal void RefreshLaunchActions()
         {
-            AvailableExecutables = IsEngineBuild ? new() : ActiveVersion.GetAvailableExecutables();
+            AvailableExecutables = IsEngineBuild ? new() : IsDlc
+                ? Mod.GetAvailableExecutables(DeveloperDlc.ResolveTestBuild(ActiveVersion, (PkgMgrView as DevDlcPackagesViewModel)?.TestTarget))
+                : ActiveVersion.GetAvailableExecutables();
+        }
+
+        internal void RefreshLocalTargets()
+        {
+            (PkgMgrView as DevDlcPackagesViewModel)?.RefreshTargets();
+            RefreshLaunchActions();
         }
 
         internal void QueueMetadataSave(Mod version, Action apply)
@@ -328,7 +343,10 @@ namespace Knossos.NET.ViewModels
                     "fred2debug" => FsoExecType.Fred2Debug,
                     _ => FsoExecType.Unknown
                 };
-                if (AvailableExecutables.Contains(executable))
+                if (!AvailableExecutables.Contains(executable)) return;
+                if (IsDlc && PkgMgrView is DevDlcPackagesViewModel { TestTarget: { } target })
+                    Knossos.PlayDeveloperDlc(ActiveVersion, target, executable);
+                else if (!IsDlc)
                     Knossos.PlayMod(ActiveVersion, executable);
             }catch(Exception ex)
             {

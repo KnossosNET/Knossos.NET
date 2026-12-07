@@ -34,6 +34,14 @@ namespace Knossos.NET.Models
         [JsonPropertyName("custom_build_exec")]
         public string? customBuildExec { get; set; } = null;
 
+        [JsonPropertyName("dlc_test_target")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DlcTestTarget { get; set; }
+
+        [JsonPropertyName("dlc_test_target_version")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DlcTestTargetVersion { get; set; }
+
         [JsonPropertyName("custom_cmdline")]
         public string? customCmdLine { get; set; } = null;
 
@@ -64,6 +72,7 @@ namespace Knossos.NET.Models
                 customBuildId != null ||
                 customBuildVersion != null ||
                 customBuildExec != null ||
+                DlcTestTarget != null ||
                 customCmdLine != null ||
                 ignoreGlobalCmd != false
                 )
@@ -106,6 +115,8 @@ namespace Knossos.NET.Models
                         customBuildVersion= tempSettings.customBuildVersion;
                         customCmdLine = tempSettings.customCmdLine;
                         customBuildExec = tempSettings.customBuildExec;
+                        DlcTestTarget = tempSettings.DlcTestTarget;
+                        DlcTestTargetVersion = tempSettings.DlcTestTargetVersion;
                         isCompressed = tempSettings.isCompressed;
                         ignoreGlobalCmd = tempSettings.ignoreGlobalCmd;
                         noIngameOptions = tempSettings.noIngameOptions;

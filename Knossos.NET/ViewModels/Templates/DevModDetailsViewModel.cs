@@ -4,6 +4,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Models;
+using Knossos.NET.Classes;
 using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
@@ -75,6 +76,8 @@ namespace Knossos.NET.ViewModels
         /******************************************************************************************/
         private readonly DevModEditorViewModel? editor;
         private readonly Mod editedVersion = null!;
+        internal bool IsDlc => editedVersion?.type == Models.ModType.dlc;
+        internal string TileRequirements => IsDlc ? "225×150 · 300 KB max" : "150×225 · 300 KB max";
         private bool CanEdit => editor is { IsDisposed: false } && ReferenceEquals(editedVersion, editor.ActiveVersion);
         private bool initialized;
         [ObservableProperty]
@@ -89,6 +92,8 @@ namespace Knossos.NET.ViewModels
         internal bool HasParent => !string.IsNullOrWhiteSpace(ModParent);
         [ObservableProperty]
         internal string modDescription = string.Empty;
+        [ObservableProperty]
+        internal string? modTags;
         [ObservableProperty]
         internal string? modForumLink = string.Empty;
         [ObservableProperty]
@@ -117,6 +122,7 @@ namespace Knossos.NET.ViewModels
             ModType = editedVersion.type.ToString();
             ModParent = editedVersion.parent;
             ModDescription = editedVersion.description != null ? editedVersion.description : string.Empty;
+            ModTags = editedVersion.tags;
             ModForumLink = editedVersion.releaseThread;
             if(editedVersion.videos != null && editedVersion.videos.Length > 0)
             {
@@ -124,8 +130,11 @@ namespace Knossos.NET.ViewModels
             }
             TileImagePath = editedVersion.tile;
             LoadTileImage();
-            BannerImagePath = editedVersion.banner;
-            LoadBannerImage();
+            if (!IsDlc)
+            {
+                BannerImagePath = editedVersion.banner;
+                LoadBannerImage();
+            }
             if(editedVersion.screenshots != null)
             {
                 foreach(var sc in editedVersion.screenshots)
@@ -139,6 +148,7 @@ namespace Knossos.NET.ViewModels
 
         partial void OnModNameChanged(string value) => QueueSave();
         partial void OnModDescriptionChanged(string value) => QueueSave();
+        partial void OnModTagsChanged(string? value) => QueueSave();
         partial void OnModForumLinkChanged(string? value) => QueueSave();
         partial void OnModVideosChanged(string? value) => QueueSave();
         partial void OnTileImagePathChanged(string? value) => QueueSave();
@@ -156,6 +166,7 @@ namespace Knossos.NET.ViewModels
             {
                 editedVersion.title = ModName;
                 editedVersion.description = ModDescription;
+                if (IsDlc) editedVersion.tags = ModTags ?? string.Empty;
                 editedVersion.releaseThread = ModForumLink;
                 if(ModVideos != null && ModVideos.Trim() != string.Empty)
                 {
@@ -215,6 +226,12 @@ namespace Knossos.NET.ViewModels
                 if (CanEdit && result != null && result.Count > 0)
                 {
                     var filepath = result[0].Path.LocalPath.ToString();
+                    if (IsDlc && !DeveloperDlc.HasValidTile(filepath))
+                    {
+                        await MessageBox.Show(MainWindow.instance, "Select a 225 × 150 PNG or JPEG up to 300 KB.",
+                            "Invalid DLC tile", MessageBox.MessageBoxButtons.OK);
+                        return;
+                    }
 
                     //Get File Hash (new filename)
                     using (FileStream? file = new FileStream(filepath, FileMode.Open, FileAccess.Read))

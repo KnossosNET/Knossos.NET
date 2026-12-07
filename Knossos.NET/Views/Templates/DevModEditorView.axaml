@@ -6,8 +6,9 @@
              x:DataType="vm:DevModEditorViewModel">
   <Grid RowDefinitions="Auto,*" RowSpacing="10">
     <Border Classes="surface" Padding="10">
-      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="64,*" ColumnSpacing="12" RowSpacing="8">
-        <Border Grid.RowSpan="2" MinHeight="84" CornerRadius="4" ClipToBounds="True"
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="12" RowSpacing="8">
+        <Border x:Name="ProjectTile" Grid.RowSpan="2" Width="{Binding TileWidth}" MinHeight="84"
+                MaxHeight="{Binding TileMaxHeight}" CornerRadius="4" ClipToBounds="True"
                 BorderThickness="1" BorderBrush="{DynamicResource FuturisticAccent}">
           <Image Source="{Binding ModImage}" Stretch="UniformToFill"/>
         </Border>

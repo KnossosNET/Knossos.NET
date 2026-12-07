@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             x:Class="Knossos.NET.Views.DevDlcPackagesView" x:DataType="vm:DevDlcPackagesViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12" Margin="0,0,8,0">
+      <TextBlock Text="This DLC needs a single required core package." IsVisible="{Binding !HasCore}" TextWrapping="Wrap"/>
+      <Border Classes="surface" Padding="10" IsVisible="{Binding HasCore}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="heading" Text="core"/>
+          <WrapPanel>
+            <Button Command="{Binding OpenCoreFolder}" Content="Open package folder" Margin="0,0,8,0"/>
+            <CheckBox IsChecked="{Binding PackAsVp}" Content="Pack as VP"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+      <StackPanel Spacing="6" IsVisible="{Binding HasCore}">
+        <TextBlock Classes="heading" Text="Compatible targets"/>
+        <TextBlock Classes="muted" Text="Leave empty to support the parent TC and all its mods. Each entry covers all versions of its ID." TextWrapping="Wrap"/>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <ComboBox ItemsSource="{Binding AddableTargets}" SelectionChanged="OnCompatibleTargetChanged"
+                    HorizontalAlignment="Stretch" PlaceholderText="Choose a mod or TC" AutomationProperties.Name="Compatible target"/>
+          <Button Grid.Column="1" Command="{Binding AddTarget}" Content="Add target"/>
+        </Grid>
+        <ItemsControl ItemsSource="{Binding TargetIds}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,4">
+                <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <Button Grid.Column="1" Command="{Binding $parent[ItemsControl].((vm:DevDlcPackagesViewModel)DataContext).RemoveTarget}"
+                        CommandParameter="{Binding}" Content="Remove"/>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <StackPanel Spacing="6" IsVisible="{Binding HasCore}">
+        <TextBlock Classes="heading" Text="Local test target"/>
+        <TextBlock Classes="muted" Text="Choose the installed version to launch with this DLC. Mod Default inherits that target’s FSO build." TextWrapping="Wrap"/>
+        <ComboBox ItemsSource="{Binding TestTargets}" SelectedItem="{Binding SelectedTestTarget, Mode=OneWay}" SelectionChanged="OnTestTargetChanged"
+                  HorizontalAlignment="Stretch" PlaceholderText="Choose an installed target version" AutomationProperties.Name="Local test target"/>
+        <TextBlock IsVisible="{Binding TargetSaveFailed}" Foreground="#FF9898" Text="Could not save the local test target."/>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

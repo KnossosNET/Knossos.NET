@@ -14,8 +14,16 @@ namespace Knossos.NET.Classes
         private const int LatestSupportedVersion = 1;
         private static readonly SemaphoreSlim LaunchGate = new(1, 1);
 
-        public static async Task<FsoResult> RunAsync(
+        public static Task<FsoResult> RunAsync(
             FsoBuild build, FsoExecType executableType, string cmdline, Mod mod, FsoModLaunch launch)
+            => RunCoreAsync(build, executableType, cmdline, mod, launch, null);
+
+        internal static Task<FsoResult> RunDeveloperDlcAsync(FsoBuild build, FsoExecType executableType,
+            string cmdline, Mod target, FsoModLaunch launch, Func<Task<bool>> confirmLimitedMode)
+            => RunCoreAsync(build, executableType, cmdline, target, launch, confirmLimitedMode);
+
+        private static async Task<FsoResult> RunCoreAsync(FsoBuild build, FsoExecType executableType,
+            string cmdline, Mod mod, FsoModLaunch launch, Func<Task<bool>>? confirmLimitedMode)
         {
             await LaunchGate.WaitAsync().ConfigureAwait(false);
             string? writtenPath = null;
@@ -30,6 +38,15 @@ namespace Knossos.NET.Classes
                     if (launch.UsesMultipleLibraries)
                     {
                         return new FsoResult(false, UnsupportedLibraryMessage(build));
+                    }
+
+                    if (confirmLimitedMode != null)
+                    {
+                        if (!await confirmLimitedMode().ConfigureAwait(false))
+                            return new FsoResult(true);
+                        var legacyFlags = launch.GetDeveloperDlcLegacyFlag(mod);
+                        cmdline += " -mod " + LaunchCommandLine.Quote(legacyFlags, windows: true);
+                        return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
                     }
 
                     if (launch.Roots.Count > 0)

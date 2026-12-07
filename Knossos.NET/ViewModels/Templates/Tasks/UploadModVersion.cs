@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Threading;
 
@@ -126,7 +127,7 @@ namespace Knossos.NET.ViewModels
                                 }
                                 if (!skipPkg)
                                 {
-                                    if (mod.type != ModType.mod && mod.type != ModType.tc) //Just to be sure
+                                    if (mod.type != ModType.mod && mod.type != ModType.tc && mod.type != ModType.dlc)
                                         pkg.isVp = false;
                                     var newTask = new TaskItemViewModel();
                                     await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, newTask));
@@ -190,31 +191,40 @@ namespace Knossos.NET.ViewModels
                     var origTile = mod.tile;
                     var origBanner = mod.banner;
                     var origScreenshots = mod.screenshots != null ? mod.screenshots.ToArray() : null;
+                    var releaseMetadata = mod;
+                    if (mod.type == ModType.dlc)
+                    {
+                        // The image task replaces paths with checksums. Keep those off the live editor model.
+                        releaseMetadata = JsonSerializer.Deserialize<Mod>(JsonSerializer.Serialize(mod))!;
+                        releaseMetadata.fullPath = mod.fullPath;
+                    }
 
-                    var imgs = new TaskItemViewModel();
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, imgs));
-                    await imgs.UploadModImages(mod, cancellationTokenSource);
+                    try
+                    {
+                        var imgs = new TaskItemViewModel();
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, imgs));
+                        await imgs.UploadModImages(releaseMetadata, cancellationTokenSource);
+                        ProgressCurrent++;
+                        if (cancellationTokenSource.IsCancellationRequested)
+                            throw new TaskCanceledException();
 
-                    ProgressCurrent++;
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
-
-                    //Meta
-                    Info = "Upload Metadata";
-                    var meta = new TaskItemViewModel();
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, meta));
-                    await meta.ReleaseMod(mod, metaOnly, cancellationTokenSource);
-
-                    ProgressCurrent++;
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
-
-                    //Restore paths & save
-                    mod.tile = origTile;
-                    mod.banner = origBanner;
-                    mod.screenshots = origScreenshots;
+                        Info = "Upload Metadata";
+                        var meta = new TaskItemViewModel();
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, meta));
+                        await meta.ReleaseMod(releaseMetadata, metaOnly, cancellationTokenSource);
+                        ProgressCurrent++;
+                        if (cancellationTokenSource.IsCancellationRequested)
+                            throw new TaskCanceledException();
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(releaseMetadata, mod))
+                        {
+                            mod.tile = origTile;
+                            mod.banner = origBanner;
+                            mod.screenshots = origScreenshots;
+                        }
+                    }
                     //mark all pkgs as enabled
                     mod.packages?.ForEach(pkg => pkg.isEnabled = true);
                     mod.SaveJson();

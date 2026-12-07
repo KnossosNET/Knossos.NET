@@ -13,7 +13,7 @@
             <TextBlock Grid.Row="1" Text="ID" Margin="0,8,0,0"/>
             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
               <TextBox Classes="editorField" Text="{Binding ModId}" AutomationProperties.Name="Mod ID"/>
-              <TextBlock Classes="muted" Text="Letters, numbers and underscores." TextWrapping="Wrap"/>
+              <TextBlock Classes="muted" Text="{Binding IdHelp}" TextWrapping="Wrap"/>
             </StackPanel>
             <TextBlock Grid.Row="2" Text="Version" VerticalAlignment="Center"/>
             <TextBox Grid.Row="2" Grid.Column="1" Classes="editorField" Text="{Binding ModVersion}" AutomationProperties.Name="Initial version"/>
@@ -22,9 +22,10 @@
               <ComboBoxItem>Mod</ComboBoxItem>
               <ComboBoxItem>Total Conversion</ComboBoxItem>
               <ComboBoxItem>FSO Build</ComboBoxItem>
+              <ComboBoxItem>DLC</ComboBoxItem>
             </ComboBox>
-            <TextBlock Grid.Row="4" Text="Parent" IsVisible="{Binding !TypeSelectedIndex}" VerticalAlignment="Center"/>
-            <ComboBox Grid.Row="4" Grid.Column="1" IsVisible="{Binding !TypeSelectedIndex}" SelectedIndex="{Binding ParentSelectedIndex}"
+            <TextBlock Grid.Row="4" Text="Parent" IsVisible="{Binding RequiresParent}" VerticalAlignment="Center"/>
+            <ComboBox Grid.Row="4" Grid.Column="1" IsVisible="{Binding RequiresParent}" SelectedIndex="{Binding ParentSelectedIndex}"
                       ItemsSource="{Binding ParentComboBoxItems}" HorizontalAlignment="Stretch" AutomationProperties.Name="Parent"/>
           </Grid>
         </ScrollViewer>

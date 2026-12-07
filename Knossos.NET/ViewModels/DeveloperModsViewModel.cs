@@ -170,7 +170,7 @@ namespace Knossos.NET.ViewModels
                 return;
             }
             if (projects.Any(mod => mod.id == modId)) UpdateProject(modId, type);
-            ModEditor?.RefreshLaunchActions();
+            ModEditor?.RefreshLocalTargets();
         }
 
         private void UpdateProject(string modId, ModType? type, Mod? added = null)

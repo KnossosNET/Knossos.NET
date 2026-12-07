@@ -26,7 +26,8 @@ namespace Knossos.NET.Models
         engine,
         tool,
         ext,
-        modlegacy
+        modlegacy,
+        dlc
     }
 
     /// <summary>
@@ -70,6 +71,8 @@ namespace Knossos.NET.Models
         public bool isPrivate { get; set; } = false;
         public string? stability { get; set; } // "<stable|rc|nightly>"  default: stable. Only applies to type == engine. 
         public string? description { get; set; } = string.Empty; // optional, with optional html format, should match the mod.ini's description
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? tags { get; set; }
         public string? notes { get; set; } = string.Empty; // optional, these will be displayed during the installation.
         public string? logo { get; set; } // "<path to image>", default: null. This the old mod.ini logo, legacy support only, 255×112.
         public string? tile { get; set; } // "<path to image>", optional, default: null, Used in the library view. 150×225. Under some unknown condition this can be a https url.
@@ -564,6 +567,7 @@ namespace Knossos.NET.Models
                 packages = tempMod.packages;
                 owners = tempMod.owners;
                 modSource = tempMod.modSource;
+                tags = tempMod.tags;
                 tempMod = null;
             }
             catch (Exception ex)
@@ -1075,8 +1079,10 @@ namespace Knossos.NET.Models
         }
 
         public HashSet<FsoExecType> GetAvailableExecutables()
+            => GetAvailableExecutables(ResolveInstalledBuild());
+
+        internal static HashSet<FsoExecType> GetAvailableExecutables(FsoBuild? fsoBuild)
         {
-            var fsoBuild = ResolveInstalledBuild();
             var available = new HashSet<FsoExecType>();
             if (fsoBuild == null) return available;
 

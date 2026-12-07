@@ -166,6 +166,8 @@ namespace Knossos.NET.Models
         public AutoUpdateFsoBuilds autoUpdateBuilds { get; set; } = new AutoUpdateFsoBuilds();
         [JsonPropertyName("warn_new_settings_system")]
         public bool warnNewSettingsSystem { get; set; } = true;
+        [JsonPropertyName("warn_limited_dlc_test_mode")]
+        public bool warnLimitedDlcTestMode { get; set; } = true;
         [JsonPropertyName("hidden_mod_ids")]
         public List<string> hiddenModIds { get; set; } = new List<string>();
         [JsonIgnore]
@@ -698,6 +700,7 @@ namespace Knossos.NET.Models
                         envVars = tempSettings.envVars;
                         showDevOptions = tempSettings.showDevOptions;
                         warnNewSettingsSystem = tempSettings.warnNewSettingsSystem;
+                        warnLimitedDlcTestMode = tempSettings.warnLimitedDlcTestMode;
                         mainMenuOpen = tempSettings.mainMenuOpen;
                         sortType = tempSettings.sortType;
                         portableFsoPreferences = tempSettings.portableFsoPreferences;
@@ -987,6 +990,12 @@ namespace Knossos.NET.Models
                 }
                 if (!TrySave(false)) pendingChangesOnAppClose = true;
             }
+        }
+
+        internal void SuppressLimitedDlcTestWarning()
+        {
+            warnLimitedDlcTestMode = false;
+            if (!TrySave(false)) pendingChangesOnAppClose = true;
         }
 
         internal bool TrySave(bool writeIni)

@@ -17,6 +17,7 @@ namespace Knossos.NET.ViewModels
         private bool commandChanged;
         private bool clearCustomCommand;
         private bool CanEdit => editor is { IsDisposed: false } && ReferenceEquals(editedVersion, editor.ActiveVersion);
+        internal bool IsDlc => editedVersion?.type == ModType.dlc;
         [ObservableProperty]
         internal bool configureBuildOpen = false;
         [ObservableProperty]
@@ -101,7 +102,7 @@ namespace Knossos.NET.ViewModels
 
         internal async void ConfigureBuild()
         {
-            if (!CanEdit || FsoPicker == null)
+            if (!CanEdit || IsDlc || FsoPicker == null)
                 return;
             editor!.FlushEdits();
             ConfigureBuildOpen = true;

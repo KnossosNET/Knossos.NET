@@ -35,6 +35,7 @@ namespace Knossos.NET.ViewModels
                     cleanMod.type = mod.type;
                     cleanMod.title = mod.title;
                     cleanMod.parent = mod.parent;
+                    cleanMod.tags = mod.tags;
                     cleanMod.isPrivate = true;
                     var result = await Nebula.CreateMod(cleanMod);
                     if (result == null || result != "ok")

@@ -39,6 +39,9 @@ namespace Knossos.NET.ViewModels
         }
 
         internal string CurrentVersion => editor?.ActiveVersion.version ?? string.Empty;
+        internal bool IsDlc => editor?.IsDlc == true;
+        internal bool CanUseAdvancedUpload => !IsDlc && !IsDevEnvVersion;
+        internal string UploadLabel => IsDlc ? "Upload to Dev Nebula" : "Upload to Nebula";
 
         private string newVersion = string.Empty;
         internal string NewVersion
@@ -70,6 +73,7 @@ namespace Knossos.NET.ViewModels
                 Mods = editor.GetModList().ToList();
                 selectedIndex = Mods.IndexOf(active);
                 IsDevEnvVersion = IsDevEnv(active);
+                OnPropertyChanged(nameof(CanUseAdvancedUpload));
                 ModHasDevEnvVersion = Mods.Any(IsDevEnv);
                 VisibilityButtonText = active.isPrivate ? "Make it Public" : "Make it Private";
                 if (!ReferenceEquals(previous, active)) newVersion = string.Empty;
@@ -110,6 +114,7 @@ namespace Knossos.NET.ViewModels
 
         internal async void LoadVersionsFromNebula()
         {
+            if (IsDlc) return;
             try
             {
                 if (editor != null)
@@ -164,6 +169,7 @@ namespace Knossos.NET.ViewModels
 
         internal async void UploadModAdvanced()
         {
+            if (IsDlc) return;
             editor?.FlushEdits();
             var mod = editor?.ActiveVersion;
             if (mod != null)
@@ -252,6 +258,18 @@ namespace Knossos.NET.ViewModels
                     var mod = editor.ActiveVersion;
                     if (mod != null)
                     {
+                        if (mod.type == ModType.dlc)
+                        {
+                            var error = !Nebula.IsDevelopmentServer
+                                ? "Enable the Nebula development server before uploading a DLC."
+                                : DeveloperDlc.ValidateForUpload(mod);
+                            if (error != null)
+                            {
+                                await MessageBox.Show(MainWindow.instance, error, "DLC upload", MessageBox.MessageBoxButtons.OK);
+                                ButtonsEnabled = true;
+                                return;
+                            }
+                        }
                         //Packages exist? && One requiered Package
                         if (mod.packages == null || !mod.packages.Any() || mod.packages.FirstOrDefault(x => x.status == "required") == null)
                         {
@@ -414,6 +432,14 @@ namespace Knossos.NET.ViewModels
                         var isNewMod = await Nebula.CheckIDAvailable(mod.id);
                         if (!isNewMod)
                         {
+                            if (mod.type == ModType.dlc && (await Nebula.GetAllModsWithID(mod.id)).Any(
+                                release => release.type != ModType.dlc))
+                            {
+                                await MessageBox.Show(MainWindow.instance, "This ID already belongs to another project type in Nebula.",
+                                    "DLC upload", MessageBox.MessageBoxButtons.OK);
+                                ButtonsEnabled = true;
+                                return;
+                            }
                             if(!await Nebula.IsModEditable(mod.id))
                             {
                                 await MessageBox.Show(MainWindow.instance, "You do not have write permissions to this mod.", "Basic Check Fail", MessageBox.MessageBoxButtons.OK);
@@ -465,7 +491,10 @@ namespace Knossos.NET.ViewModels
 
                         //Metadata update only if mod/version is already uploaded
                         var metaUpdOnly = false;
-                        if(await Nebula.GetModData(mod.id,mod.version) != null)
+                        var existingRelease = mod.type == ModType.dlc
+                            ? await Nebula.GetDeveloperDlcData(mod.id, mod.version)
+                            : await Nebula.GetModData(mod.id, mod.version);
+                        if (existingRelease != null)
                         {
                             metaUpdOnly = true;
                             var res = await MessageBox.Show(MainWindow.instance, "This mod and version '" + mod + "' is already uploaded to Nebula, if you continue only the metadata will be updated.", "Version already uploaded", MessageBox.MessageBoxButtons.ContinueCancel);
@@ -521,6 +550,12 @@ namespace Knossos.NET.ViewModels
         {
             if (editor is not { IsDisposed: false } || !ButtonsEnabled) return;
             var target = editor.ActiveVersion;
+            if (target.type == ModType.dlc && !target.inNebula)
+            {
+                if (!Nebula.IsDevelopmentServer || !await Nebula.Login()) return;
+                target.inNebula = await Nebula.GetDeveloperDlcData(target.id, target.version) != null;
+            }
+            if (target.type == ModType.dlc && !Nebula.IsDevelopmentServer) return;
             if (!target.inNebula) return;
 
             var response = await MessageBox.Show(MainWindow.instance,

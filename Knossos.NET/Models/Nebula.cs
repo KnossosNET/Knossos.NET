@@ -85,7 +85,7 @@ namespace Knossos.NET.Models
         };
         private static readonly string[] developmentApiUrls = { "https://apidev.fsnebula.space/api/1/" };
         private static bool? useDevelopmentServer;
-        private static bool IsDevelopmentServer => useDevelopmentServer == true;
+        internal static bool IsDevelopmentServer => useDevelopmentServer == true;
         private static string[] RepoUrls => IsDevelopmentServer ? developmentRepoUrls : productionRepoUrls;
         private static string[] ApiUrls => IsDevelopmentServer ? developmentApiUrls : productionApiUrls;
         private static string apiURL = productionApiUrls[0];
@@ -1408,14 +1408,16 @@ namespace Knossos.NET.Models
         /// Get an array of private mods that the user has access to.
         /// </summary>
         /// <returns>An array of mods</returns>
-        public static async Task<Mod[]?> GetPrivateMods(bool tryUseCache = false)
+        public static Task<Mod[]?> GetPrivateMods(bool tryUseCache = false) => GetPrivateMods(tryUseCache, false);
+
+        private static async Task<Mod[]?> GetPrivateMods(bool tryUseCache, bool includeDlc)
         {
             try
             {
                 if (tryUseCache && privateMods != null)
                     return privateMods;
 
-                var reply = await ApiCall("mod/list_private", null, true, 45, ApiMethod.GET);
+                var reply = await ApiCall(includeDlc ? "mod/list_private?include_dlc=1" : "mod/list_private", null, true, 45, ApiMethod.GET);
                 if (reply.Value.mods != null && reply.Value.mods.Any())
                 {
                     var mods = reply.Value.mods.Select(x => x.Deserialize<Mod>()!).ToArray()!;
@@ -1697,11 +1699,37 @@ namespace Knossos.NET.Models
         /// "ok" if successfull, a reason if it finds a problem, and null if modid is not found(api call returns 404 in that case) or any other problem
         /// "duplicated version" if version is already uploaded
         /// </returns>
+        internal static async Task<Mod?> GetDeveloperDlcData(string id, string version)
+        {
+            var published = await GetModData(id, version);
+            if (published?.type == ModType.dlc) return published;
+            var releases = await GetPrivateMods(false, true);
+            return releases?.FirstOrDefault(mod => mod.type == ModType.dlc && mod.id == id && mod.version == version);
+        }
+
+        internal static string SerializeUploadMetadata(Mod mod, bool includeDlcTile = true)
+        {
+            if (mod.type != ModType.dlc) return JsonSerializer.Serialize(mod);
+            var metadata = JsonSerializer.SerializeToNode(mod)!.AsObject();
+            foreach (var field in new[] { "banner", "logo", "mod_flag", "cmdline", "custom_build", "stability" })
+                metadata.Remove(field);
+            // Preflight happens before the image upload turns the local tile path into a checksum.
+            if (!includeDlcTile) metadata.Remove("tile");
+            if (DeveloperDlc.GetCore(mod) is { } core && metadata["packages"]?[0] is System.Text.Json.Nodes.JsonObject package)
+            {
+                package.Remove("environment");
+                package.Remove("executables");
+                package["dependencies"] = JsonSerializer.SerializeToNode(
+                    (core.dependencies ?? Array.Empty<ModDependency>()).Select(dep => new { dep.id }));
+            }
+            return metadata.ToJsonString();
+        }
+
         public static async Task<string?> PreflightCheck(Mod mod)
         {
             try
             {
-                var reply = await ApiCall("mod/release/preflight", new StringContent(JsonSerializer.Serialize(mod), Encoding.UTF8, "application/json"), true);
+                var reply = await ApiCall("mod/release/preflight", new StringContent(SerializeUploadMetadata(mod, includeDlcTile: false), Encoding.UTF8, "application/json"), true);
                 if (reply.HasValue)
                 {
                     if (reply.Value.result)
@@ -1738,7 +1766,7 @@ namespace Knossos.NET.Models
         {
             try
             {
-                var json = JsonSerializer.Serialize(mod);
+                var json = SerializeUploadMetadata(mod);
                 var reply = await ApiCall("mod/create", new StringContent(json, Encoding.UTF8, "application/json"), true);
                 if (reply.HasValue)
                 {
@@ -1774,7 +1802,7 @@ namespace Knossos.NET.Models
         {
             try
             {
-                var json = JsonSerializer.Serialize(mod);
+                var json = SerializeUploadMetadata(mod);
                 var reply = await ApiCall("mod/update", new StringContent(json, Encoding.UTF8, "application/json"), true);
                 if (reply.HasValue)
                 {
@@ -1810,7 +1838,7 @@ namespace Knossos.NET.Models
         {
             try
             {
-                var json = JsonSerializer.Serialize(mod);
+                var json = SerializeUploadMetadata(mod);
                 var reply = await ApiCall("mod/release", new StringContent(json, Encoding.UTF8, "application/json"), true, 300);
                 if (reply.HasValue)
                 {
@@ -1851,7 +1879,7 @@ namespace Knossos.NET.Models
         {
             try
             {
-                var json = JsonSerializer.Serialize(mod);
+                var json = SerializeUploadMetadata(mod);
                 var reply = await ApiCall("mod/release/update", new StringContent(json, Encoding.UTF8, "application/json"), true, 300);
                 if (reply.HasValue)
                 {

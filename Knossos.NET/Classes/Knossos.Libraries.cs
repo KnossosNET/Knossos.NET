@@ -69,10 +69,12 @@ namespace Knossos.NET
 
         private static bool RegisterScannedMod(Mod mod)
         {
-            var existing = GetInstalledMod(mod.id, mod.version);
+            var existing = mod.type == ModType.dlc
+                ? installedDlcs.FirstOrDefault(dlc => dlc.id == mod.id && dlc.version == mod.version)
+                : GetInstalledMod(mod.id, mod.version);
             if (existing == null)
             {
-                installedMods.Add(mod);
+                AddMod(mod);
                 return true;
             }
 

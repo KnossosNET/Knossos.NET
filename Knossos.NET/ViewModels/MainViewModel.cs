@@ -444,6 +444,7 @@ namespace Knossos.NET.ViewModels
         {
             InstalledModsView?.AddMod(modJson);
             CustomHomeVM?.AddModVersion(modJson);
+            DeveloperModView?.ModEditor?.RefreshLocalTargets();
         }
 
         /// <summary>

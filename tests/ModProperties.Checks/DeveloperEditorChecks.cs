@@ -29,6 +29,7 @@ static partial class Program
         try
         {
             DeveloperEditorChecksWithSettings(output, settingsPath);
+            CheckLimitedDlcWarningPreference();
         }
         finally
         {
@@ -36,6 +37,33 @@ static partial class Program
             portableMode.SetValue(null, originalMode);
             File.Delete(settingsPath);
         }
+    }
+
+    static void CheckLimitedDlcWarningPreference()
+    {
+        var actions = new List<(MessageBox.MessageBoxResult Result, bool IsCancel)>();
+        Action<string, MessageBox.MessageBoxResult, bool, string?, double?> add =
+            (_, result, isCancel, _, _) => actions.Add((result, isCancel));
+        typeof(MessageBox).GetMethod("ButtonCreation", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, new object[] { add, MessageBox.MessageBoxButtons.ContinueCancelDontWarnAgain });
+        Check(actions.SequenceEqual(new[]
+        {
+            (MessageBox.MessageBoxResult.Continue, false),
+            (MessageBox.MessageBoxResult.Cancel, true),
+            (MessageBox.MessageBoxResult.DontWarnAgain, false)
+        }), "the limited DLC dialog offers continue, cancel and don't warn again");
+
+        typeof(GlobalSettings).GetMethod("SuppressLimitedDlcTestWarning", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(Knet.globalSettings, null);
+        var loaded = new GlobalSettings();
+        loaded.Load();
+        Check(!loaded.warnLimitedDlcTestMode && JsonSerializer.Deserialize<GlobalSettings>("{}")!.warnLimitedDlcTestMode,
+            "the DLC warning preference survives reloading and defaults to enabled in older settings");
+
+        var confirm = (Task<bool>)typeof(Knet).GetMethod("ConfirmLimitedDlcTestModeAsync", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, null)!;
+        Pump(confirm);
+        Check(confirm.Result, "suppressing the DLC warning permits a later limited launch without a dialog");
     }
 
     static void DeveloperEditorChecksWithSettings(string output, string settingsPath)
