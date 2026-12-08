@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Knossos.NET;
 using Knossos.NET.Classes;
@@ -112,6 +113,22 @@ static partial class Program
             editor.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 1;
             Pump();
             var details = editor.GetVisualDescendants().OfType<DevModDetailsView>().Single();
+            var expectedTags = new[] { "missions", "voices", "music", "textures", "models", "weapons" };
+            var modFilterLabels = Enum.GetNames<ModTags.Filters>().Select(tag => tag.Replace('_', ' '));
+            var presetLabels = expectedTags.Concat(modFilterLabels).ToHashSet();
+            var tagButtons = details.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.Content is string label && presetLabels.Contains(label))
+                .ToArray();
+            Check(tagButtons.Select(button => (string)button.Content!).SequenceEqual(expectedTags),
+                "DLC Details offers the six DLC tag presets");
+            var tags = details.GetVisualDescendants().OfType<TextBox>().Single(box =>
+                AutomationProperties.GetName(box) == "Tags" && box.IsEffectivelyVisible);
+            tags.Text = "Custom";
+            tagButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            tagButtons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(Task.Delay(450));
+            Check(tags.Text == "Custom, missions" && new Mod(dlc.fullPath, dlc.folderName).tags == tags.Text,
+                "a DLC tag preset is appended once and saved to mod.json");
             var detailsTile = details.FindControl<Image>("TilePreview")!;
             Check(detailsTile.Bounds.Width == 168 && detailsTile.Bounds.Height == 112
                 && detailsTile.Stretch == Avalonia.Media.Stretch.UniformToFill

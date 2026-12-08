@@ -44,6 +44,9 @@ namespace Knossos.NET.ViewModels
                         }
                     }
                     Info = "";
+                    // Capture existing local manifests before Advanced upload substitutes packages.
+                    var localArchives = advData?.Any(package => !package.Upload) == true
+                        ? Classes.UploadArchiveSizes.FindLocalArchives(mod) : null;
                     //If we are doing only meta skip to the end
                     if (!metaOnly)
                     {
@@ -113,13 +116,19 @@ namespace Knossos.NET.ViewModels
                                             pkg.isVp = uploadedPkg.isVp;
                                             pkg.status = uploadedPkg.status;
                                             pkg.filelist = uploadedPkg.filelist;
-                                            pkg.files = uploadedPkg.files;
+                                            pkg.files = uploadedPkg.files?.Select(file => new ModFile
+                                            {
+                                                filename = file.filename,
+                                                dest = file.dest,
+                                                checksum = file.checksum,
+                                                filesize = file.filesize,
+                                                extractedsize = file.extractedsize
+                                            }).ToArray();
                                             pkg.dependencies = uploadedPkg.dependencies;
                                             pkg.environment = uploadedPkg.environment;
                                             pkg.executables = uploadedPkg.executables;
                                             pkg.folder = uploadedPkg.folder;
                                             pkg.checkNotes = uploadedPkg.checkNotes;
-                                            pkg.files?.ForEach(f => f.urls = null); //Cant send urls to Nebula or it gets rejected
                                             skipPkg = true;
                                             Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.UploadModVersion()", "Skipping package preparation for :" + pkg.name + ". Data was loaded from Nebula.");
                                         }
@@ -184,6 +193,8 @@ namespace Knossos.NET.ViewModels
 
                     if (cancellationTokenSource.IsCancellationRequested)
                         throw new TaskCanceledException();
+
+                    await Classes.UploadArchiveSizes.FillMissingAsync(mod, cancellationTokenSource.Token, localArchives);
 
                     //Meta Stage
                     Info = "Upload Images";

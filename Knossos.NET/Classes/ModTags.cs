@@ -1,4 +1,5 @@
 ﻿using Knossos.NET.Models;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -114,6 +115,10 @@ namespace Knossos.NET.Classes
             Multiplayer,
             Test
         }
+
+        internal static IEnumerable<string> ParseTags(string? value) =>
+            (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Clear the all loaded tags and filters

@@ -23,6 +23,22 @@
             <TextBlock Classes="muted" Text="{Binding ModParent, StringFormat='Parent: {0}'}" IsVisible="{Binding HasParent}" TextWrapping="Wrap" Margin="0,0,0,4"/>
           </WrapPanel>
         </StackPanel>
+        <StackPanel Spacing="5" IsVisible="{Binding ShowTags}">
+          <TextBlock Classes="muted" Text="Tags"/>
+          <ItemsControl ItemsSource="{Binding SuggestedTags}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DevModDetailsViewModel+TagSuggestion">
+                <Button Content="{Binding Label}" Click="OnSuggestedTagClick" Margin="0,0,5,4"/>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBox Classes="editorField" Text="{Binding ModTags, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                   Watermark="Separate tags with commas" AutomationProperties.Name="Tags"/>
+        </StackPanel>
+
         <StackPanel Spacing="6">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <TextBlock Classes="heading" Text="Description" VerticalAlignment="Center"/>
@@ -32,8 +48,6 @@
                    Text="{Binding ModDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Description"/>
           <TextBlock Classes="muted" Text="Release thread" IsVisible="{Binding !IsDlc}"/>
           <TextBox Classes="editorField" Text="{Binding ModForumLink, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Watermark="Release thread URL" AutomationProperties.Name="Release thread" IsVisible="{Binding !IsDlc}"/>
-          <TextBlock Classes="muted" Text="Tags" IsVisible="{Binding IsDlc}"/>
-          <TextBox Classes="editorField" Text="{Binding ModTags, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Watermark="Separate tags with commas" AutomationProperties.Name="Tags" IsVisible="{Binding IsDlc}"/>
           <TextBlock Classes="muted" Text="YouTube videos"/>
           <TextBox Classes="editorField" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="62" MaxHeight="130"
                    Text="{Binding ModVideos, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Watermark="One URL per line" AutomationProperties.Name="YouTube videos"/>

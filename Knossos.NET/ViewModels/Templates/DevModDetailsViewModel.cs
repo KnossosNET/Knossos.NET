@@ -77,9 +77,22 @@ namespace Knossos.NET.ViewModels
         private readonly DevModEditorViewModel? editor;
         private readonly Mod editedVersion = null!;
         internal bool IsDlc => editedVersion?.type == Models.ModType.dlc;
+        internal bool ShowTags => editedVersion?.SupportsTags == true;
+        internal sealed record TagSuggestion(string Tag)
+        {
+            public string Label => Tag.Replace('_', ' ');
+        }
+        private static readonly TagSuggestion[] ModTagSuggestions =
+            Enum.GetNames<Classes.ModTags.Filters>().Select(tag => new TagSuggestion(tag)).ToArray();
+        private static readonly TagSuggestion[] DlcTagSuggestions =
+            new[] { "missions", "voices", "music", "textures", "models", "weapons" }
+                .Select(tag => new TagSuggestion(tag)).ToArray();
+        internal IReadOnlyList<TagSuggestion> SuggestedTags => IsDlc ? DlcTagSuggestions : ModTagSuggestions;
         internal string TileRequirements => IsDlc ? "225×150 · 300 KB max" : "150×225 · 300 KB max";
         private bool CanEdit => editor is { IsDisposed: false } && ReferenceEquals(editedVersion, editor.ActiveVersion);
         private bool initialized;
+        private bool tagsEdited;
+        private bool requestedPublishedTags;
         [ObservableProperty]
         internal string modName = string.Empty;
         [ObservableProperty]
@@ -92,8 +105,17 @@ namespace Knossos.NET.ViewModels
         internal bool HasParent => !string.IsNullOrWhiteSpace(ModParent);
         [ObservableProperty]
         internal string modDescription = string.Empty;
-        [ObservableProperty]
-        internal string? modTags;
+        private string? modTags;
+        internal string? ModTags
+        {
+            get => modTags;
+            set
+            {
+                if (!SetProperty(ref modTags, value) || !initialized || !CanEdit || !ShowTags) return;
+                tagsEdited = true;
+                QueueSave();
+            }
+        }
         [ObservableProperty]
         internal string? modForumLink = string.Empty;
         [ObservableProperty]
@@ -122,7 +144,7 @@ namespace Knossos.NET.ViewModels
             ModType = editedVersion.type.ToString();
             ModParent = editedVersion.parent;
             ModDescription = editedVersion.description != null ? editedVersion.description : string.Empty;
-            ModTags = editedVersion.tags;
+            ModTags = editedVersion.tags ?? editor.GetModList().LastOrDefault(version => version.tags != null)?.tags;
             ModForumLink = editedVersion.releaseThread;
             if(editedVersion.videos != null && editedVersion.videos.Length > 0)
             {
@@ -148,7 +170,34 @@ namespace Knossos.NET.ViewModels
 
         partial void OnModNameChanged(string value) => QueueSave();
         partial void OnModDescriptionChanged(string value) => QueueSave();
-        partial void OnModTagsChanged(string? value) => QueueSave();
+        internal void AddSuggestedTag(string tag)
+        {
+            if (!CanEdit || !ShowTags) return;
+            var tags = Classes.ModTags.ParseTags(ModTags).ToList();
+            if (!tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                ModTags = string.Join(", ", tags.Append(tag));
+        }
+
+        internal async Task LoadPublishedTagsAsync()
+        {
+            if (!CanEdit || !ShowTags || ModTags != null || tagsEdited || requestedPublishedTags) return;
+            requestedPublishedTags = true;
+            Mod? published;
+            if (IsDlc)
+            {
+                if (!Nebula.IsDevelopmentServer) return;
+                published = await Nebula.GetDeveloperDlcData(ModId, editedVersion.version);
+            }
+            else
+            {
+                var versions = await Task.Run(() => Nebula.GetAllModsWithID(editedVersion.id));
+                var match = versions.FirstOrDefault(version => version.version == editedVersion.version)
+                    ?? versions.MaxBy(version => version, Comparer<Mod>.Create(Mod.CompareVersion));
+                published = match is { tags: null } ? await Nebula.GetModData(ModId, match.version) : match;
+            }
+            if (CanEdit && ModTags == null && !tagsEdited && editedVersion.tags == null && published?.tags is { } tags)
+                SetProperty(ref modTags, tags, nameof(ModTags));
+        }
         partial void OnModForumLinkChanged(string? value) => QueueSave();
         partial void OnModVideosChanged(string? value) => QueueSave();
         partial void OnTileImagePathChanged(string? value) => QueueSave();
@@ -166,7 +215,11 @@ namespace Knossos.NET.ViewModels
             {
                 editedVersion.title = ModName;
                 editedVersion.description = ModDescription;
-                if (IsDlc) editedVersion.tags = ModTags ?? string.Empty;
+                if (tagsEdited)
+                {
+                    editor!.ApplyProjectTags(string.Join(", ", Classes.ModTags.ParseTags(ModTags)));
+                    tagsEdited = false;
+                }
                 editedVersion.releaseThread = ModForumLink;
                 if(ModVideos != null && ModVideos.Trim() != string.Empty)
                 {

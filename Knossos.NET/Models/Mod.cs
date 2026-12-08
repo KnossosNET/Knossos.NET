@@ -73,6 +73,7 @@ namespace Knossos.NET.Models
         public string? description { get; set; } = string.Empty; // optional, with optional html format, should match the mod.ini's description
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? tags { get; set; }
+        internal bool SupportsTags => type is ModType.mod or ModType.tc or ModType.dlc;
         public string? notes { get; set; } = string.Empty; // optional, these will be displayed during the installation.
         public string? logo { get; set; } // "<path to image>", default: null. This the old mod.ini logo, legacy support only, 255×112.
         public string? tile { get; set; } // "<path to image>", optional, default: null, Used in the library view. 150×225. Under some unknown condition this can be a https url.
@@ -806,6 +807,7 @@ namespace Knossos.NET.Models
                         fullDataLoaded = true;
                         screenshots = newData.screenshots;
                         description = newData.description;
+                        tags = newData.tags ?? tags;
                         packages = newData.packages;
                         banner = newData.banner;
                         parent = newData.parent;

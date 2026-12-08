@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -28,6 +29,7 @@ namespace Knossos.NET
         private bool completedSuccessfully = false;
         private CancellationTokenSource? cancelSource;
         private static readonly object _unpackLock = new object();
+        private sealed record ArchiveEntry(string Path, string Size, string? SymbolicLink, string? HardLink);
 
         public SevenZipConsoleWrapper(Action<int>? progressCallback = null, CancellationTokenSource? cancelSource = null) 
         {
@@ -145,6 +147,39 @@ namespace Knossos.NET
         /// </summary>
         public async Task<List<string>?> ListArchiveEntries(string archivePath)
         {
+            var properties = await ReadArchiveEntries(archivePath);
+            if (properties == null) return null;
+
+            var paths = new List<string>();
+            foreach (var entry in properties)
+            {
+                paths.Add(entry.Path);
+                if (!string.IsNullOrEmpty(entry.SymbolicLink))
+                    paths.Add(entry.SymbolicLink);
+                if (!string.IsNullOrEmpty(entry.HardLink))
+                    paths.Add(entry.HardLink);
+            }
+            return paths;
+        }
+
+        internal async Task<long?> GetExtractedSize(string archivePath)
+        {
+            var entries = await ReadArchiveEntries(archivePath);
+            if (entries is not { Count: > 0 }) return null;
+
+            long size = 0;
+            foreach (var entry in entries)
+            {
+                if (!string.IsNullOrEmpty(entry.SymbolicLink) || !string.IsNullOrEmpty(entry.HardLink)) continue;
+                if (!long.TryParse(entry.Size, NumberStyles.None, CultureInfo.InvariantCulture, out var length)
+                    || length > long.MaxValue - size) return null;
+                size += length;
+            }
+            return size;
+        }
+
+        private async Task<List<ArchiveEntry>?> ReadArchiveEntries(string archivePath)
+        {
             if (disposed)
                 throw new ObjectDisposedException("This object was already disposed.");
 
@@ -162,7 +197,10 @@ namespace Knossos.NET
                 using (var listProcess = new Process())
                 {
                     listProcess.StartInfo.FileName = pathToConsoleExecutable;
-                    listProcess.StartInfo.Arguments = "l -slt -sccUTF-8 \"" + archivePath + "\"";
+                    listProcess.StartInfo.ArgumentList.Add("l");
+                    listProcess.StartInfo.ArgumentList.Add("-slt");
+                    listProcess.StartInfo.ArgumentList.Add("-sccUTF-8");
+                    listProcess.StartInfo.ArgumentList.Add(archivePath);
                     listProcess.StartInfo.UseShellExecute = false;
                     listProcess.StartInfo.RedirectStandardOutput = true;
                     listProcess.StartInfo.RedirectStandardError = true;
@@ -194,7 +232,7 @@ namespace Knossos.NET
 
             //Output format: blocks of "Key = Value" lines separated by blank lines. The first block is the
             //archive's own info (Path = <archivePath>, no Size field). Each subsequent block is one entry.
-            var entries = new List<string>();
+            var entries = new List<ArchiveEntry>();
             var currentBlock = new Dictionary<string, string>();
 
             void FlushBlock()
@@ -202,13 +240,12 @@ namespace Knossos.NET
                 if (currentBlock.Count > 0)
                 {
                     //Skip the archive-info block (no Size field) and any header blocks without a Path.
-                    if (currentBlock.ContainsKey("Size") && currentBlock.TryGetValue("Path", out var path) && !string.IsNullOrEmpty(path))
+                    if (currentBlock.TryGetValue("Size", out var size)
+                        && currentBlock.TryGetValue("Path", out var path) && !string.IsNullOrEmpty(path))
                     {
-                        entries.Add(path);
-                        if (currentBlock.TryGetValue("Symbolic Link", out var symlink) && !string.IsNullOrEmpty(symlink))
-                            entries.Add(symlink);
-                        if (currentBlock.TryGetValue("Hard Link", out var hardlink) && !string.IsNullOrEmpty(hardlink))
-                            entries.Add(hardlink);
+                        currentBlock.TryGetValue("Symbolic Link", out var symlink);
+                        currentBlock.TryGetValue("Hard Link", out var hardlink);
+                        entries.Add(new ArchiveEntry(path, size, symlink, hardlink));
                     }
                     currentBlock.Clear();
                 }

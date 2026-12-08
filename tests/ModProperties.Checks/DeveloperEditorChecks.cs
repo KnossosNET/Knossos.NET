@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
 using Knossos.NET;
@@ -29,6 +30,7 @@ static partial class Program
         try
         {
             DeveloperEditorChecksWithSettings(output, settingsPath);
+            UploadArchiveSizeChecks(output);
             CheckLimitedDlcWarningPreference();
         }
         finally
@@ -229,6 +231,24 @@ static partial class Program
                 File.ReadAllText(Path.Combine(mod.fullPath, "mod.json")))!;
             Check(ReadMetadata(main).description == description.Text && latest.description != description.Text,
                 "editing a description saves just the active version");
+            Check(ReadMetadata(main).tags == null, "editing other details leaves missing tags unspecified");
+            var tags = view.GetVisualDescendants().OfType<TextBox>().Single(box =>
+                AutomationProperties.GetName(box) == "Tags" && box.IsEffectivelyVisible);
+            tags.Text = "Campaign, multiplayer";
+            void PressTag(string filter) => view.GetVisualDescendants().OfType<Button>()
+                .Single(button => Equals(button.Content, filter) && button.IsEffectivelyVisible)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PressTag("Multiplayer");
+            PressTag("Asset Pack");
+            PressTag("Asset Pack");
+            Pump(Task.Delay(450));
+            Check(tags.Text == "Campaign, multiplayer, Asset_Pack"
+                && ReadMetadata(main).tags == tags.Text && ReadMetadata(latest).tags == tags.Text,
+                "tag buttons append once and tags autosave across local versions of the mod");
+            tags.Text = string.Empty;
+            Pump(Task.Delay(450));
+            Check(ReadMetadata(main).tags == string.Empty && ReadMetadata(latest).tags == string.Empty,
+                "clearing tags preserves an explicit empty list for publication");
             if (KnUtils.IsWindows)
             {
                 var metadataPath = Path.Combine(main.fullPath, "mod.json");

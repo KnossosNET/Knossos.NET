@@ -123,6 +123,23 @@ namespace Knossos.NET.ViewModels
 
         public IReadOnlyList<Mod> GetModList() => mods;
 
+        internal void ApplyProjectTags(string tags)
+        {
+            ActiveVersion.tags = tags;
+            var saved = true;
+            foreach (var version in mods.Where(version => !ReferenceEquals(version, ActiveVersion) && version.tags != tags))
+            {
+                var previous = version.tags;
+                version.tags = tags;
+                if (!version.TrySaveJson())
+                {
+                    version.tags = previous;
+                    saved = false;
+                }
+            }
+            if (!saved) throw new IOException("Could not save tags to every local version of " + ProjectId);
+        }
+
         private Mod GetPreferredVersion()
         {
             if (Knossos.globalSettings.GetDeveloperVersion(ProjectId) is { } version)

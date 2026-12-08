@@ -8,7 +8,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using static System.Net.Mime.MediaTypeNames;
 
 namespace Knossos.NET.ViewModels
 {
@@ -17,75 +16,40 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal List<ComboBoxItem> otherVersions = new List<ComboBoxItem>();
 
-        internal int otherVersionsSelectedIndex = 0;
+        private int otherVersionsSelectedIndex;
+        private int packageRequest;
         internal int OtherVersionsSelectedIndex
         {
-            get { return otherVersionsSelectedIndex; }
+            get => otherVersionsSelectedIndex;
             set
             {
-                if (otherVersionsSelectedIndex != value)
-                {
-                    this.SetProperty(ref otherVersionsSelectedIndex, value);
-                    if (value == 0 ) // Auto
-                    {
-                        CustomHash = "";
-                    }
-                    else
-                    {
-                        if(package == null)
-                        {
-                            CustomHash = "Error: Local package was null, this should not happen.";
-                            return;
-                        }
-                        try
-                        {
-                            //Get package data from nebula and let the cache do its thing
-                            if (packageInNebula == null)
-                            {
-                                if (OtherVersions[value].DataContext == null)
-                                {
-                                    CustomHash = "Error: Datacontext was null";
-                                    return;
-                                }
-                                CustomHash = "Loading...";
-                                var m = (Mod)OtherVersions[value].DataContext!;
-                                Task.Run(async () =>
-                                {
-                                    try
-                                    {
-                                        var modTask = await Nebula.GetModData(mod!.id, m.version);
-                                        if (modTask == null)
-                                        {
-                                            CustomHash = "Error: Unable to get data from Nebula";
-                                            return;
-                                        }
-                                        packageInNebula = modTask.packages.FirstOrDefault(p => p.name == package.name);
-                                        if (packageInNebula == null)
-                                        {
-                                            CustomHash = "Error: Package was not found on selected version, or Nebula error.";
-                                            return;
-                                        }
-                                        CustomHash = packageInNebula!.files!.FirstOrDefault()!.checksum![1].ToString();
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Log.Add(Log.LogSeverity.Error, "DevModAdvancedUploadData(OtherVersionsSelectedIndex.Setter2)", ex);
-                                        CustomHash = "Error in getting data from Nebula";
-                                    };
-                                });
-                            }
-                            else
-                            {
-                                CustomHash = packageInNebula!.files!.FirstOrDefault()!.checksum![1].ToString();
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            CustomHash = "Error getting hash";
-                            Log.Add(Log.LogSeverity.Error, "DevModAdvancedUploadData(OtherVersionsSelectedIndex.Setter3)", ex);
-                        }
-                    }
-                }
+                if (value < 0 || value >= OtherVersions.Count || !SetProperty(ref otherVersionsSelectedIndex, value))
+                    return;
+
+                var request = ++packageRequest;
+                packageInNebula = null;
+                CustomHash = value == 0 ? string.Empty : "Loading...";
+                if (OtherVersions[value].DataContext is Mod selected)
+                    _ = LoadPackageHashAsync(selected, request);
+            }
+        }
+
+        private async Task LoadPackageHashAsync(Mod selected, int request)
+        {
+            try
+            {
+                var manifest = await Nebula.GetModData(selected.id, selected.version);
+                if (request != packageRequest) return;
+                var match = manifest?.packages.FirstOrDefault(candidate => candidate.name == PackageName);
+                var hash = match?.files?.FirstOrDefault()?.Sha256;
+                packageInNebula = hash != null ? match : null;
+                CustomHash = hash ?? "Package hash was not found in the selected version.";
+            }
+            catch (Exception ex)
+            {
+                if (request == packageRequest)
+                    CustomHash = "Error getting hash";
+                Log.Add(Log.LogSeverity.Error, nameof(LoadPackageHashAsync), ex);
             }
         }
 
@@ -134,7 +98,6 @@ namespace Knossos.NET.ViewModels
 
         public ModPackage? package;
         public ModPackage? packageInNebula = null;
-        private Mod? mod;
 
         public string PackageName
         {
@@ -151,7 +114,6 @@ namespace Knossos.NET.ViewModels
         public DevModAdvancedUploadData(ModPackage package, Mod mod, List<Mod> allVersionsOfMod)
         {
             this.package = package;
-            this.mod = mod;
 
             //Fill Get Hash Combobox
             var auto = new ComboBoxItem();
@@ -204,24 +166,17 @@ namespace Knossos.NET.ViewModels
             this.versionsViewModel = versionsViewModel;
             Title = "Advanced Nebula Upload: " + mod;
             uploadMod = mod;
-            _ = Task.Run(() => { LazyLoading(); });
-            this.versionsViewModel = versionsViewModel;
+            _ = LazyLoading();
         }
 
-        private async void LazyLoading()
+        private async Task LazyLoading()
         {
-            if (uploadMod != null && uploadMod.packages != null)
+            if (uploadMod is { packages: not null } mod)
             {
-                var allVersionsOfThisMod = await Nebula.GetAllModsWithID(uploadMod.id);
-                allVersionsOfThisMod.Sort(Mod.CompareVersionNewerToOlder);
-                foreach (var package in uploadMod.packages)
-                {
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        var data = new DevModAdvancedUploadData(package, uploadMod, allVersionsOfThisMod);
-                        ModPackagesData.Add(data);
-                    });
-                }
+                var versions = await Task.Run(() => Nebula.GetAllModsWithID(mod.id));
+                versions.Sort(Mod.CompareVersionNewerToOlder);
+                ModPackagesData = mod.packages.Select(package =>
+                    new DevModAdvancedUploadData(package, mod, versions)).ToList();
             }
             Loading = false;
         }
@@ -242,7 +197,7 @@ namespace Knossos.NET.ViewModels
                     else
                     {
                         //ensure it is in lowercase
-                        data.CustomHash = data.CustomHash.ToLower();
+                        data.CustomHash = data.CustomHash.ToLowerInvariant();
                     }
 
                     if(data.packageInNebula == null)
