@@ -52,7 +52,7 @@
                   </ItemsControl>
                   <Button IsVisible="{Binding CanAddComparison}" Command="{Binding AddComparison}" Content="Add comparison"/>
                   <TextBlock IsVisible="{Binding InvalidRequirement}" Foreground="#FF9898" MaxWidth="250"
-                             Text="Choose a valid version. The full condition has a 32-character limit." TextWrapping="Wrap"/>
+                             Text="Choose valid versions or shorten the condition." TextWrapping="Wrap"/>
                 </StackPanel>
                 <Button Grid.Column="2" VerticalAlignment="Top" Command="{Binding Remove}" Content="Remove"/>
               </Grid>

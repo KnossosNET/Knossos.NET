@@ -70,7 +70,7 @@ namespace Knossos.NET.ViewModels
                 }
 
                 OnPropertyChanged(nameof(CanAddComparison));
-                var updated = Comparisons[0].SelectedVersion == Any ? null : string.Join(" ", Comparisons
+                var updated = Comparisons[0].SelectedVersion == Any ? null : string.Join(DlcVersionConstraint.Separator, Comparisons
                     .Select(comparison => comparison.Condition).OfType<string>());
                 if (Requirement == updated) return;
                 Requirement = updated;

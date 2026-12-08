@@ -761,7 +761,17 @@ namespace Knossos.NET.Models
                     };
                     var path = Path.Combine(fullPath, "mod.json");
                     lock (jsonWriteLock)
+                    {
+                        if (type == ModType.dlc && DeveloperDlc.GetCore(this)?.dependencies is { } targets)
+                        {
+                            foreach (var target in targets)
+                            {
+                                if (DlcVersionConstraint.TryNormalize(target.version, out var normalized))
+                                    target.version = normalized;
+                            }
+                        }
                         AtomicTextFile.Write(path, JsonSerializer.Serialize(this, options));
+                    }
                     Log.Add(Log.LogSeverity.Information, "ModJson.SaveJson", "mod.json has been saved to " + path);
                     return true;
                 }

@@ -174,8 +174,9 @@ static partial class Program
             using var ranged = JsonDocument.Parse((string)serialize.Invoke(null, new object[] { dlc, false })!);
             Check(Choices(testTarget).Single().Mod == target
                 && ranged.RootElement.GetProperty("packages")[0].GetProperty("dependencies")[0].GetProperty("version").GetString()
-                    == ">=2.0.0 <=2.0.0",
-                "the dropdowns compose a bounded requirement that survives the V1 payload");
+                    == ">=2.0.0 && <=2.0.0"
+                && new Mod(dlc.fullPath, dlc.folderName).packages.Single().dependencies!.Single().version == ">=2.0.0 && <=2.0.0",
+                "the dropdowns write a bounded requirement with && to mod.json and the V1 payload");
             var editorModel = (DevModEditorViewModel)editor.DataContext!;
             dlc.packages.Single().dependencies!.Single().version = ">=2.0.0 <3.0.0";
             packages.DataContext = new DevDlcPackagesViewModel(editorModel);
@@ -183,6 +184,9 @@ static partial class Program
             Check(Operators().Select(box => box.SelectedValue).SequenceEqual(new object[] { ">=", "<" })
                 && Versions().Select(box => box.SelectedItem).SequenceEqual(new object[] { target.version, "3.0.0" }),
                 "opening an existing range restores both comparisons even when a bound is not installed");
+            dlc.SaveJson();
+            Check(new Mod(dlc.fullPath, dlc.folderName).packages.Single().dependencies!.Single().version == ">=2.0.0 && <3.0.0",
+                "saving an existing range rewrites it with &&");
             Versions()[0].SelectedItem = "Any";
             Pump(Task.Delay(450));
             Check(Versions().Length == 1 && Choices(testTarget).Count() == 2
@@ -203,7 +207,9 @@ static partial class Program
                 .GetMethod("Matches", internals)!;
             bool Matches(string expression, string version) =>
                 (bool)matcher.Invoke(null, new object[] { expression, version })!;
-            Check(Matches(">1.0.0 <=2.0.0", "2.0.0") && !Matches(">1.0.0 <=2.0.0", "1.0.0")
+            Check(Matches(">1.0.0&&<=2.0.0", "2.0.0") && !Matches(">1.0.0 && <=2.0.0", "1.0.0")
+                && Matches(">1.0.0 <=2.0.0", "2.0.0") && !Matches(">1.0.0 &&", "2.0.0")
+                && !Matches(">1.0.0 <=2.0.0 && <3.0.0", "2.0.0")
                 && Matches("~2.1.0", "2.1.2") && !Matches("~2.1.0", "2.2.0"),
                 "DLC version comparisons respect strict and inclusive bounds and tilde semantics");
             Check(Matches("==2.0.0+first", "2.0.0+second") && !Matches(">=2.0.0", "2.0.0-rc.1")

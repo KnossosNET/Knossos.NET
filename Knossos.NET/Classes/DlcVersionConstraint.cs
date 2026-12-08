@@ -7,7 +7,8 @@ namespace Knossos.NET.Classes
 {
     internal static class DlcVersionConstraint
     {
-        private const int MaxLength = 32; // Nebula's Dependency.version field.
+        internal const string Separator = " && ";
+        private const int MaxCompactLength = 32;
         private const string Number = @"(?:0|[1-9][0-9]*)";
         private const string Version = @"(?<core>" + Number + @"\." + Number + @"\." + Number + @")"
             + @"(?:-(?<pre>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?";
@@ -46,14 +47,20 @@ namespace Knossos.NET.Classes
         private static IReadOnlyList<Match>? Parse(string expression, out string? normalized)
         {
             normalized = null;
-            expression = Regex.Replace(expression.Trim(), @"\s+", " ");
-            var terms = termPattern.Matches(expression).Cast<Match>().ToArray();
-            if (terms.Length == 0 || terms.Sum(term => term.Length) != expression.Length || !terms.All(IsValidVersion))
-                return null;
-            var canonical = string.Join(" ", terms.Select(term =>
-                (term.Groups["op"].Value == "=" ? "==" : term.Groups["op"].Value) + term.Groups["version"].Value));
-            if (canonical.Length > MaxLength) return null;
-            normalized = canonical;
+            var parts = expression.Split("&&", StringSplitOptions.TrimEntries);
+            var terms = new List<Match>();
+            foreach (var part in parts)
+            {
+                var matches = termPattern.Matches(part);
+                if (matches.Count == 0 || (parts.Length > 1 && matches.Count != 1)
+                    || matches.Sum(term => term.Length) != part.Length || !matches.All(IsValidVersion))
+                    return null;
+                terms.AddRange(matches);
+            }
+            var canonical = terms.Select(term =>
+                (term.Groups["op"].Value == "=" ? "==" : term.Groups["op"].Value) + term.Groups["version"].Value).ToArray();
+            if (canonical.Sum(term => term.Length) + canonical.Length - 1 > MaxCompactLength) return null;
+            normalized = string.Join(Separator, canonical);
             return terms;
         }
 
