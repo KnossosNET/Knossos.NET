@@ -208,7 +208,7 @@ namespace Knossos.NET.ViewModels
             catch (Exception ex) { Log.Add(Log.LogSeverity.Warning, "ModInformation.Executables", ex); }
         }
 
-        private static string FormatDescription(string? text)
+        internal static string FormatDescription(string? text)
         {
             var html = string.IsNullOrWhiteSpace(text) ? "No description has been provided for this version." : BBCode.ConvertToHtml(text, BBCode.BasicRules);
             return "<body style='white-space:pre-line;color:#D7E0E8;font-family:Arial;font-size:14px;text-align:left;'>" + html + "</body>";
@@ -231,7 +231,7 @@ namespace Knossos.NET.ViewModels
             HasBanner = image != null;
         }
 
-        private static async Task LoadMediaAsync(ModMediaItemViewModel item, string directory, string source, CancellationToken token)
+        internal static async Task LoadMediaAsync(ModMediaItemViewModel item, string directory, string source, CancellationToken token)
         {
             var image = await ResolveImageAsync(directory, source, token);
             if (token.IsCancellationRequested) return;
@@ -240,7 +240,7 @@ namespace Knossos.NET.ViewModels
             item.IsLoading = false;
         }
 
-        private static async Task<string?> ResolveImageAsync(string directory, string? source, CancellationToken token)
+        internal static async Task<string?> ResolveImageAsync(string directory, string? source, CancellationToken token)
         {
             if (string.IsNullOrWhiteSpace(source)) return null;
             try

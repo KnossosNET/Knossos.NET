@@ -85,7 +85,7 @@ namespace Knossos.NET.ViewModels
         private static readonly TagSuggestion[] ModTagSuggestions =
             Classes.ModTags.PresetFilters.Select(tag => new TagSuggestion(tag)).ToArray();
         private static readonly TagSuggestion[] DlcTagSuggestions =
-            new[] { "missions", "voices", "music", "textures", "models", "weapons" }
+            Classes.ModTags.DlcPresetFilters
                 .Select(tag => new TagSuggestion(tag)).ToArray();
         internal IReadOnlyList<TagSuggestion> SuggestedTags => IsDlc ? DlcTagSuggestions : ModTagSuggestions;
         internal string TileRequirements => IsDlc ? "225×150 · 300 KB max" : "150×225 · 300 KB max";

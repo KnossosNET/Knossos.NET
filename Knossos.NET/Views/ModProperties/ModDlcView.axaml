@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Knossos.NET.ViewModels" xmlns:c="using:Knossos.NET.Controls"
+    xmlns:html="clr-namespace:TheArtOfDev.HtmlRenderer.Avalonia;assembly=Avalonia.HtmlRenderer"
+    x:Class="Knossos.NET.Views.ModDlcView" x:DataType="vm:ModDlcViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.dlcTile">
+      <Setter Property="Width" Value="120"/>
+      <Setter Property="Height" Value="80"/>
+    </Style>
+    <Style Selector="UserControl.compact Border.dlcTile">
+      <Setter Property="Width" Value="66"/>
+      <Setter Property="Height" Value="44"/>
+    </Style>
+    <Style Selector="UserControl.narrow Border.dlcTile">
+      <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="UserControl.narrow Grid.dlcRow">
+      <Setter Property="ColumnSpacing" Value="0"/>
+    </Style>
+    <Style Selector="WrapPanel.dlcActions">
+      <Setter Property="DockPanel.Dock" Value="Right"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="12,0,0,0"/>
+    </Style>
+    <Style Selector="UserControl.compact WrapPanel.dlcActions">
+      <Setter Property="DockPanel.Dock" Value="Bottom"/>
+      <Setter Property="Margin" Value="0,8,0,0"/>
+    </Style>
+    <Style Selector="TextBlock.dlcState.enabled">
+      <Setter Property="Foreground" Value="#8ADD9D"/>
+    </Style>
+    <Style Selector="TextBlock.dlcState.update">
+      <Setter Property="Foreground" Value="#FFD477"/>
+    </Style>
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="PageLayout" Margin="24,16" Spacing="12">
+      <StackPanel Spacing="4">
+        <TextBlock Text="{Binding Title}" FontSize="28" FontWeight="Bold" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding VersionLabel}" Classes="muted" TextWrapping="Wrap"/>
+        <TextBlock Text="Install this version of the mod to enable its DLC." Classes="muted"
+                   IsVisible="{Binding NeedsBaseInstall}" TextWrapping="Wrap"/>
+      </StackPanel>
+      <StackPanel Spacing="6">
+        <TextBox x:Name="DlcSearch" Text="{Binding Search, Mode=TwoWay}" Watermark="Search DLC by name or tag"
+                 AutomationProperties.Name="Search DLC by name or tag" HorizontalAlignment="Stretch"/>
+        <ItemsControl ItemsSource="{Binding Filters}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DlcTagFilter">
+              <ToggleButton Content="{Binding Tag}" IsChecked="{Binding Selected, Mode=TwoWay}" Margin="0,0,6,4"/>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <TextBlock Text="{Binding Notice}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasNotice}"/>
+      <Border Classes="surface" Padding="12" IsVisible="{Binding IsBusy}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding ActiveTask.Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding ActiveTask.Info}" Classes="muted" TextWrapping="Wrap"/>
+          <ProgressBar Minimum="0" Maximum="{Binding ActiveTask.ProgressBarMax}" Value="{Binding ActiveTask.ProgressCurrent}" Height="6"/>
+          <Button Content="Cancel download" Command="{Binding CancelDownloadCommand}"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Classes="muted" TextWrapping="Wrap"/>
+      <ItemsControl x:Name="DlcEntries" ItemsSource="{Binding VisibleDlcs}" IsEnabled="{Binding !IsBusy}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ModDlcItem">
+            <Border Classes="surface" Padding="10">
+              <StackPanel Spacing="10">
+                <Grid Classes="dlcRow" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Border Classes="dlcTile" BorderBrush="{DynamicResource FuturisticBorder}" BorderThickness="1"
+                          CornerRadius="5" ClipToBounds="True" VerticalAlignment="Top" Background="#17232D">
+                    <Grid>
+                      <PathIcon Data="{StaticResource FuturisticDlcIcon}" Foreground="#7EBBFF" Width="18" Height="18"/>
+                      <c:AnimatedImage Path="{Binding TilePath}" Stretch="UniformToFill" Playing="False"
+                                       AttachedToVisualTree="LoadTile"/>
+                    </Grid>
+                  </Border>
+                  <DockPanel Grid.Column="1">
+                    <WrapPanel Classes="dlcActions">
+                      <Button Content="Info" Command="{Binding InfoCommand}" Margin="0,0,6,3"/>
+                      <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}"
+                              IsVisible="{Binding CanDownload}" Margin="0,0,6,3"/>
+                      <Button Content="{Binding ToggleLabel}" Command="{Binding ToggleCommand}"
+                              IsVisible="{Binding CanToggle}" Margin="0,0,6,3"/>
+                      <Button Classes="danger" Content="Delete" Command="{Binding DeleteCommand}"
+                              IsVisible="{Binding CanDelete}" Margin="0,0,6,3"/>
+                    </WrapPanel>
+                    <StackPanel Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding TagText}" IsVisible="{Binding HasTags}" Classes="muted"
+                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TagText}"/>
+                      <WrapPanel>
+                        <TextBlock Text="{Binding State}" Classes="dlcState"
+                                   Classes.update="{Binding HasUpdate}" Classes.enabled="{Binding IsEnabled}" Margin="0,0,12,3"/>
+                        <TextBlock Text="{Binding Version}" Margin="0,0,12,3"/>
+                        <TextBlock Text="{Binding InstalledVersion}" IsVisible="{Binding ShowInstalledVersion}" Classes="muted" Margin="0,0,12,3"/>
+                      </WrapPanel>
+                    </StackPanel>
+                  </DockPanel>
+                </Grid>
+                <StackPanel IsVisible="{Binding ShowDetails}" Spacing="6">
+                  <TextBlock Text="{Binding DetailStatus}" Classes="muted" TextWrapping="Wrap"/>
+                  <WrapPanel>
+                    <TextBlock Text="Download size" Classes="muted" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding DownloadSize}"/>
+                  </WrapPanel>
+                  <html:HtmlPanel Text="{Binding Description}" Background="Transparent" HorizontalAlignment="Stretch"/>
+                  <ItemsControl ItemsSource="{Binding Media}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ModMediaItemViewModel">
+                        <Button Command="{Binding OpenCommand}" ToolTip.Tip="{Binding Title}"
+                                Padding="0" Margin="0,0,6,6" Width="105" Height="65">
+                          <Grid Width="103" Height="63">
+                            <c:AnimatedImage Path="{Binding ImagePath}" Stretch="UniformToFill" Playing="False"/>
+                            <PathIcon Data="{StaticResource FuturisticPlayIcon}" IsVisible="{Binding IsVideo}"
+                                      Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock Text="No preview" IsVisible="{Binding Unavailable}" HorizontalAlignment="Center"
+                                       VerticalAlignment="Bottom"/>
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -51,6 +51,26 @@ namespace Knossos.NET.Classes
             && (core.dependencies is not { Length: > 0 }
                 || core.dependencies.Any(dep => dep.id == target.id && DlcVersionConstraint.Matches(dep.version, target.version)));
 
+        internal static string GetContentPath(Mod dlc) =>
+            dlc.devMode ? Path.Combine(dlc.fullPath, Core) : dlc.fullPath;
+
+        internal static bool IsInstalledFor(Mod dlc, Mod target) =>
+            dlc.type == ModType.dlc && dlc.installed &&
+            Directory.Exists(GetContentPath(dlc)) && MatchesTarget(dlc, target);
+
+        internal static Mod[] GetEnabledForLaunch(Mod target)
+        {
+            if (target.modSettings.EnabledDlcs is not { Count: > 0 } enabled)
+                return Array.Empty<Mod>();
+
+            return Knossos.GetInstalledDlcs()
+                .Where(dlc => enabled.TryGetValue(dlc.id, out var version) && version == dlc.version && IsInstalledFor(dlc, target))
+                .GroupBy(dlc => dlc.id, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .OrderBy(dlc => dlc.id, StringComparer.Ordinal)
+                .ToArray();
+        }
+
         internal static bool MatchesCatalogTarget(Mod dlc, Mod target)
         {
             if (!IsInTargetRoot(dlc, target) || dlc.CatalogCompatibility is not { } selectors) return false;

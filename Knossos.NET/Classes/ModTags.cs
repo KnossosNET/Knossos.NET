@@ -27,6 +27,8 @@ namespace Knossos.NET.Classes
             new Dictionary<string, string[]>(StringComparer.Ordinal);
 
         internal static IReadOnlyList<string> PresetFilters { get; } = Enum.GetNames<Filters>();
+        internal static IReadOnlyList<string> DlcPresetFilters { get; } =
+            new[] { "missions", "voices", "music", "textures", "models", "weapons" };
 
         internal static IEnumerable<string> ParseTags(string? value) =>
             (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -48,8 +50,10 @@ namespace Knossos.NET.Classes
                 && tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
 
         internal static bool MatchesSearch(string id, string search) =>
-            catalogTags.TryGetValue(id, out var tags) && tags.Any(tag =>
-                tag.Replace('_', ' ').Contains(search.Replace('_', ' '), StringComparison.OrdinalIgnoreCase));
+            catalogTags.TryGetValue(id, out var tags) && MatchesTagSearch(tags, search);
+
+        internal static bool MatchesTagSearch(IEnumerable<string> tags, string search) =>
+            tags.Any(tag => tag.Replace('_', ' ').Contains(search.Replace('_', ' '), StringComparison.OrdinalIgnoreCase));
 
         internal static bool IsHiddenInLibrary(string id) =>
             Knossos.globalSettings.hiddenModIds.Contains(id) || MatchesFilter(id, nameof(Filters.Hidden));

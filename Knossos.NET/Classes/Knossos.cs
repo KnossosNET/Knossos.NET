@@ -978,7 +978,7 @@ namespace Knossos.NET
             try
             {
                 installedMods.Clear();
-                installedDlcs.Clear();
+                lock (installedDlcs) installedDlcs.Clear();
                 engineBuilds.Clear();
                 modTools.Clear();
                 duplicateModPaths.Clear();
@@ -996,6 +996,7 @@ namespace Knossos.NET
                 }
                 if (!isQuickLaunch)
                     await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.EndLibraryScan());
+                NotifyDlcsChanged();
                 initialLibraryScanCompletion.TrySetResult(true);
 
                 Log.Add(Log.LogSeverity.Information, "Knossos.LoadBasePath()", "Loaded: " + installedMods.Count() +" installed mods or tcs and " + engineBuilds.Count() + " engine builds." );
@@ -1162,9 +1163,9 @@ namespace Knossos.NET
 
         internal static async void PlayDeveloperDlc(Mod dlc, Mod target, FsoExecType executableType)
         {
-            if (dlc.type != ModType.dlc || !dlc.devMode || !installedDlcs.Contains(dlc)
+            if (dlc.type != ModType.dlc || !dlc.devMode || !GetInstalledDlcs(dlc.id).Contains(dlc)
                 || !installedMods.Contains(target) || !DeveloperDlc.MatchesTarget(dlc, target)
-                || !Directory.Exists(Path.Combine(dlc.fullPath, DeveloperDlc.Core)))
+                || !Directory.Exists(DeveloperDlc.GetContentPath(dlc)))
             {
                 await MessageBox.Show(MainWindow.instance, "Choose a compatible installed target and verify that the DLC core folder exists.",
                     "DLC test launch", MessageBox.MessageBoxButtons.OK);
@@ -1468,10 +1469,18 @@ namespace Knossos.NET
             }
 
             //Launch FSO!!!
-            var fsoResult = developerDlc == null
-                ? await FsoBootstrap.RunAsync(fsoBuild, fsoExecType, cmdline, mod, launch)
-                : await FsoBootstrap.RunDeveloperDlcAsync(fsoBuild, fsoExecType, cmdline, mod,
+            FsoResult fsoResult;
+            if (developerDlc != null)
+                fsoResult = await FsoBootstrap.RunDeveloperDlcAsync(fsoBuild, fsoExecType, cmdline, mod,
                     launch.WithDeveloperDlc(mod, developerDlc), ConfirmLimitedDlcTestModeAsync);
+            else
+            {
+                var enabledDlcs = DeveloperDlc.GetEnabledForLaunch(mod);
+                fsoResult = enabledDlcs.Length == 0
+                    ? await FsoBootstrap.RunAsync(fsoBuild, fsoExecType, cmdline, mod, launch)
+                    : await FsoBootstrap.RunDlcAsync(fsoBuild, fsoExecType, cmdline, mod, launch.WithDlcs(mod, enabledDlcs),
+                        ConfirmLimitedDlcModeAsync);
+            }
 
             if (!fsoResult.IsSuccess)
             {
@@ -1479,6 +1488,12 @@ namespace Knossos.NET
                 await MessageBox.Show(MainWindow.instance, fsoResult.ErrorMessage, "Error launching mod", MessageBox.MessageBoxButtons.OK);
             }
         }
+
+        private static Task<bool> ConfirmLimitedDlcModeAsync() => Dispatcher.UIThread.InvokeAsync(async () =>
+            await MessageBox.Show(MainWindow.instance,
+                "This FSO executable does not support bootstrap. In limited mode the primary mod loads before the enabled DLC. " +
+                "The DLC can add content and override dependencies, but files supplied by the primary mod keep priority.",
+                "Limited DLC mode", MessageBox.MessageBoxButtons.ContinueCancel) == MessageBox.MessageBoxResult.Continue);
 
         private static Task<bool> ConfirmLimitedDlcTestModeAsync() => Dispatcher.UIThread.InvokeAsync(async () =>
         {
@@ -1539,8 +1554,25 @@ namespace Knossos.NET
             }
         }
 
-        internal static List<Mod> GetInstalledDlcs(string? id = null) =>
-            installedDlcs.Where(dlc => id == null || dlc.id == id).ToList();
+        internal static event Action? DlcsChanged;
+
+        internal static void NotifyDlcsChanged()
+        {
+            if (DlcsChanged != null)
+                Dispatcher.UIThread.Post(() => DlcsChanged?.Invoke(), DispatcherPriority.Background);
+        }
+
+        internal static List<Mod> GetInstalledDlcs(string? id = null)
+        {
+            lock (installedDlcs)
+                return installedDlcs.Where(dlc => id == null || dlc.id == id).ToList();
+        }
+
+        internal static Mod? GetInstalledDlc(string id, string version)
+        {
+            lock (installedDlcs)
+                return installedDlcs.FirstOrDefault(dlc => dlc.id == id && dlc.version == version);
+        }
 
         /// <summary>
         /// Gets a installed mod data
@@ -1738,7 +1770,13 @@ namespace Knossos.NET
         /// <param name="mod"></param>
         public static void AddMod(Mod mod)
         {
-            (mod.type == ModType.dlc ? installedDlcs : installedMods).Add(mod);
+            if (mod.type != ModType.dlc)
+                installedMods.Add(mod);
+            else
+            {
+                lock (installedDlcs) installedDlcs.Add(mod);
+                NotifyDlcsChanged();
+            }
         }
 
         /// <summary>
@@ -1751,10 +1789,9 @@ namespace Knossos.NET
 
         internal static void RemoveMod(string modId, ModType type)
         {
-            var inventory = type == ModType.dlc ? installedDlcs : installedMods;
             try
             {
-                var delete = inventory.Where(m => m.id == modId).ToList();
+                var delete = type == ModType.dlc ? GetInstalledDlcs(modId) : GetInstalledModList(modId);
                 if (delete.Any())
                 {
                     if (type != ModType.dlc) MainViewModel.Instance?.RemoveInstalledMod(modId);
@@ -1771,7 +1808,7 @@ namespace Knossos.NET
                             // this should work on all platforms but doesn't use the Recycle Bin / Trash
                             Directory.Delete(mod.fullPath, true);
                         }
-                        inventory.Remove(mod);
+                        UnregisterMod(mod);
                     }
                 }
             }
@@ -1806,13 +1843,22 @@ namespace Knossos.NET
                     // this should work on all platforms but doesn't use the Recycle Bin / Trash
                     Directory.Delete(mod.fullPath, true);
                 }
-                if ((mod.type == ModType.dlc ? installedDlcs : installedMods).Remove(mod))
+                if (UnregisterMod(mod))
                     DeveloperModsViewModel.Instance?.RefreshProject(mod.id, mod.type);
             }
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "Knossos.RemoveMod()", ex);
             }
+        }
+
+        private static bool UnregisterMod(Mod mod)
+        {
+            if (mod.type != ModType.dlc) return installedMods.Remove(mod);
+            bool removed;
+            lock (installedDlcs) removed = installedDlcs.Remove(mod);
+            if (removed) NotifyDlcsChanged();
+            return removed;
         }
 
         /// <summary>

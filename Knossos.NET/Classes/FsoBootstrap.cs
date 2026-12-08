@@ -20,6 +20,10 @@ namespace Knossos.NET.Classes
 
         internal static Task<FsoResult> RunDeveloperDlcAsync(FsoBuild build, FsoExecType executableType,
             string cmdline, Mod target, FsoModLaunch launch, Func<Task<bool>> confirmLimitedMode)
+            => RunDlcAsync(build, executableType, cmdline, target, launch, confirmLimitedMode);
+
+        internal static Task<FsoResult> RunDlcAsync(FsoBuild build, FsoExecType executableType,
+            string cmdline, Mod target, FsoModLaunch launch, Func<Task<bool>> confirmLimitedMode)
             => RunCoreAsync(build, executableType, cmdline, target, launch, confirmLimitedMode);
 
         private static async Task<FsoResult> RunCoreAsync(FsoBuild build, FsoExecType executableType,
@@ -44,7 +48,7 @@ namespace Knossos.NET.Classes
                     {
                         if (!await confirmLimitedMode().ConfigureAwait(false))
                             return new FsoResult(true);
-                        var legacyFlags = launch.GetDeveloperDlcLegacyFlag(mod);
+                        var legacyFlags = launch.GetDlcLegacyFlag(mod);
                         cmdline += " -mod " + LaunchCommandLine.Quote(legacyFlags, windows: true);
                         return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
                     }

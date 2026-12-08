@@ -11,16 +11,18 @@ namespace Knossos.NET.Classes
     internal sealed record FsoModLaunch(string WorkingFolder, List<FsoModRoot> Roots, bool UsesMultipleLibraries)
     {
         internal FsoModLaunch WithDeveloperDlc(Mod target, Mod dlc)
+            => WithDlcs(target, new[] { dlc });
+
+        internal FsoModLaunch WithDlcs(Mod target, IReadOnlyList<Mod> dlcs)
         {
-            var root = new FsoModRoot(Path.Combine(dlc.fullPath, DeveloperDlc.Core), dlc);
-            var multipleLibraries = UsesMultipleLibraries || !Knossos.LibraryPathComparer.Equals(
-                Knossos.GetLibraryForPath(target.fullPath), Knossos.GetLibraryForPath(dlc.fullPath));
-            var baseRoots = Roots.Where(item => item.Mod.id == target.id);
-            var dependencies = Roots.Where(item => item.Mod.id != target.id);
-            return new FsoModLaunch(WorkingFolder, baseRoots.Prepend(root).Concat(dependencies).ToList(), multipleLibraries);
+            var library = Knossos.GetLibraryForPath(target.fullPath);
+            var multipleLibraries = UsesMultipleLibraries || dlcs.Any(dlc => !Knossos.LibraryPathComparer.Equals(
+                library, Knossos.GetLibraryForPath(dlc.fullPath)));
+            var dlcRoots = dlcs.Select(dlc => new FsoModRoot(DeveloperDlc.GetContentPath(dlc), dlc));
+            return new FsoModLaunch(WorkingFolder, dlcRoots.Concat(Roots).ToList(), multipleLibraries);
         }
 
-        internal string GetDeveloperDlcLegacyFlag(Mod target)
+        internal string GetDlcLegacyFlag(Mod target)
         {
             var basePaths = Roots.Where(root => root.Mod.id == target.id)
                 .Select(root => GetLegacyRootPath(root, target)).ToArray();

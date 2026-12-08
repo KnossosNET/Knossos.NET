@@ -74,9 +74,7 @@ namespace Knossos.NET.Classes
         {
             var left = candidate.Groups["core"].Value.Split('.');
             var right = term.Groups["core"].Value.Split('.');
-            var order = CompareNumber(left[0], right[0]);
-            if (order == 0) order = CompareNumber(left[1], right[1]);
-            if (order == 0) order = CompareNumber(left[2], right[2]);
+            var order = CompareCore(left, right);
             if (order == 0) order = ComparePrerelease(Prerelease(candidate), Prerelease(term));
 
             return term.Groups["op"].Value switch
@@ -88,6 +86,25 @@ namespace Knossos.NET.Classes
                 "~" => left[0] == right[0] && left[1] == right[1] && order >= 0,
                 _ => order == 0
             };
+        }
+
+        internal static int CompareVersions(string left, string right)
+        {
+            var a = versionPattern.Match(left);
+            var b = versionPattern.Match(right);
+            if (!IsValidVersion(a) || !IsValidVersion(b)) return SemanticVersion.Compare(left, right);
+            var order = CompareCore(a.Groups["core"].Value.Split('.'), b.Groups["core"].Value.Split('.'));
+            return order == 0 ? ComparePrerelease(Prerelease(a), Prerelease(b)) : order;
+        }
+
+        private static int CompareCore(string[] left, string[] right)
+        {
+            for (var i = 0; i < left.Length; i++)
+            {
+                var order = CompareNumber(left[i], right[i]);
+                if (order != 0) return order;
+            }
+            return 0;
         }
 
         private static int CompareNumber(string left, string right) =>

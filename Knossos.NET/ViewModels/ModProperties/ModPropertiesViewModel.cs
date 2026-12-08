@@ -58,9 +58,12 @@ namespace Knossos.NET.ViewModels
         public ObservableCollection<string> VersionItems { get; } = new();
         public ModInformationViewModel Information { get; }
         public ModVersionsViewModel Versions { get; }
+        public ModDlcViewModel Dlc { get; }
         public ModLocalFilesViewModel Files { get; }
         public bool IsFilesSelected => SelectedPage == MenuPageEntry.Files;
         public bool IsVersionsSelected => SelectedPage == MenuPageEntry.Versions;
+        public bool IsDlcSelected => SelectedPage == MenuPageEntry.DLC;
+        public bool CanManageDlc => ActiveVersion.type is ModType.mod or ModType.tc;
         public bool CanDownload => !IsInstalled && CanManageVersions;
         public bool CanChangeInformationVersion => IsInstalled && !Versions.IsApplying;
         public bool CanManageVersions => ActiveVersion.modSource != ModSource.local || ActiveVersion.devMode;
@@ -173,8 +176,10 @@ namespace Knossos.NET.ViewModels
             modCard = card;
             userHidden = Knossos.globalSettings.hiddenModIds.Contains(ActiveVersion.id);
             foreach (var mod in versions) VersionItems.Add(mod.version);
+            catalog ??= new ModPackageCatalog();
             Information = new ModInformationViewModel(this);
             Versions = new ModVersionsViewModel(this, forceDeveloper, catalog);
+            Dlc = new ModDlcViewModel(this, catalog);
             Files = new ModLocalFilesViewModel(this);
             Knossos.LibraryPathsChanged += OnMoveLibraryPathsChanged;
             selectedPage = menuPageEntry;
@@ -188,6 +193,7 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(ActiveVersion));
             OnPropertyChanged(nameof(CanConfigure));
             OnPropertyChanged(nameof(CanManageVersions));
+            OnPropertyChanged(nameof(CanManageDlc));
             OnPropertyChanged(nameof(CanDownload));
             OnPropertyChanged(nameof(CanChangeInformationVersion));
             MoveCommand.NotifyCanExecuteChanged();
@@ -202,6 +208,7 @@ namespace Knossos.NET.ViewModels
             if (disposed || IsModalOpen || IsSubmitting) return;
             SaveOptions();
             if (page != MenuPageEntry.IngameSettings) ingameSettings.CancelLoad();
+            if (page != MenuPageEntry.DLC || !CanManageDlc) Dlc.Close();
             if (page == MenuPageEntry.IngameSettings && CanConfigure && !Versions.IsApplying)
             {
                 CurrentPage = ingameSettings;
@@ -213,6 +220,12 @@ namespace Knossos.NET.ViewModels
                 CurrentPage = Versions;
                 SelectedPage = MenuPageEntry.Versions;
                 _ = Versions.EnsureLoadedAsync();
+            }
+            else if (page == MenuPageEntry.DLC && CanManageDlc)
+            {
+                CurrentPage = Dlc;
+                SelectedPage = MenuPageEntry.DLC;
+                Dlc.Open(ActiveVersion);
             }
             else if (page == MenuPageEntry.Files && CanConfigure)
             {
@@ -237,6 +250,7 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(IsIngameSettingsSelected));
             OnPropertyChanged(nameof(IsFilesSelected));
             OnPropertyChanged(nameof(IsVersionsSelected));
+            OnPropertyChanged(nameof(IsDlcSelected));
         }
 
         public Window? GetDialogOwner() => view == null ? MainWindow.instance : TopLevel.GetTopLevel(view) as Window ?? MainWindow.instance;
@@ -555,6 +569,7 @@ namespace Knossos.NET.ViewModels
             Information.Dispose();
             Knossos.LibraryPathsChanged -= OnMoveLibraryPathsChanged;
             Files.Dispose();
+            Dlc.Close();
             Versions.Dispose();
             ResetModal();
         }

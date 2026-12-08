@@ -93,6 +93,7 @@ namespace Knossos.NET.Models
         public static string? userPass { get { return settings.pass != null ? KnUtils.StringDecryption(settings.pass) : null; } }
         private static Mod[]? privateMods;
         private static volatile NebulaCatalog? catalog;
+        internal static bool IsCatalogAvailable => catalog != null;
         private static string MirrorSettingsKey => IsDevelopmentServer ? "development" : "production";
         internal static IReadOnlyList<NebulaCatalog.Mirror> CatalogMirrors =>
             catalog?.Mirrors ?? Array.Empty<NebulaCatalog.Mirror>();
@@ -302,6 +303,7 @@ namespace Knossos.NET.Models
                 model?.InstalledModsView?.ApplyFilters();
                 model?.NebulaModsView?.ApplyFilters();
                 model?.GlobalSettingsView?.RefreshNebulaMirrors();
+                Knossos.NotifyDlcsChanged();
             });
         }
 

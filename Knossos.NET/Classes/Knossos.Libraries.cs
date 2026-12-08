@@ -39,7 +39,7 @@ namespace Knossos.NET
 
         internal static string? GetDefaultModLibrary(Mod mod)
         {
-            var installed = GetInstalledModList(mod.id);
+            var installed = mod.type == ModType.dlc ? GetInstalledDlcs(mod.id) : GetInstalledModList(mod.id);
             var previous = installed.FirstOrDefault(candidate => candidate.version == mod.version);
             if (previous == null)
             {
@@ -70,7 +70,7 @@ namespace Knossos.NET
         private static bool RegisterScannedMod(Mod mod)
         {
             var existing = mod.type == ModType.dlc
-                ? installedDlcs.FirstOrDefault(dlc => dlc.id == mod.id && dlc.version == mod.version)
+                ? GetInstalledDlc(mod.id, mod.version)
                 : GetInstalledMod(mod.id, mod.version);
             if (existing == null)
             {

@@ -42,6 +42,10 @@ namespace Knossos.NET.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? DlcTestTargetVersion { get; set; }
 
+        [JsonPropertyName("enabled_dlcs")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyDictionary<string, string>? EnabledDlcs { get; set; }
+
         [JsonPropertyName("custom_cmdline")]
         public string? customCmdLine { get; set; } = null;
 
@@ -73,6 +77,7 @@ namespace Knossos.NET.Models
                 customBuildVersion != null ||
                 customBuildExec != null ||
                 DlcTestTarget != null ||
+                EnabledDlcs?.Count > 0 ||
                 customCmdLine != null ||
                 ignoreGlobalCmd != false
                 )
@@ -117,6 +122,7 @@ namespace Knossos.NET.Models
                         customBuildExec = tempSettings.customBuildExec;
                         DlcTestTarget = tempSettings.DlcTestTarget;
                         DlcTestTargetVersion = tempSettings.DlcTestTargetVersion;
+                        EnabledDlcs = tempSettings.EnabledDlcs;
                         isCompressed = tempSettings.isCompressed;
                         ignoreGlobalCmd = tempSettings.ignoreGlobalCmd;
                         noIngameOptions = tempSettings.noIngameOptions;
@@ -139,6 +145,24 @@ namespace Knossos.NET.Models
         /// Save data to mod_settings.json
         /// </summary>
         private readonly object writeLock = new();
+
+        internal bool TrySetEnabledDlc(string id, string? version)
+        {
+            lock (writeLock)
+            {
+                var previous = EnabledDlcs;
+                var updated = previous?.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
+                    ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                if (version == null)
+                    updated.Remove(id);
+                else
+                    updated[id] = version;
+                EnabledDlcs = updated.Count > 0 ? updated : null;
+                if (TrySave()) return true;
+                EnabledDlcs = previous;
+                return false;
+            }
+        }
 
         public void Save() => TrySave();
 
