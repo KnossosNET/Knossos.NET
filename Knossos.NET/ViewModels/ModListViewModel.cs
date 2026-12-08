@@ -112,34 +112,20 @@ namespace Knossos.NET.ViewModels
             ApplyFilters();
         }
 
-        public void ApplyTagFilter(int tagIndex)
+        public void ApplyTagFilter(string tag)
         {
-            if (MainViewModel.Instance != null)
-            {
-                var tags = ModTags.GetListAllFilters();
-                if (tags.Count() > tagIndex)
-                {
-                    MainViewModel.Instance.tagFilter.Add(tags[tagIndex]);
-                }
-                ApplyFilters();
-            }
+            if (!ModTags.IsPresetFilter(tag) || MainViewModel.Instance?.tagFilter is not { } filters) return;
+            if (!filters.Contains(tag, StringComparer.OrdinalIgnoreCase)) filters.Add(tag);
+            ApplyFilters();
         }
 
-        public void RemoveTagFilter(int tagIndex)
+        public void RemoveTagFilter(string tag)
         {
-            if (MainViewModel.Instance != null)
-            {
-                var tags = ModTags.GetListAllFilters();
-                if (tags.Count() > tagIndex)
-                {
-                    MainViewModel.Instance.tagFilter.Remove(tags[tagIndex]);
-                }
-
-                ApplyFilters();
-            }
+            MainViewModel.Instance?.tagFilter.RemoveAll(filter => filter.Equals(tag, StringComparison.OrdinalIgnoreCase));
+            ApplyFilters();
         }
 
-        private void ApplyFilters()
+        internal void ApplyFilters()
         {
             BuildFilterString();
 
@@ -148,43 +134,14 @@ namespace Knossos.NET.ViewModels
 
         private void ApplyFilters(ModCardViewModel card)
         {
-            bool visibility = true;
-            //By search
-            if (Search.Trim() != string.Empty)
-            {
-                if (card.Name == null || !card.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase))
-                {
-                    visibility = ModTags.IsTagPresentInModID(card.ID!, search);
-                }
-            }
-            //Filters
-            if (ModTags.IsFilterPresentInModID(card.ID, "Hidden"))
-            {
-                visibility = false;
-                if (MainViewModel.Instance != null && MainViewModel.Instance.tagFilter.FirstOrDefault(f => f == "Hidden") != null)
-                {
-                    visibility = true;
-                }
-            }
-            else if (MainViewModel.Instance != null && MainViewModel.Instance.tagFilter.Any())
-            {
-                visibility = false;
-                foreach (var filter in MainViewModel.Instance.tagFilter)
-                {
-                    if (filter == "Hidden")
-                    {
-                        if (MainViewModel.Instance.tagFilter.Count == 1)
-                            visibility = true;
-                        continue;
-                    }
-                    if (card.ID != null && ModTags.IsFilterPresentInModID(card.ID, filter))
-                    {
-                        visibility = true;
-                        break;
-                    }
-                }
-            }
-            card.Visible = visibility && card.MatchesLibraryFilter;
+            var term = Search.Trim();
+            var filters = MainViewModel.Instance?.tagFilter;
+            var matchesSearch = term.Length == 0 || card.Name?.Contains(term, StringComparison.CurrentCultureIgnoreCase) == true
+                || ModTags.MatchesSearch(card.ID, term);
+            var showHidden = filters?.Contains(nameof(ModTags.Filters.Hidden), StringComparer.OrdinalIgnoreCase) == true;
+            var selectedTags = filters?.Where(tag => !tag.Equals(nameof(ModTags.Filters.Hidden), StringComparison.OrdinalIgnoreCase));
+            card.Visible = card.MatchesLibraryFilter && matchesSearch && (showHidden || !ModTags.IsHiddenInLibrary(card.ID))
+                && (selectedTags == null || !selectedTags.Any() || selectedTags.Any(tag => ModTags.MatchesFilter(card.ID, tag)));
         }
 
         private void BuildFilterString(){
@@ -318,7 +275,6 @@ namespace Knossos.NET.ViewModels
                     }
                 }
                 Mods.Insert(i, modCard);
-                ModTags.AddModFiltersRuntime(modJson);
             }
             else
             {

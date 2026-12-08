@@ -74,6 +74,7 @@ namespace Knossos.NET.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? tags { get; set; }
         internal bool SupportsTags => type is ModType.mod or ModType.tc or ModType.dlc;
+        internal string[]? CatalogCompatibility { get; set; }
         public string? notes { get; set; } = string.Empty; // optional, these will be displayed during the installation.
         public string? logo { get; set; } // "<path to image>", default: null. This the old mod.ini logo, legacy support only, 255×112.
         public string? tile { get; set; } // "<path to image>", optional, default: null, Used in the library view. 150×225. Under some unknown condition this can be a https url.
@@ -789,7 +790,7 @@ namespace Knossos.NET.Models
         }
 
         /// <summary>
-        /// Uses the new API call introduced along with repo_minimal.json to load the missing data from Nebula using the api
+        /// Loads the complete release manifest through Nebula API V1.
         /// Can be called multiple times, the data is only loaded once unless ClearUnusedData() is called on this mod object
         /// Does nothing for installed mods
         /// Returns true if the operation was successfull, false otherwise.

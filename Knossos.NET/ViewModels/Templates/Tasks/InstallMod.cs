@@ -439,7 +439,7 @@ namespace Knossos.NET.ViewModels
                                 if (!KnUtils.IsSubPath(downloadRoot, file.dest)) throw new IOException("Invalid package destination.");
                                 Directory.CreateDirectory(Path.Combine(downloadRoot, file.dest));
                                 var fileFullPath = InstalledModFile.Resolve(downloadRoot, file.filename);
-                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource);
+                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource, applyMirrorPreferences: true);
 
                                 if (cancellationTokenSource.IsCancellationRequested)
                                 {

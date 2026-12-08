@@ -984,8 +984,6 @@ namespace Knossos.NET
                 duplicateModPaths.Clear();
                 retailFs2RootFound = false;
 
-                //Clear Mod Tags
-                ModTags.Clear();
                 if (!isQuickLaunch)
                     await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.tagFilter.Clear());
 

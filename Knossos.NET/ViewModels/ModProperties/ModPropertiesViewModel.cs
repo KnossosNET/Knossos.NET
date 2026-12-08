@@ -171,7 +171,7 @@ namespace Knossos.NET.ViewModels
             selectedVersionIndex = Math.Clamp(selectedIndex, 0, versions.Count - 1);
             if (propertiesView != null) AttachView(propertiesView);
             modCard = card;
-            userHidden = ModTags.IsFilterPresentInModID(ActiveVersion.id, "Hidden");
+            userHidden = Knossos.globalSettings.hiddenModIds.Contains(ActiveVersion.id);
             foreach (var mod in versions) VersionItems.Add(mod.version);
             Information = new ModInformationViewModel(this);
             Versions = new ModVersionsViewModel(this, forceDeveloper, catalog);
@@ -245,12 +245,10 @@ namespace Knossos.NET.ViewModels
             if (disposed || !ActiveVersion.installed) return;
             if (value)
             {
-                ModTags.AddModFilter(ActiveVersion.id, "Hidden");
                 if (!Knossos.globalSettings.hiddenModIds.Contains(ActiveVersion.id)) Knossos.globalSettings.hiddenModIds.Add(ActiveVersion.id);
             }
             else
             {
-                ModTags.RemoveModFilter(ActiveVersion.id, "Hidden");
                 Knossos.globalSettings.hiddenModIds.Remove(ActiveVersion.id);
             }
             MainViewModel.Instance?.InstalledModsView?.ResetFilters();

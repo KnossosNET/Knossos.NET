@@ -31,28 +31,23 @@ namespace Knossos.NET.Models
 
         private struct NebulaSettings
         {
-            public string? etag { get; set; }
+            public string? repoV2Etag { get; set; }
+            public string? repoV2Source { get; set; }
             public string? user { get; set; }
             public string? pass { get; set; }
             public bool logged { get; set; }
             public List<NewerModVersionsData> NewerModsVersions { get; set; }
-            public NebulaModTagJson[] modtags { get; set; }
 
 
             public NebulaSettings()
             {
-                etag = null;
+                repoV2Etag = null;
+                repoV2Source = null;
                 user = null;
                 pass = null;
                 logged = false;
                 NewerModsVersions = new List<NewerModVersionsData>();
-                modtags = new NebulaModTagJson[0];
             }
-        }
-
-        public struct RepoData
-        {
-            public Mod[]? mods { get; set; }
         }
 
         private struct NebulaCache
@@ -62,22 +57,12 @@ namespace Knossos.NET.Models
             public string modString { get; set; }
         }
 
-        public struct NebulaModTagJson
-        {
-            public string modid { get; set; }
-            public string[] filters { get; set; }
-            public string[] tags { get; set; }
-        }
-
-        private readonly static string ModTagsURL = "https://raw.githubusercontent.com/KnossosNET/KNet-General-Resources-Repo/main/modtags.json";
-
-        public static string[] nebulaMirrors = { "cf.fsnebula.org", "dl.fsnebula.org", "fsnebula.org", "hestia.feralhosting.com", "fsnebula.global.ssl.fastly.net", "dev.fsnebula.space" }; // Hosts serving checksum-addressed files
         private static readonly string[] productionRepoUrls = {
-                @"https://fsnebula.org/storage/repo_minimal.json",
-                @"https://cf.fsnebula.org/storage/repo_minimal.json",
-                @"https://fsnebula.space/storage/repo_minimal.json"
+                @"https://fsnebula.org/storage/repo_v2.json",
+                @"https://cf.fsnebula.org/storage/repo_v2.json",
+                @"https://fsnebula.space/storage/repo_v2.json"
         };
-        private static readonly string[] developmentRepoUrls = { "https://dev.fsnebula.space/storage/repo_minimal.json" };
+        private static readonly string[] developmentRepoUrls = { "https://dev.fsnebula.space/storage/repo_v2.json" };
 
         private static readonly string[] productionApiUrls = {
             @"https://api.fsnebula.org/api/1/",
@@ -94,10 +79,11 @@ namespace Knossos.NET.Models
         private static string SettingsPath => Path.Combine(KnUtils.GetKnossosDataFolderPath(),
             IsDevelopmentServer ? "nebula_dev.json" : "nebula.json");
         private static string RepoPath => Path.Combine(KnUtils.GetKnossosDataFolderPath(),
-            IsDevelopmentServer ? "repo_minimal_dev.json" : "repo_minimal.json");
+            IsDevelopmentServer ? "repo_v2_dev.json" : "repo_v2.json");
         private static string TemporaryRepoPath => Path.Combine(KnUtils.GetKnossosDataFolderPath(),
-            IsDevelopmentServer ? "repo_minimal_dev_temp.json" : "repo_minimal_temp.json");
+            IsDevelopmentServer ? "repo_v2_dev_temp.json" : "repo_v2_temp.json");
         private static readonly bool listFS2Override = false;
+        private static readonly SemaphoreSlim catalogRefreshLock = new(1, 1);
         private static CancellationTokenSource? cancellationToken = null;
         public static bool repoLoaded = false;
         private static NebulaSettings settings = new NebulaSettings();
@@ -106,6 +92,41 @@ namespace Knossos.NET.Models
         public static string? userName { get { return settings.user; } }
         public static string? userPass { get { return settings.pass != null ? KnUtils.StringDecryption(settings.pass) : null; } }
         private static Mod[]? privateMods;
+        private static volatile NebulaCatalog? catalog;
+        private static string MirrorSettingsKey => IsDevelopmentServer ? "development" : "production";
+        internal static IReadOnlyList<NebulaCatalog.Mirror> CatalogMirrors =>
+            catalog?.Mirrors ?? Array.Empty<NebulaCatalog.Mirror>();
+        internal static bool IsCatalogMirror(Uri url) => CatalogMirrors.Any(mirror => mirror.Contains(url));
+
+        internal static HashSet<string> GetDisabledMirrors(IReadOnlyList<NebulaCatalog.Mirror> mirrors)
+        {
+            var settings = Knossos.globalSettings;
+            var disabled = settings.disabledNebulaMirrors.TryGetValue(MirrorSettingsKey, out var urls)
+                ? new HashSet<string>(urls ?? Array.Empty<string>(), StringComparer.Ordinal)
+                : mirrors.Where(mirror => settings.mirrorBlacklist?.Contains(mirror.Address.IdnHost,
+                        StringComparer.OrdinalIgnoreCase) == true)
+                    .Select(mirror => mirror.BaseUrl).ToHashSet(StringComparer.Ordinal);
+            foreach (var group in mirrors.GroupBy(mirror => mirror.Type))
+            {
+                if (group.All(mirror => disabled.Contains(mirror.BaseUrl)))
+                    disabled.Remove(group.First().BaseUrl);
+            }
+            return disabled;
+        }
+
+        internal static void SetDisabledMirrors(IEnumerable<string> urls)
+        {
+            Knossos.globalSettings.disabledNebulaMirrors = new(Knossos.globalSettings.disabledNebulaMirrors)
+            {
+                [MirrorSettingsKey] = urls.ToArray()
+            };
+        }
+
+        internal static string[] SelectArchiveUrls(string[] urls)
+        {
+            var snapshot = catalog;
+            return snapshot == null ? urls : snapshot.SelectArchiveUrls(urls, GetDisabledMirrors(snapshot.Mirrors)).ToArray();
+        }
         private static string[]? editableIds;
         private static List<NebulaCache?> nebulaModDataCache = new List<NebulaCache?>();
 
@@ -132,189 +153,162 @@ namespace Knossos.NET.Models
         /// </summary>
         public static async Task Trinity()
         {
-            //Custom mode with no nebula services
-            if(Knossos.inSingleTCMode && !CustomLauncher.UseNebulaServices)
+            if (Knossos.inSingleTCMode && !CustomLauncher.UseNebulaServices)
             {
-                Log.Add(Log.LogSeverity.Warning, "Nebula.Trinity()", "Nebula services has been disabled.");
                 repoLoaded = true;
                 return;
             }
+
+            await catalogRefreshLock.WaitAsync().ConfigureAwait(false);
+            using var operation = new CancellationTokenSource();
+            cancellationToken = operation;
+            var token = operation.Token;
+            repoLoaded = false;
             try
             {
-                nebulaModDataCache.Clear();
-                repoLoaded = false;
-                if (cancellationToken != null)
+                try
                 {
-                    cancellationToken.Cancel();
-                    await Task.Delay(5000).ConfigureAwait(false);
+                    nebulaModDataCache.Clear();
+                    if (File.Exists(SettingsPath))
+                        settings = JsonSerializer.Deserialize<NebulaSettings>(
+                            await File.ReadAllTextAsync(SettingsPath, token).ConfigureAwait(false));
                 }
-                cancellationToken = new CancellationTokenSource();
-
-                if (File.Exists(SettingsPath))
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
                 {
-                    string jsonString = File.ReadAllText(SettingsPath);
-                    settings = JsonSerializer.Deserialize<NebulaSettings>(jsonString);
-                    Log.Add(Log.LogSeverity.Information, "Nebula.Constructor()", "Nebula settings have been loaded");
+                    Log.Add(Log.LogSeverity.Error, "Nebula.Trinity", ex);
+                }
+                settings.NewerModsVersions ??= new();
+                var displayUpdates = settings.NewerModsVersions.Any() && !CustomLauncher.IsCustomMode;
+                catalog = await TryReadCatalogAsync(RepoPath, token).ConfigureAwait(false);
+                await ResolveApiMirror().ConfigureAwait(false);
+                var mirror = await ResolveRepoMirror(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+
+                var description = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextToolTip
+                    : "The Nebula catalog contains available mods, engine builds and DLCs.";
+                if (!mirror.HasValue)
+                {
+                    displayUpdates = false;
+                    if (catalog == null)
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddMessageTask(
+                            "Nebula: repo_v2.json is unavailable.", description), DispatcherPriority.Background);
+                }
+                else if (catalog == null || mirror.Value.etag == null || mirror.Value.etag != settings.repoV2Etag
+                    || mirror.Value.url != settings.repoV2Source)
+                {
+                    var firstUrl = mirror.Value.url;
+                    if (TaskViewModel.Instance != null)
+                    {
+                        foreach (var url in new[] { firstUrl }.Concat(RepoUrls.Where(value => value != firstUrl)))
+                        {
+                            var task = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextDownloading : "Downloading repo_v2.json";
+                            var downloaded = await Dispatcher.UIThread.InvokeAsync(() =>
+                                TaskViewModel.Instance.AddFileDownloadTask(url, TemporaryRepoPath, task, true, description, operation),
+                                DispatcherPriority.Background).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
+                            if (downloaded != true) continue;
+
+                            var candidate = await TryReadCatalogAsync(TemporaryRepoPath, token).ConfigureAwait(false);
+                            if (candidate == null) continue;
+                            token.ThrowIfCancellationRequested();
+                            try
+                            {
+                                File.Move(TemporaryRepoPath, RepoPath, overwrite: true);
+                                catalog = candidate;
+                                settings.repoV2Etag = url == firstUrl ? mirror.Value.etag : null;
+                                settings.repoV2Source = url;
+                                SaveSettings();
+                                break;
+                            }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                Log.Add(Log.LogSeverity.Error, "Nebula.Trinity", ex);
+                            }
+                        }
+                    }
                 }
                 else
                 {
-                    Log.Add(Log.LogSeverity.Information, "Nebula.Constructor()", $"File {Path.GetFileName(SettingsPath)} does not exist.");
+                    displayUpdates = false;
+                    var task = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextUpToDate : "Nebula: repo_v2.json is up to date!";
+                    await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddMessageTask(task, description),
+                        DispatcherPriority.Background);
                 }
+
+                await RefreshCatalogTagsAsync().ConfigureAwait(false);
+                var updates = await InitialRepoLoad(token).ConfigureAwait(false);
+                if (updates is { Count: > 0 })
+                {
+                    SaveSettings();
+                    if (displayUpdates)
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddDisplayUpdatesTask(updates),
+                            DispatcherPriority.Background);
+                }
+                token.ThrowIfCancellationRequested();
+                if (userIsLoggedIn && (!Knossos.inSingleTCMode || CustomLauncher.MenuDisplayNebulaLoginEntry))
+                    await LoadPrivateMods(operation).ConfigureAwait(false);
+                repoLoaded = true;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
-                Log.Add(Log.LogSeverity.Error, "Nebula.Constructor()", ex);
-            }
-            try
-            {
-                bool displayUpdates = settings.NewerModsVersions.Any() && !CustomLauncher.IsCustomMode ? true : false;
-                
-                await ResolveApiMirror().ConfigureAwait(false);
-                var mirror = await ResolveRepoMirror().ConfigureAwait(false);
-                var repoUrl = mirror?.url ?? RepoUrls[0];
-                var webEtag = mirror?.etag;
-
-                var neb_text_downloading = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextDownloading : "Downloading repo_minimal.json";
-                var neb_text_uptodate = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextUpToDate : "Nebula: repo_minimal.json is up to date!";
-                var neb_text_tooltip = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextToolTip : "The repo_minimal.json file contains info on all the mods available in Nebula, without this you will not be able to install new mods or engine builds";
-                if (!File.Exists(RepoPath) || settings.etag != webEtag)
-                {
-                    //Download the repo_minimal.json
-                    if (TaskViewModel.Instance != null)
-                    {
-                        bool? result = false;
-                        foreach (var mUrl in new[] { repoUrl }.Concat(RepoUrls.Where(u => u != repoUrl)))
-                        {
-                            result = await Dispatcher.UIThread.InvokeAsync(async () => await TaskViewModel.Instance.AddFileDownloadTask(mUrl, TemporaryRepoPath, neb_text_downloading, true, neb_text_tooltip), DispatcherPriority.Background).ConfigureAwait(false);
-
-                            if (cancellationToken!.IsCancellationRequested)
-                            {
-                                throw new TaskCanceledException();
-                            }
-                            if (result == true)
-                            {
-                                break;
-                            }
-                            Log.Add(Log.LogSeverity.Warning, "Nebula.Trinity()", "repo_minimal.json download failed from " + mUrl + ", trying next mirror.");
-                        }
-
-                        if (result != null && result == true)
-                        {
-                            try
-                            {
-                                File.Delete(RepoPath);
-                                File.Move(TemporaryRepoPath, RepoPath);
-                                settings.etag = webEtag;
-                                SaveSettings();
-                            }
-                            catch (Exception ex)
-                            {
-                                if (cancellationToken != null)
-                                {
-                                    cancellationToken.Dispose();
-                                    cancellationToken = null;
-                                }
-                                Log.Add(Log.LogSeverity.Error, "Nebula.Trinity()", ex);
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    //No update is needed
-                    Dispatcher.UIThread.Invoke(() => TaskViewModel.Instance?.AddMessageTask(neb_text_uptodate, neb_text_tooltip), DispatcherPriority.Background);
-                    Log.Add(Log.LogSeverity.Information, "Nebula.Trinity()", "repo_minimal.json is up to date!");
-                    displayUpdates = false;
-                    repoLoaded = true;
-                }
-                if (cancellationToken != null && cancellationToken!.IsCancellationRequested)
-                {
-                    throw new TaskCanceledException();
-                }
-                var updates = await InitialRepoLoad().ConfigureAwait(false);
-                if (updates != null && updates.Any())
-                {
-                    /**************************************************************************************************************************/
-                    //If we have a repo update lets update modtags as well
-                    //This part of the code should be replaced once modtags are integrated into nebula
-                    if (!CustomLauncher.IsCustomMode)
-                    {
-                        try
-                        {
-                            using var response = await KnUtils.GetHttpClient().GetAsync(ModTagsURL).ConfigureAwait(false);
-                            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                            var tagsRepo = JsonSerializer.Deserialize<NebulaModTagJson[]>(json)!;
-                            if (tagsRepo != null)
-                            {
-                                settings.modtags = tagsRepo;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Add(Log.LogSeverity.Error, "Nebula.Trinity()", ex);
-                        }
-                    }
-                    /**************************************************************************************************************************/
-                    SaveSettings();
-                    if (displayUpdates)
-                    {
-                        try
-                        {
-                            Dispatcher.UIThread.Invoke(() => TaskViewModel.Instance?.AddDisplayUpdatesTask(updates), DispatcherPriority.Background);
-                        }
-                        catch { }
-                    }
-                }
-                if (cancellationToken != null && cancellationToken!.IsCancellationRequested)
-                {
-                    throw new TaskCanceledException();
-                }
-                if (userIsLoggedIn && !Knossos.inSingleTCMode || userIsLoggedIn && Knossos.inSingleTCMode && CustomLauncher.MenuDisplayNebulaLoginEntry)
-                {
-                    await LoadPrivateMods(cancellationToken).ConfigureAwait(false);
-                }
-                int filters = 0, tags = 0;
-                //Load mod tags
-                if (!CustomLauncher.IsCustomMode)
-                {
-                    foreach (var modtag in settings.modtags)
-                    {
-                        if (modtag.filters != null)
-                        {
-                            foreach (var f in modtag.filters)
-                            {
-                                ModTags.AddModFilter(modtag.modid, f);
-                                filters++;
-                            }
-                        }
-                        if (modtag.tags != null)
-                        {
-                            foreach (var t in modtag.tags)
-                            {
-                                ModTags.AddModTag(modtag.modid, t);
-                                tags++;
-                            }
-                        }
-                    }
-                }
-
-                Log.Add(Log.LogSeverity.Information, "Nebula.Trinity()", "ModTags has loaded: " + filters + " filters (" + ModTags.GetListAllFilters().Count() + " unique) and " + tags + " mod tags.");
+                Log.Add(Log.LogSeverity.Error, "Nebula.Trinity", ex);
                 repoLoaded = true;
             }
-            catch (TaskCanceledException)
+            finally
             {
-                if (cancellationToken != null)
+                cancellationToken = null;
+                try
                 {
-                    cancellationToken.Dispose();
-                    cancellationToken = null;
+                    File.Delete(TemporaryRepoPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.Add(Log.LogSeverity.Warning, "Nebula.Trinity", ex);
+                }
+                finally
+                {
+                    catalogRefreshLock.Release();
                 }
             }
         }
 
+        private static async Task<NebulaCatalog?> TryReadCatalogAsync(string path, CancellationToken token)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                return await NebulaCatalog.ReadAsync(path, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+            {
+                Log.Add(Log.LogSeverity.Error, "Nebula.TryReadCatalogAsync", ex);
+                return null;
+            }
+        }
+
+        private static async Task RefreshCatalogTagsAsync()
+        {
+            var publicTags = catalog?.GetModTags() ?? Enumerable.Empty<(string Id, string? Tags)>();
+            var privateTags = (privateMods ?? Array.Empty<Mod>()).Where(mod => mod.type is ModType.mod or ModType.tc)
+                .Select(mod => (mod.id, mod.tags));
+            ModTags.ReplaceCatalogTags(publicTags.Concat(privateTags));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var model = MainViewModel.Instance;
+                model?.tagFilter.RemoveAll(tag => !ModTags.IsPresetFilter(tag));
+                model?.InstalledModsView?.ApplyFilters();
+                model?.NebulaModsView?.ApplyFilters();
+                model?.GlobalSettingsView?.RefreshNebulaMirrors();
+            });
+        }
+
         /// <summary>
-        /// Return the first reachable repo_minimal.json mirror (url + etag), in order.
+        /// Return the first reachable repo_v2.json mirror (url + etag), in order.
         /// </summary>
-        private static async Task<(string url, string? etag)?> ResolveRepoMirror()
+        private static async Task<(string url, string? etag)?> ResolveRepoMirror(CancellationToken token)
         {
             foreach (var url in RepoUrls)
             {
@@ -322,7 +316,7 @@ namespace Knossos.NET.Models
                 {
                     using var client = KnUtils.GetHttpClient();
                     client.Timeout = TimeSpan.FromSeconds(10);
-                    using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                    using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
                     if (!resp.IsSuccessStatusCode)
                         continue;
                     var etag = resp.Headers?.ETag?.ToString().Replace("\"", "");
@@ -334,7 +328,7 @@ namespace Knossos.NET.Models
                     Log.Add(Log.LogSeverity.Information, "Nebula.ResolveRepoMirror()", "Using repo mirror: " + url);
                     return (url, etag);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!token.IsCancellationRequested)
                 {
                     Log.Add(Log.LogSeverity.Warning, "Nebula.ResolveRepoMirror()", "Repo mirror unreachable: " + url + " -> " + ex.Message);
                 }
@@ -377,7 +371,8 @@ namespace Knossos.NET.Models
         {
             try
             {
-                privateMods = await GetPrivateMods().ConfigureAwait(false);
+                privateMods = await GetPrivateMods(false, includeDlc: true).ConfigureAwait(false);
+                await RefreshCatalogTagsAsync().ConfigureAwait(false);
                 if (privateMods != null && privateMods.Any())
                 {
                     foreach (var mod in privateMods)
@@ -385,6 +380,16 @@ namespace Knossos.NET.Models
                         if (cancellationToken != null && cancellationToken!.IsCancellationRequested)
                         {
                             throw new TaskCanceledException();
+                        }
+                        if (mod.type == ModType.dlc)
+                        {
+                            var local = Knossos.GetInstalledDlcs(mod.id).FirstOrDefault(dlc => dlc.version == mod.version);
+                            if (local != null)
+                            {
+                                local.inNebula = true;
+                                await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.UpdateVersionManager(mod.id));
+                            }
+                            continue;
                         }
                         if (mod.type == ModType.engine)
                         {
@@ -483,62 +488,13 @@ namespace Knossos.NET.Models
         }
 
         /// <summary>
-        /// Parses the repo_minimal.json file
+        /// Loads the public V2 snapshot into the normal mod and engine views.
         /// </summary>
-        /// <returns>List of mods or null</returns>
-        private static async Task<List<Mod>?> GetModsInRepo(CancellationTokenSource? cancelToken = null)
+        private static async Task<List<Mod>?> InitialRepoLoad(CancellationToken token)
         {
             try
             {
-                await WaitForFileAccess(RepoPath);
-                if (cancelToken != null && cancelToken!.IsCancellationRequested)
-                {
-                    throw new TaskCanceledException();
-                }
-                RepoData? repoData = null;
-                using (FileStream? fileStream = new FileStream(RepoPath, FileMode.Open, FileAccess.ReadWrite))
-                {
-                    JsonSerializerOptions serializerOptions = new JsonSerializerOptions();
-                    try
-                    {
-                        repoData = await JsonSerializer.DeserializeAsync<RepoData>(fileStream);
-                    }
-                    catch
-                    {
-                        //TODO: Remove this at some point after a month or two (2023/10/25)
-                        //The old parsing method deleted the last character from the json file, what would fail the parsing of the file if already downloaded
-                        //before this update, so re-add it and try to desetialize again
-                        fileStream.Seek(-1, SeekOrigin.End);
-                        if (fileStream.ReadByte() != '}')
-                        {
-                            fileStream.WriteByte(Convert.ToByte('}'));
-                            fileStream.Seek(0, SeekOrigin.Begin);
-                            repoData = await JsonSerializer.DeserializeAsync<RepoData>(fileStream);
-                        }
-                    }
-                }
-                if (repoData != null && repoData.Value.mods != null)
-                {
-                    return repoData.Value.mods.ToList();
-                }
-            }catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "Nebula.GetModsInRepo()", ex);
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Load data from repo to UI
-        /// Return list of NewerModVersions
-        /// That contains every ID and its newer version
-        /// </summary>
-        /// <returns>NewerModVersions list</returns>
-        private static async Task<List<Mod>?> InitialRepoLoad()
-        {
-            try
-            {
-                var allModsInRepo = await GetModsInRepo(cancellationToken);
+                var allModsInRepo = catalog?.GetReleases();
                 if (allModsInRepo == null)
                     return null;
 
@@ -559,28 +515,23 @@ namespace Knossos.NET.Models
                         newerestModVersionPerID.Add(newerestOfID);
                         if (IsModUpdate(newerestOfID))
                         {
-                            modUpdates.Add(newerestOfID);
+                            if (newerestOfID.type != ModType.engine || IsCatalogBuildCompatible(newerestOfID))
+                                modUpdates.Add(newerestOfID);
                         }
                     }
                 };
 
-                if (cancellationToken != null && cancellationToken!.IsCancellationRequested)
-                {
-                    throw new TaskCanceledException();
-                }
+                token.ThrowIfCancellationRequested();
+                var publicDlcs = GetCatalogDlcReleases();
+                var publishedDlcs = publicDlcs.Select(dlc => (dlc.id, dlc.version)).ToHashSet();
+                foreach (var installedDlc in Knossos.GetInstalledDlcs())
+                    installedDlc.inNebula = publishedDlcs.Contains((installedDlc.id, installedDlc.version));
 
                 //Mods, TCs
                 var modsTcs = newerestModVersionPerID.Where( m => m.type == ModType.mod || m.type == ModType.tc ).ToList();
                 //Remove Installed and FS2 parent mods if FS2 root pack is not detected, Mark update available to installed ones, set installed ones as inNebula
                 foreach (var m in modsTcs.ToList())
                 {
-                    //Do not load mods that belong to the new DLC system now.
-                    //TODO: Remove for next version
-                    if (m.parent == "DLC" || m.id == "DLC")
-                    {
-                        modsTcs.Remove(m);
-                        continue;
-                    }
                     if (listFS2Override || ( m.parent != "FS2" || m.parent == "FS2" && Knossos.retailFs2RootFound ))
                     {
                         //This is already installed?
@@ -621,12 +572,24 @@ namespace Knossos.NET.Models
 
                 foreach (var build in builds.ToList())
                 {
+                    if (!IsCatalogBuildCompatible(build))
+                    {
+                        builds.Remove(build);
+                        var installedBuild = Knossos.GetInstalledBuild(build.id, build.version);
+                        if (installedBuild?.modData is { } data) data.inNebula = true;
+                        continue;
+                    }
+
                     // Check if this is the most recent build, so we can store it in the main window model.
                     if (build.id == "FSO" && build.stability == "stable" && (string.IsNullOrEmpty(newestStableVersion) || SemanticVersion.Compare(build.version, newestStableVersion) > 0)){
                         newestStableVersion = build.version;
 
-                    } else if (build.stability == "nightly" && (string.IsNullOrEmpty(newestNightly) || string.Compare(newestNightly, build.lastUpdate) < 0)){
-                        newestNightly = build.lastUpdate;
+                    } else if (build.id == "FSO" && build.stability == "nightly" &&
+                        (string.IsNullOrEmpty(newestNightlyVersion)
+                            || string.CompareOrdinal(build.lastUpdate, newestNightly) > 0
+                            || string.Equals(build.lastUpdate ?? string.Empty, newestNightly, StringComparison.Ordinal)
+                            && SemanticVersion.Compare(build.version, newestNightlyVersion) > 0)){
+                        newestNightly = build.lastUpdate ?? string.Empty;
                         newestNightlyVersion = build.version;
                     }
 
@@ -650,33 +613,38 @@ namespace Knossos.NET.Models
 
                 await Dispatcher.UIThread.InvokeAsync(() => FsoBuildsViewModel.Instance?.BulkLoadNebulaBuilds(builds), DispatcherPriority.Background);
 
-                if (cancellationToken != null)
-                {
-                    cancellationToken.Dispose();
-                    cancellationToken = null;
-                }
-                GC.Collect();
-                Log.Add(Log.LogSeverity.Information, "Nebula.InitialRepoLoad()", "Loaded: " + allModsInRepo.Count() + " repo entries. Engine builds: "+ builds.Count() + ", Mods: " + modsByID.Count() + ", TCs: " + modsTcs.Count() + "." );
+                Log.Add(Log.LogSeverity.Information, "Nebula.InitialRepoLoad", $"Loaded {allModsInRepo.Count} mod and engine releases and {publicDlcs.Count} DLC releases.");
                 return modUpdates;
             }
-            catch (TaskCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                if (cancellationToken != null)
-                {
-                    cancellationToken.Dispose();
-                    cancellationToken = null;
-                }
+                Log.Add(Log.LogSeverity.Error, "Nebula.InitialRepoLoad", ex);
+                return null;
             }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "Nebula.InitialRepoLoad()", ex);
-                if (cancellationToken != null)
-                {
-                    cancellationToken.Dispose();
-                    cancellationToken = null;
-                }
-            }
-            return null;
+        }
+
+        private static readonly HashSet<string> engineEnvironmentTerms = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "windows", "linux", "macos", "macosx", "android", "x86", "x86_64", "arm64", "arm32",
+            "riscv64", "riscv32", "sse", "sse2", "avx", "avx2"
+        };
+
+        internal static bool IsCatalogBuildCompatible(Mod build) =>
+            build.CatalogCompatibility is not { Length: > 0 } environments || environments.Any(MatchesCatalogEnvironment);
+
+        private static bool MatchesCatalogEnvironment(string? environment)
+        {
+            if (string.IsNullOrWhiteSpace(environment)) return true;
+            var terms = environment.Split("&&").Select(term => term.Trim().Trim('(', ')').Trim()).ToArray();
+            if (terms.Any(term => !engineEnvironmentTerms.Contains(term))) return true;
+            return FsoBuild.IsEnviromentStringValidInstall(string.Join(" && ", terms.Select(term =>
+                term.Equals("macos", StringComparison.OrdinalIgnoreCase) ? "macosx" : term)));
+        }
+
+        internal static List<Mod> GetCatalogDlcReleases(Mod? target = null)
+        {
+            var releases = catalog?.GetDlcs() ?? new();
+            return target == null ? releases : releases.Where(dlc => DeveloperDlc.MatchesCatalogTarget(dlc, target)).ToList();
         }
 
         /// <summary>
@@ -700,7 +668,7 @@ namespace Knossos.NET.Models
         {
             //Use the mod list used for newer versions
             var exist = settings.NewerModsVersions.FirstOrDefault(x => x.Id.ToLower() == id.ToLower());
-            if (exist != null)
+            if (exist != null || GetCatalogDlcReleases().Any(dlc => dlc.id.Equals(id, StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }
@@ -718,30 +686,16 @@ namespace Knossos.NET.Models
         /// </summary>
         /// <param name="id"></param>
         /// <returns>List Mod or empty list</returns>
-        public static async Task<List<Mod>> GetAllModsWithID(string? id)
+        public static Task<List<Mod>> GetAllModsWithID(string? id)
         {
-            var modList = new List<Mod>();
-            if (privateMods != null && privateMods.Any())
-            {
-                modList.AddRange(privateMods.Where(m=> m != null && (m.id == id || id == null)));
-            }
-            try
-            {
-                var mods = await GetModsInRepo();
-                if (mods != null)
-                {
-                    modList.AddRange(mods.Where(m => m != null && (m.id == id || id == null)));
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "Nebula.GetAllModsWithID()", ex);
-            }
-            return modList;
+            var releases = catalog?.GetReleases(id) ?? new();
+            if (privateMods != null)
+                releases.InsertRange(0, privateMods.Where(mod => mod.type != ModType.dlc && (id == null || mod.id == id)));
+            return Task.FromResult(releases);
         }
 
         /// <summary>
-        /// Waits for read access to repo_minimal.json
+        /// Waits for read access to the settings file.
         /// Returns when the file can be used or the task is cancelled
         /// </summary>
         /// <param name="filename"></param>
@@ -1293,6 +1247,7 @@ namespace Knossos.NET.Models
             settings.pass = null;
             editableIds = null;
             privateMods = null;
+            _ = RefreshCatalogTagsAsync();
             SaveSettings();
         }
 
@@ -1415,7 +1370,7 @@ namespace Knossos.NET.Models
             try
             {
                 if (tryUseCache && privateMods != null)
-                    return privateMods;
+                    return includeDlc ? privateMods : privateMods.Where(mod => mod.type != ModType.dlc).ToArray();
 
                 var reply = await ApiCall(includeDlc ? "mod/list_private?include_dlc=1" : "mod/list_private", null, true, 45, ApiMethod.GET);
                 if (reply.Value.mods != null && reply.Value.mods.Any())

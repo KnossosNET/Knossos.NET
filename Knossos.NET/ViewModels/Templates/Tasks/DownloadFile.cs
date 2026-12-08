@@ -16,7 +16,8 @@ namespace Knossos.NET.ViewModels
             return await DownloadFile(mirrors, dest, msg, showStopButton, tooltip, cancelSource);
         }
 
-        public async Task<bool?> DownloadFile(string[] mirrors, string dest, string msg, bool showStopButton, string? tooltip, CancellationTokenSource? cancelSource = null)
+        public async Task<bool?> DownloadFile(string[] mirrors, string dest, string msg, bool showStopButton, string? tooltip,
+            CancellationTokenSource? cancelSource = null, bool applyMirrorPreferences = false)
         {
             try
             {
@@ -64,7 +65,14 @@ namespace Knossos.NET.ViewModels
                         throw new TaskCanceledException();
                     }
 
-                    result = await Download(mirrors, dest, downloadProgress);
+                    var eligible = applyMirrorPreferences ? Models.Nebula.SelectArchiveUrls(mirrors) : mirrors;
+                    if (eligible.Length == 0)
+                    {
+                        Info = mirrors.Length == 0 ? "No download URLs are available." : "All mirrors for this archive are disabled.";
+                        CancelButtonVisible = false;
+                        return false;
+                    }
+                    result = await Download(eligible, dest, downloadProgress);
 
                     if (cancellationTokenSource.IsCancellationRequested)
                     {
@@ -137,14 +145,10 @@ namespace Knossos.NET.ViewModels
                 {
                     count++;
                 }
-                var mirrorIndex = rnd.Next(downloadMirrors.Count());
-                Uri uri = new Uri(downloadMirrors[mirrorIndex]);
-
-                while (downloadMirrors.Count() > 1 && ((mirrorIndex == lastMirrorIndex && (Knossos.globalSettings.mirrorBlacklist == null || downloadMirrors.Count() - Knossos.globalSettings.mirrorBlacklist.Count() > 1)) || (Knossos.globalSettings.mirrorBlacklist != null && Knossos.globalSettings.mirrorBlacklist.Contains(uri.Host))))
-                {
-                    mirrorIndex = rnd.Next(downloadMirrors.Count());
-                    uri = new Uri(downloadMirrors[mirrorIndex]);
-                }
+                var skipPrevious = lastMirrorIndex >= 0 && downloadMirrors.Length > 1;
+                var mirrorIndex = rnd.Next(downloadMirrors.Length - (skipPrevious ? 1 : 0));
+                if (skipPrevious && mirrorIndex >= lastMirrorIndex) mirrorIndex++;
+                var uri = new Uri(downloadMirrors[mirrorIndex]);
 
                 CurrentMirror = uri.Host;
                 lastMirrorIndex = mirrorIndex;

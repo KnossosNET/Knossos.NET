@@ -51,6 +51,21 @@ namespace Knossos.NET.Classes
             && (core.dependencies is not { Length: > 0 }
                 || core.dependencies.Any(dep => dep.id == target.id && DlcVersionConstraint.Matches(dep.version, target.version)));
 
+        internal static bool MatchesCatalogTarget(Mod dlc, Mod target)
+        {
+            if (!IsInTargetRoot(dlc, target) || dlc.CatalogCompatibility is not { } selectors) return false;
+            if (selectors.Length == 0) return true;
+            foreach (var selector in selectors)
+            {
+                if (selector == null) continue;
+                var parts = selector.Split("&&", 2, StringSplitOptions.TrimEntries);
+                if (parts[0] == target.id && (parts.Length == 1 ||
+                    parts[1].Length > 0 && DlcVersionConstraint.Matches(parts[1], target.version)))
+                    return true;
+            }
+            return false;
+        }
+
         internal static FsoBuild? ResolveTestBuild(Mod dlc, Mod? target) =>
             target == null ? null : dlc.modSettings.customBuildId == null
                 ? target.ResolveInstalledBuild() : dlc.ResolveInstalledBuild();

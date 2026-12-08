@@ -373,7 +373,7 @@ namespace Knossos.NET.ViewModels
                                 throw new TaskCanceledException();
                             }
                             var fileFullPath = modPath + Path.DirectorySeparatorChar + file.filename;
-                            var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource);
+                            var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource, applyMirrorPreferences: true);
 
                             if (cancellationTokenSource.IsCancellationRequested)
                             {

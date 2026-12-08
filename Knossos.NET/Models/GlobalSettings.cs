@@ -146,6 +146,7 @@ namespace Knossos.NET.Models
         public long maxDownloadSpeed { get; set; } = 0;
         [JsonPropertyName("mirror_blacklist")]
         public string[]? mirrorBlacklist { get; set; } = null;
+        public Dictionary<string, string[]> disabledNebulaMirrors { get; set; } = new();
         [JsonPropertyName("mod_compression")]
         public CompressionSettings modCompression { get; set; } = CompressionSettings.Manual;
         [JsonPropertyName("compression_max_parallelism")]
@@ -685,6 +686,7 @@ namespace Knossos.NET.Models
                         maxConcurrentSubtasks = tempSettings.maxConcurrentSubtasks;
                         maxDownloadSpeed = tempSettings.maxDownloadSpeed;
                         mirrorBlacklist = tempSettings.mirrorBlacklist;
+                        disabledNebulaMirrors = tempSettings.disabledNebulaMirrors ?? new();
                         modCompression = tempSettings.modCompression;
                         compressionMaxParallelism = tempSettings.compressionMaxParallelism;
                         autoUpdate = tempSettings.autoUpdate;
@@ -713,10 +715,6 @@ namespace Knossos.NET.Models
                         useNebulaDevelopmentServer = tempSettings.useNebulaDevelopmentServer;
                         if (hiddenModIds.Any())
                         {
-                            foreach (var hiddenMod in hiddenModIds)
-                            {
-                                ModTags.AddModFilter(hiddenMod, "Hidden");
-                            }
                             MainViewModel.Instance?.InstalledModsView?.ResetFilters();
                         }
                         standaloneServerSettings = tempSettings.standaloneServerSettings;

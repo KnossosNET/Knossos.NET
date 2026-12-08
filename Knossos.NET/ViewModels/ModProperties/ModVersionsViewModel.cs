@@ -40,6 +40,9 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty] private string error = string.Empty;
         [ObservableProperty] private string status = string.Empty;
         [ObservableProperty] private string downloadSize = "—";
+        [ObservableProperty] private string installedSize = "—";
+        [ObservableProperty] private bool installedSizeIsPartial;
+        [ObservableProperty] private bool installedSizeIsUnknown;
         [ObservableProperty] private string freeSpace = "—";
         [ObservableProperty] private IReadOnlyList<string> installationLibraries = Array.Empty<string>();
         [ObservableProperty] private string? selectedInstallationLibrary;
@@ -284,11 +287,35 @@ namespace Knossos.NET.ViewModels
 
         private void UpdateSize(bool refreshFreeSpace = false)
         {
-            long bytes = 0;
-            foreach (var node in plan)
-                foreach (var pkg in node.Packages.Where(p => p.IsSelected && (!p.Installed || node == Root && CleanReinstall)))
-                    bytes += pkg.Package.files?.Sum(f => f.filesize) ?? 0;
-            DownloadSize = KnUtils.FormatBytes(bytes);
+            long downloadBytes = 0, installedBytes = 0;
+            bool hasKnownSize = false, hasMissingSize = false;
+            var pendingPackages = plan.SelectMany(node => node.Packages
+                .Where(package => package.IsSelected && (!package.Installed || node == Root && CleanReinstall)));
+            foreach (var package in pendingPackages)
+            {
+                if (package.Package.files is not { Length: > 0 } archives)
+                {
+                    hasMissingSize = true;
+                    continue;
+                }
+
+                foreach (var archive in archives)
+                {
+                    downloadBytes += archive?.filesize ?? 0;
+                    if (archive?.extractedsize is long size && size >= 0)
+                    {
+                        installedBytes += size;
+                        hasKnownSize = true;
+                    }
+                    else hasMissingSize = true;
+                }
+            }
+
+            DownloadSize = KnUtils.FormatBytes(downloadBytes);
+            InstalledSizeIsPartial = hasMissingSize && hasKnownSize;
+            InstalledSizeIsUnknown = hasMissingSize && !hasKnownSize;
+            InstalledSize = InstalledSizeIsUnknown ? "Unknow"
+                : KnUtils.FormatBytes(installedBytes) + (InstalledSizeIsPartial ? " +" : string.Empty);
             if (refreshFreeSpace) RefreshFreeSpace();
         }
         internal void RefreshCommands() => NotifyState();

@@ -83,7 +83,7 @@ namespace Knossos.NET.ViewModels
             public string Label => Tag.Replace('_', ' ');
         }
         private static readonly TagSuggestion[] ModTagSuggestions =
-            Enum.GetNames<Classes.ModTags.Filters>().Select(tag => new TagSuggestion(tag)).ToArray();
+            Classes.ModTags.PresetFilters.Select(tag => new TagSuggestion(tag)).ToArray();
         private static readonly TagSuggestion[] DlcTagSuggestions =
             new[] { "missions", "voices", "music", "textures", "models", "weapons" }
                 .Select(tag => new TagSuggestion(tag)).ToArray();
