@@ -10,6 +10,8 @@ namespace Knossos.NET.ViewModels
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
+        internal string? DownloadETag { get; private set; }
+
         public async Task<bool?> DownloadFile(string url, string dest, string msg, bool showStopButton, string? tooltip, CancellationTokenSource? cancelSource = null)
         {
             string[] mirrors = { url };
@@ -327,6 +329,7 @@ namespace Knossos.NET.ViewModels
                 }
                 while (isMoreToRead);
                 stopwatch.Reset();
+                DownloadETag = response.Headers.ETag?.ToString().Replace("\"", "");
                 return true;
             }
             catch (Exception ex)

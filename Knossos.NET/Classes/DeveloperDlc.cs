@@ -86,6 +86,19 @@ namespace Knossos.NET.Classes
             return false;
         }
 
+        internal static bool IsLegacyCatalogEntry(string id, string? parent) => id == "DLC" || parent == "DLC";
+
+        internal static string? NormalizeCatalogSelector(string? selector)
+        {
+            if (string.IsNullOrWhiteSpace(selector)) return null;
+            var parts = selector.Split("&&", 2, StringSplitOptions.TrimEntries);
+            var id = parts[0];
+            if (!KnUtils.IsSafePathComponent(id) || id.Any(char.IsWhiteSpace)) return null;
+            if (parts.Length == 1) return id;
+            if (parts[1].Length == 0 || !DlcVersionConstraint.TryNormalize(parts[1], out var range)) return null;
+            return range == null ? id : id + DlcVersionConstraint.Separator + range;
+        }
+
         internal static FsoBuild? ResolveTestBuild(Mod dlc, Mod? target) =>
             target == null ? null : dlc.modSettings.customBuildId == null
                 ? target.ResolveInstalledBuild() : dlc.ResolveInstalledBuild();

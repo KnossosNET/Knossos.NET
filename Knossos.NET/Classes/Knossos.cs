@@ -1161,7 +1161,7 @@ namespace Knossos.NET
             await PlayModAsync(mod, fsoExecType, standaloneServer, standalonePort, vrMode, specifiedBuild, additionalCmd);
         }
 
-        internal static async void PlayDeveloperDlc(Mod dlc, Mod target, FsoExecType executableType)
+        internal static async Task PlayDeveloperDlcAsync(Mod dlc, Mod target, FsoExecType executableType)
         {
             if (dlc.type != ModType.dlc || !dlc.devMode || !GetInstalledDlcs(dlc.id).Contains(dlc)
                 || !installedMods.Contains(target) || !DeveloperDlc.MatchesTarget(dlc, target)
@@ -1173,7 +1173,13 @@ namespace Knossos.NET
             }
 
             var build = DeveloperDlc.ResolveTestBuild(dlc, target);
-            if (build == null || !Mod.GetAvailableExecutables(build).Contains(executableType)) return;
+            if (build == null || !Mod.GetAvailableExecutables(build).Contains(executableType))
+            {
+                await MessageBox.Show(MainWindow.instance,
+                    "The selected FSO build is unavailable or does not include this executable. Review the DLC's FSO Settings or choose a different test target.",
+                    "DLC test launch", MessageBox.MessageBoxButtons.OK);
+                return;
+            }
             await PlayModAsync(target, executableType, false, 0, false, build, null, dlc);
         }
 

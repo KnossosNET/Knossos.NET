@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes;
 using Knossos.NET.Models;
+using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -344,7 +345,7 @@ namespace Knossos.NET.ViewModels
             }
         }
         /* Button Commands */
-        internal void PlayMod(object type)
+        internal async void PlayMod(object type)
         {
             try
             {
@@ -360,14 +361,16 @@ namespace Knossos.NET.ViewModels
                     "fred2debug" => FsoExecType.Fred2Debug,
                     _ => FsoExecType.Unknown
                 };
-                if (!AvailableExecutables.Contains(executable)) return;
                 if (IsDlc && PkgMgrView is DevDlcPackagesViewModel { TestTarget: { } target })
-                    Knossos.PlayDeveloperDlc(ActiveVersion, target, executable);
-                else if (!IsDlc)
+                    await Knossos.PlayDeveloperDlcAsync(ActiveVersion, target, executable);
+                else if (!IsDlc && AvailableExecutables.Contains(executable))
                     Knossos.PlayMod(ActiveVersion, executable);
             }catch(Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "DevModEditorViewModel.PlayMod()", ex);
+                if (IsDlc)
+                    await MessageBox.Show(MainWindow.instance, "Could not start the DLC test. " + ex.Message,
+                        "DLC test launch", MessageBox.MessageBoxButtons.OK);
             }
         }
 

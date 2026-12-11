@@ -258,6 +258,19 @@ static partial class Program
             Check(!Voices().IsEnabled && EnabledFor(target).Length == 0 && Directory.Exists(projectCore),
                 "disabling a developer DLC stops loading it and leaves the project intact");
 
+            var blockedSettingsPath = Path.Combine(output, "blocked-dlc-settings");
+            Directory.CreateDirectory(Path.Combine(blockedSettingsPath, "mod_settings.json"));
+            var blockedSettings = new ModSettings
+            {
+                EnabledDlcs = new Dictionary<string, string> { [project.id] = "1.9.0" }
+            };
+            blockedSettings.SetInitialFilePath(blockedSettingsPath);
+            var saveDlc = typeof(ModSettings).GetMethod("TrySetEnabledDlc", instancePrivate)!;
+            Check(!(bool)saveDlc.Invoke(blockedSettings, new object[] { project.id, "1.10.0" })!
+                && blockedSettings.EnabledDlcs[project.id] == "1.9.0"
+                && !Directory.EnumerateFiles(blockedSettingsPath, "*.tmp").Any(),
+                "a failed atomic replace rolls back DLC activation and removes the temporary file");
+
             using var retailProperties = new ModPropertiesViewModel(retail, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.DLC);
             using var otherProperties = new ModPropertiesViewModel(otherRoot, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.DLC);
             Check(retailProperties.Dlc.VisibleDlcs.Single().Title == "Campaign Pack"

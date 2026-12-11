@@ -182,59 +182,11 @@ namespace Knossos.NET.Models
                 var displayUpdates = settings.NewerModsVersions.Any() && !CustomLauncher.IsCustomMode;
                 catalog = await TryReadCatalogAsync(RepoPath, token).ConfigureAwait(false);
                 await ResolveApiMirror().ConfigureAwait(false);
-                var mirror = await ResolveRepoMirror(token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-
                 var description = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextToolTip
                     : "The Nebula catalog contains available mods, engine builds and DLCs.";
-                if (!mirror.HasValue)
-                {
-                    displayUpdates = false;
-                    if (catalog == null)
-                        await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddMessageTask(
-                            "Nebula: repo_v2.json is unavailable.", description), DispatcherPriority.Background);
-                }
-                else if (catalog == null || mirror.Value.etag == null || mirror.Value.etag != settings.repoV2Etag
-                    || mirror.Value.url != settings.repoV2Source)
-                {
-                    var firstUrl = mirror.Value.url;
-                    if (TaskViewModel.Instance != null)
-                    {
-                        foreach (var url in new[] { firstUrl }.Concat(RepoUrls.Where(value => value != firstUrl)))
-                        {
-                            var task = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextDownloading : "Downloading repo_v2.json";
-                            var downloaded = await Dispatcher.UIThread.InvokeAsync(() =>
-                                TaskViewModel.Instance.AddFileDownloadTask(url, TemporaryRepoPath, task, true, description, operation),
-                                DispatcherPriority.Background).ConfigureAwait(false);
-                            token.ThrowIfCancellationRequested();
-                            if (downloaded != true) continue;
-
-                            var candidate = await TryReadCatalogAsync(TemporaryRepoPath, token).ConfigureAwait(false);
-                            if (candidate == null) continue;
-                            token.ThrowIfCancellationRequested();
-                            try
-                            {
-                                File.Move(TemporaryRepoPath, RepoPath, overwrite: true);
-                                catalog = candidate;
-                                settings.repoV2Etag = url == firstUrl ? mirror.Value.etag : null;
-                                settings.repoV2Source = url;
-                                SaveSettings();
-                                break;
-                            }
-                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                            {
-                                Log.Add(Log.LogSeverity.Error, "Nebula.Trinity", ex);
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    displayUpdates = false;
-                    var task = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextUpToDate : "Nebula: repo_v2.json is up to date!";
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddMessageTask(task, description),
-                        DispatcherPriority.Background);
-                }
+                if (await RefreshPublicCatalogAsync(RepoPath, TemporaryRepoPath, description, operation).ConfigureAwait(false))
+                    SaveSettings();
+                else displayUpdates = false;
 
                 await RefreshCatalogTagsAsync().ConfigureAwait(false);
                 var updates = await InitialRepoLoad(token).ConfigureAwait(false);
@@ -276,6 +228,60 @@ namespace Knossos.NET.Models
             }
         }
 
+        private static async Task<bool> RefreshPublicCatalogAsync(string repoPath, string temporaryPath, string description,
+            CancellationTokenSource operation)
+        {
+            var token = operation.Token;
+            var failedDownload = false;
+            var unchanged = false;
+            foreach (var url in RepoUrls)
+            {
+                var mirror = await ProbeRepoMirrorAsync(url, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (!mirror.Reachable) continue;
+                if (catalog != null && mirror.ETag != null && mirror.ETag == settings.repoV2Etag && url == settings.repoV2Source)
+                {
+                    unchanged = true;
+                    break;
+                }
+                if (TaskViewModel.Instance is not { } tasks) break;
+
+                var task = CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextDownloading : "Downloading repo_v2.json";
+                string? downloadedETag = null;
+                var downloaded = await Dispatcher.UIThread.InvokeAsync(() =>
+                    tasks.AddFileDownloadTask(url, temporaryPath, task, true, description, operation, etag => downloadedETag = etag),
+                    DispatcherPriority.Background).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var candidate = downloaded == true
+                    ? await TryReadCatalogAsync(temporaryPath, token).ConfigureAwait(false) : null;
+                if (candidate != null)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        File.Move(temporaryPath, repoPath, overwrite: true);
+                        catalog = candidate;
+                        settings.repoV2Etag = downloadedETag;
+                        settings.repoV2Source = url;
+                        return true;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Log.Add(Log.LogSeverity.Error, nameof(RefreshPublicCatalogAsync), ex);
+                    }
+                }
+                failedDownload = true;
+            }
+
+            var message = unchanged && !failedDownload
+                ? CustomLauncher.IsCustomMode ? CustomLauncher.NebulaTextUpToDate : "Nebula: repo_v2.json is up to date!"
+                : catalog != null ? "Nebula: Could not refresh the catalog. Using the last valid copy."
+                : "Nebula: repo_v2.json is unavailable.";
+            await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddMessageTask(message, description),
+                DispatcherPriority.Background);
+            return false;
+        }
+
         private static async Task<NebulaCatalog?> TryReadCatalogAsync(string path, CancellationToken token)
         {
             if (!File.Exists(path)) return null;
@@ -308,34 +314,22 @@ namespace Knossos.NET.Models
         }
 
         /// <summary>
-        /// Return the first reachable repo_v2.json mirror (url + etag), in order.
+        /// Checks reachability and cache validator without reading the response body.
         /// </summary>
-        private static async Task<(string url, string? etag)?> ResolveRepoMirror(CancellationToken token)
+        private static async Task<(bool Reachable, string? ETag)> ProbeRepoMirrorAsync(string url, CancellationToken token)
         {
-            foreach (var url in RepoUrls)
+            try
             {
-                try
-                {
-                    using var client = KnUtils.GetHttpClient();
-                    client.Timeout = TimeSpan.FromSeconds(10);
-                    using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode)
-                        continue;
-                    var etag = resp.Headers?.ETag?.ToString().Replace("\"", "");
-                    if (etag == null && resp.Headers != null)
-                    {
-                        var h = resp.Headers.FirstOrDefault(x => x.Key != null && x.Key.ToLower() == "etag");
-                        etag = h.Value?.FirstOrDefault();
-                    }
-                    Log.Add(Log.LogSeverity.Information, "Nebula.ResolveRepoMirror()", "Using repo mirror: " + url);
-                    return (url, etag);
-                }
-                catch (Exception ex) when (!token.IsCancellationRequested)
-                {
-                    Log.Add(Log.LogSeverity.Warning, "Nebula.ResolveRepoMirror()", "Repo mirror unreachable: " + url + " -> " + ex.Message);
-                }
+                using var client = KnUtils.GetHttpClient();
+                client.Timeout = TimeSpan.FromSeconds(10);
+                using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                return (response.IsSuccessStatusCode, response.Headers.ETag?.ToString().Replace("\"", ""));
             }
-            return null;
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                Log.Add(Log.LogSeverity.Warning, nameof(ProbeRepoMirrorAsync), "Repo mirror unreachable: " + url + " -> " + ex.Message);
+                return (false, null);
+            }
         }
 
         /// <summary>
@@ -373,7 +367,8 @@ namespace Knossos.NET.Models
         {
             try
             {
-                privateMods = await GetPrivateMods(false, includeDlc: true).ConfigureAwait(false);
+                privateMods = (await GetPrivateMods(false, includeDlc: true).ConfigureAwait(false))
+                    ?.Where(mod => mod.type == ModType.dlc || !DeveloperDlc.IsLegacyCatalogEntry(mod.id, mod.parent)).ToArray();
                 await RefreshCatalogTagsAsync().ConfigureAwait(false);
                 if (privateMods != null && privateMods.Any())
                 {

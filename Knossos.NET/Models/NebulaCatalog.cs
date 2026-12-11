@@ -1,3 +1,4 @@
+using Knossos.NET.Classes;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,15 +12,6 @@ namespace Knossos.NET.Models
 {
     internal sealed class NebulaCatalog
     {
-        private sealed class Document
-        {
-            public Release[]? mods { get; init; }
-            public Release[]? engines { get; init; }
-            public Release[]? dlcs { get; init; }
-            public Identity[]? data { get; init; }
-            public MirrorEntry[]? mirrors { get; init; }
-        }
-
         private sealed record Release(string id, string version, string? last_update, string? stability, string[]? compatibility);
         private sealed record Identity(string id, string? title, string? tile, string? parent, string? first_release,
             [property: JsonConverter(typeof(JsonStringEnumConverter))] ModType type, string? tags);
@@ -44,32 +36,62 @@ namespace Knossos.NET.Models
         private readonly Release[] dlcs;
         internal IReadOnlyList<Mirror> Mirrors { get; }
 
-        private NebulaCatalog(Document document)
+        private NebulaCatalog(JsonElement document)
         {
-            if (document.mods == null || document.engines == null || document.dlcs == null
-                || document.data == null || document.mirrors == null)
-                throw new JsonException("Missing lists in the Nebula V2 catalog.");
+            var data = RequiredArray(document, "data");
+            var mods = RequiredArray(document, "mods");
+            var engines = RequiredArray(document, "engines");
+            var dlcReleases = RequiredArray(document, "dlcs");
 
-            identities = document.data.ToDictionary(entry => entry.id, StringComparer.Ordinal);
-            releases = ReadReleases(document.mods, ModType.mod, ModType.tc)
-                .Concat(ReadReleases(document.engines, ModType.engine)).ToArray();
-            dlcs = ReadReleases(document.dlcs, ModType.dlc).ToArray();
-            Mirrors = document.mirrors.Select(ReadMirror).ToArray();
-            if (!Mirrors.Any(mirror => mirror.Type == "main")
-                || Mirrors.Select(mirror => mirror.BaseUrl).Distinct(StringComparer.Ordinal).Count() != Mirrors.Count)
-                throw new JsonException("The Nebula V2 catalog requires unique mirrors and a main mirror.");
+            identities = new Dictionary<string, Identity>(StringComparer.Ordinal);
+            foreach (var row in data.EnumerateArray())
+                if (ReadEntry<Identity>(row) is { } identity && row.TryGetProperty("type", out var type)
+                    && type.ValueKind == JsonValueKind.String && KnUtils.IsSafePathComponent(identity.id)
+                    && identity.type is ModType.mod or ModType.tc or ModType.engine or ModType.dlc)
+                    identities.TryAdd(identity.id, identity);
+
+            releases = ReadReleases(mods, ModType.mod, ModType.tc).Concat(ReadReleases(engines, ModType.engine)).ToArray();
+            dlcs = ReadReleases(dlcReleases, ModType.dlc).ToArray();
+            var releaseCount = mods.GetArrayLength() + engines.GetArrayLength() + dlcReleases.GetArrayLength();
+            if (releaseCount > 0 && releases.Length + dlcs.Length == 0)
+                throw new JsonException("The Nebula V2 catalog contains releases but none are valid.");
+
+            var mirrors = new Dictionary<string, Mirror>(StringComparer.Ordinal);
+            if (document.TryGetProperty("mirrors", out var mirrorRows) && mirrorRows.ValueKind == JsonValueKind.Array)
+                foreach (var row in mirrorRows.EnumerateArray())
+                    if (ReadEntry<MirrorEntry>(row) is { } entry && ReadMirror(entry) is { } mirror)
+                        mirrors.TryAdd(mirror.BaseUrl, mirror);
+            Mirrors = mirrors.Values.ToArray();
+
+            var discarded = data.GetArrayLength() - identities.Count + releaseCount - releases.Length - dlcs.Length;
+            if (mirrorRows.ValueKind == JsonValueKind.Array) discarded += mirrorRows.GetArrayLength() - Mirrors.Count;
+            if (discarded > 0)
+                Log.Add(Log.LogSeverity.Warning, nameof(NebulaCatalog), $"Skipped {discarded} invalid or duplicate catalog entries.");
+            if (!Mirrors.Any(mirror => mirror.Type == "main"))
+                Log.Add(Log.LogSeverity.Warning, nameof(NebulaCatalog), "No main mirrors in the catalog. Archive URLs still come from the release manifest.");
         }
 
         internal static async Task<NebulaCatalog> ReadAsync(string path, CancellationToken cancellationToken)
         {
             using var stream = File.OpenRead(path);
-            var document = await JsonSerializer.DeserializeAsync<Document>(stream, cancellationToken: cancellationToken)
-                .ConfigureAwait(false) ?? throw new JsonException("Empty Nebula V2 catalog.");
-            return new NebulaCatalog(document);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return new NebulaCatalog(document.RootElement);
+        }
+
+        private static JsonElement RequiredArray(JsonElement document, string name) =>
+            document.ValueKind == JsonValueKind.Object && document.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Array ? value : throw new JsonException($"Missing catalog array '{name}'.");
+
+        private static T? ReadEntry<T>(JsonElement row) where T : class
+        {
+            if (row.ValueKind != JsonValueKind.Object) return null;
+            try { return row.Deserialize<T>(); }
+            catch (JsonException) { return null; }
         }
 
         internal List<Mod> GetReleases(string? id = null) =>
-            releases.Where(release => id == null || release.id == id).Select(CreateMod).ToList();
+            releases.Where(release => (id == null || release.id == id)
+                && !DeveloperDlc.IsLegacyCatalogEntry(release.id, identities[release.id].parent)).Select(CreateMod).ToList();
 
         internal List<Mod> GetDlcs() => dlcs.Select(CreateMod).ToList();
 
@@ -88,14 +110,28 @@ namespace Knossos.NET.Models
             .Where(identity => identity.type is ModType.mod or ModType.tc)
             .Select(identity => (identity.id, identity.tags));
 
-        private IEnumerable<Release> ReadReleases(IEnumerable<Release> entries, params ModType[] types)
+        private IEnumerable<Release> ReadReleases(JsonElement entries, params ModType[] types)
         {
-            foreach (var entry in entries)
+            var seen = new HashSet<(string Id, string Version)>();
+            foreach (var row in entries.EnumerateArray())
             {
-                if (entry == null || string.IsNullOrWhiteSpace(entry.id) || string.IsNullOrWhiteSpace(entry.version)
+                if (ReadEntry<Release>(row) is not { } entry || !KnUtils.IsSafePathComponent(entry.id)
+                    || !KnUtils.IsSafePathComponent(entry.version)
                     || !identities.TryGetValue(entry.id, out var identity) || !types.Contains(identity.type))
-                    throw new JsonException("A Nebula V2 release has missing or incompatible metadata.");
-                yield return entry;
+                    continue;
+                var valid = entry;
+                if (identity.type == ModType.dlc)
+                {
+                    if (entry.compatibility == null) continue;
+                    var selectors = entry.compatibility.Select(DeveloperDlc.NormalizeCatalogSelector)
+                        .OfType<string>().ToArray();
+                    if (selectors.Length < entry.compatibility.Length)
+                        Log.Add(Log.LogSeverity.Warning, nameof(NebulaCatalog),
+                            $"Skipped {entry.compatibility.Length - selectors.Length} invalid DLC selectors for {entry.id} {entry.version}.");
+                    if (selectors.Length == 0 && entry.compatibility.Length > 0) continue;
+                    valid = entry with { compatibility = selectors };
+                }
+                if (seen.Add((valid.id, valid.version))) yield return valid;
             }
         }
 
@@ -118,13 +154,13 @@ namespace Knossos.NET.Models
             };
         }
 
-        private static Mirror ReadMirror(MirrorEntry entry)
+        private static Mirror? ReadMirror(MirrorEntry entry)
         {
             if (entry == null || entry.type is not ("main" or "cold")
                 || !Uri.TryCreate(entry.url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")
                 || string.IsNullOrEmpty(address.Host) || address.UserInfo.Length != 0
                 || address.Query.Length != 0 || address.Fragment.Length != 0)
-                throw new JsonException("Invalid download mirror in the Nebula V2 catalog.");
+                return null;
             return new Mirror(address, entry.type);
         }
     }
