@@ -1,53 +1,40 @@
-<KnossosWindow xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="550" d:DesignHeight="330"
-        x:Class="Knossos.NET.Views.DevModCreateNewView"
-	    xmlns:v="using:Knossos.NET.Views"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:DevModCreateNewViewModel"
-        Title="Create New Mod"
-		x:Name="CreateModView"
-		WindowStartupLocation="CenterOwner"
-		SizeToContent="Width"
-		MinHeight="400"
-		MinWidth="400"
-		Icon="/Assets/knossos-icon.ico"
-
-		CanResize="False">
-	<Design.DataContext>
-		<vm:DevModCreateNewViewModel/>
-	</Design.DataContext>
-
-	<ScrollViewer Background="{StaticResource BackgroundColorPrimary}" Width="550" Height="330">
-		<Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-			<!--NAME-->
-			<Label Grid.Row="0" Grid.Column="0" Margin="5" FontWeight="Bold" FontSize="18">Name</Label>
-			<TextBox Watermark="Something Something Aftermath" Grid.Row="0" Grid.Column="1" Text="{Binding ModName}" Margin="5"></TextBox>
-			<!--ID-->
-			<Label Grid.Row="1" Grid.Column="0" Margin="5" FontWeight="Bold" FontSize="18">ID</Label>
-			<StackPanel Grid.Row="1" Grid.Column="1">
-				<TextBox  Text="{Binding ModId}" Margin="5"></TextBox>
-				<Label Margin="1,0,0,0" Foreground="Yellow">Only characters (a-z, A-Z), numbers (0-9) and underscores are allowed.</Label>
-			</StackPanel>
-			<!--Version-->
-			<Label Grid.Row="2" Grid.Column="0" Margin="5" FontWeight="Bold" FontSize="18">Version</Label>
-			<TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ModVersion}" Margin="5"></TextBox>
-			<!--Type-->
-			<Label Grid.Row="3" Grid.Column="0" Margin="5" FontWeight="Bold" FontSize="18">Type</Label>
-			<ComboBox Width="460" Grid.Row="3" Grid.Column="1" SelectedIndex="{Binding TypeSelectedIndex}" Margin="5">
-				<ComboBoxItem>MOD</ComboBoxItem>
-				<ComboBoxItem>Total Conversion</ComboBoxItem>
-				<ComboBoxItem>FSO Build</ComboBoxItem>
-			</ComboBox>
-			<!--Parent-->
-			<Label IsVisible="{Binding !TypeSelectedIndex}" Grid.Row="4" Grid.Column="0" Margin="5" FontWeight="Bold" FontSize="18">Parent</Label>
-			<ComboBox IsVisible="{Binding !TypeSelectedIndex}" Width="460" Grid.Row="4" SelectedIndex="{Binding ParentSelectedIndex}" Grid.Column="1" ItemsSource="{Binding ParentComboBoxItems}" Margin="5"></ComboBox>
-			<!--Button-->
-			<Button Command="{Binding CreateMod}" Grid.Row="5" HorizontalAlignment="Left" Margin="165,40,0,0" Grid.Column="1" Classes="Accept">Create</Button>
-			<Label Margin="-45,0,0,0" Grid.Column="1" Grid.Row="6" IsVisible="{Binding !LoggedInNebula}" Foreground="Yellow">You are not logged in to Nebula, mod ID availability cannot be properly verified.</Label>
-		</Grid>
-	</ScrollViewer>
-	
+<KnossosWindow xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:vm="using:Knossos.NET.ViewModels"
+               x:Class="Knossos.NET.Views.DevModCreateNewView" x:DataType="vm:DevModCreateNewViewModel"
+               x:Name="CreateModView" Classes="Futuristic EditorWorkspace" Title="Create New Mod" Icon="/Assets/knossos-icon.ico"
+               WindowStartupLocation="CenterOwner" WindowWidth="520" WindowHeight="456" MinWidth="360" MinHeight="340" CanResize="True">
+  <Grid Background="{DynamicResource FuturisticBackdrop}">
+    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
+      <Border Classes="surface" Padding="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <Grid ColumnDefinitions="80,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="10" Margin="0,0,6,0">
+            <TextBlock Text="Name" VerticalAlignment="Center"/>
+            <TextBox Grid.Column="1" Classes="editorField" Text="{Binding ModName}" Watermark="Project name" AutomationProperties.Name="Project name"/>
+            <TextBlock Grid.Row="1" Text="ID" Margin="0,8,0,0"/>
+            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+              <TextBox Classes="editorField" Text="{Binding ModId}" AutomationProperties.Name="Mod ID"/>
+              <TextBlock Classes="muted" Text="{Binding IdHelp}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="Version" VerticalAlignment="Center"/>
+            <TextBox Grid.Row="2" Grid.Column="1" Classes="editorField" Text="{Binding ModVersion}" AutomationProperties.Name="Initial version"/>
+            <TextBlock Grid.Row="3" Text="Type" VerticalAlignment="Center"/>
+            <ComboBox Grid.Row="3" Grid.Column="1" SelectedIndex="{Binding TypeSelectedIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="Mod type">
+              <ComboBoxItem>Mod</ComboBoxItem>
+              <ComboBoxItem>Total Conversion</ComboBoxItem>
+              <ComboBoxItem>FSO Build</ComboBoxItem>
+              <ComboBoxItem>DLC</ComboBoxItem>
+            </ComboBox>
+            <TextBlock Grid.Row="4" Text="Parent" IsVisible="{Binding RequiresParent}" VerticalAlignment="Center"/>
+            <ComboBox Grid.Row="4" Grid.Column="1" IsVisible="{Binding RequiresParent}" SelectedIndex="{Binding ParentSelectedIndex}"
+                      ItemsSource="{Binding ParentComboBoxItems}" HorizontalAlignment="Stretch" AutomationProperties.Name="Parent"/>
+          </Grid>
+        </ScrollViewer>
+      </Border>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="{Binding !LoggedInNebula}"
+                   Text="Sign in to Nebula to verify ID availability."/>
+        <Button Grid.Column="1" Classes="accent" Command="{Binding CreateMod}" Content="Create"/>
+      </Grid>
+    </Grid>
+  </Grid>
 </KnossosWindow>

@@ -2,6 +2,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Models;
 using Knossos.NET.Views;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -10,6 +11,13 @@ namespace Knossos.NET.ViewModels
     public partial class DevModFsoSettingsViewModel : ViewModelBase
     {
         private DevModEditorViewModel? editor;
+        private readonly Mod editedVersion = null!;
+        private bool initialized;
+        private bool buildChanged;
+        private bool commandChanged;
+        private bool clearCustomCommand;
+        private bool CanEdit => editor is { IsDisposed: false } && ReferenceEquals(editedVersion, editor.ActiveVersion);
+        internal bool IsDlc => editedVersion?.type == ModType.dlc;
         [ObservableProperty]
         internal bool configureBuildOpen = false;
         [ObservableProperty]
@@ -27,13 +35,16 @@ namespace Knossos.NET.ViewModels
         public DevModFsoSettingsViewModel(DevModEditorViewModel devModEditorViewModel)
         {
             editor = devModEditorViewModel;
+            editedVersion = editor.ActiveVersion;
             LoadFsoPicker();
+            initialized = true;
         }
 
         private void LoadFsoPicker()
         {
             if (editor != null)
             {
+                if (FsoPicker != null) FsoPicker.PropertyChanged -= OnPickerChanged;
                 if (editor.ActiveVersion.modSettings.customBuildId == null)
                 {
                     FsoPicker = new FsoBuildPickerViewModel(null,null);
@@ -68,48 +79,53 @@ namespace Knossos.NET.ViewModels
                     }
                 }
                 CmdLine = editor.ActiveVersion.cmdline;
+                if (FsoPicker != null) FsoPicker.PropertyChanged += OnPickerChanged;
             }
+        }
+
+        private void OnPickerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (!CanEdit || e.PropertyName != nameof(FsoBuildPickerViewModel.BuildSelectedIndex)
+                || FsoPicker!.BuildSelectedIndex < 0) return;
+            buildChanged = true;
+            ConfigureBuildOpen = false;
+            FsoFlags = null;
+            editor!.QueueMetadataSave(editedVersion, ApplyChanges);
+        }
+
+        partial void OnCmdLineChanged(string? value)
+        {
+            if (!initialized || !CanEdit) return;
+            commandChanged = true;
+            editor!.QueueMetadataSave(editedVersion, ApplyChanges);
         }
 
         internal async void ConfigureBuild()
         {
-            if (editor == null || FsoPicker == null)
+            if (!CanEdit || IsDlc || FsoPicker == null)
                 return;
+            editor!.FlushEdits();
             ConfigureBuildOpen = true;
-            FsoBuild? fsoBuild = FsoPicker.GetSelectedFsoBuild();
-
-            /* If set to "mod select" pick the one from the current dependency list displayed in this dialog */
-            if (fsoBuild == null)
-            {
-                foreach (var pkg in editor.ActiveVersion.packages)
-                {
-                    if (pkg.dependencies != null)
-                    {
-                        foreach (var dep in pkg.dependencies)
-                        {
-                            if (dep != null && Knossos.GetInstalledBuildsList(dep.id).Any())
-                            {
-                                fsoBuild = dep.SelectBuild();
-                                break;
-                            }
-                        }
-                        if (fsoBuild != null)
-                        {
-                            break;
-                        }
-                    }
-                }
-            }
+            var fsoBuild = editedVersion.ResolveInstalledBuild();
 
             if(fsoBuild != null)
             {
                 var flagsV1 = await Task.Run(fsoBuild.GetFlagsV1Async);
+                if (!CanEdit || !ConfigureBuildOpen) return;
                 if(flagsV1 != null)
                 {
-                    FsoFlags = new FsoFlagsViewModel(flagsV1, CmdLine);
+                    var flags = new FsoFlagsViewModel(flagsV1, CmdLine);
+                    flags.PropertyChanged += (_, e) =>
+                    {
+                        if (e.PropertyName != nameof(FsoFlagsViewModel.CmdLine) || FsoFlags != flags || !CanEdit) return;
+                        clearCustomCommand = true;
+                        CmdLine = flags.GetCmdLine();
+                    };
+                    FsoFlags = flags;
                 }
                 else
                 {
+                    ConfigureBuildOpen = false;
                     await Dispatcher.UIThread.InvokeAsync(async () =>
                     {
                         await MessageBox.Show(MainWindow.instance, "Unable to get flag data from build " + fsoBuild + " It might be below the minimal version supported (3.8.1) or some other error ocurred.", "Invalid flag data", MessageBox.MessageBoxButtons.OK);
@@ -119,6 +135,7 @@ namespace Knossos.NET.ViewModels
             }
             else
             {
+                ConfigureBuildOpen = false;
                 /* No valid build found, send message */
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
@@ -127,35 +144,28 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        internal void SaveSettingsCommand()
+        private void ApplyChanges()
         {
-            if (editor != null && FsoPicker != null)
+            if (!CanEdit || FsoPicker == null) return;
+            if (buildChanged)
             {
-                //FSO Build
                 var customBuild = FsoPicker.GetSelectedFsoBuild();
-                if (customBuild != null)
-                {
-                    editor.ActiveVersion.modSettings.customBuildId = customBuild.id;
-                    editor.ActiveVersion.modSettings.customBuildVersion = customBuild.version;
-                    editor.ActiveVersion.modSettings.customBuildExec = customBuild.directExec;
-                }
-                else
-                {
-                    editor.ActiveVersion.modSettings.customBuildId = null;
-                    editor.ActiveVersion.modSettings.customBuildVersion = null;
-                    editor.ActiveVersion.modSettings.customBuildExec = null;
-                }
-
-                //FSO Flags
-                if (FsoFlags != null)
-                {
-                    CmdLine = FsoFlags.GetCmdLine();
-                    editor.ActiveVersion.modSettings.customCmdLine = null;
-                }
-                editor.ActiveVersion.cmdline = CmdLine;
-                editor.ActiveVersion.modSettings.Save();
-                editor.ActiveVersion.SaveJson();
+                editedVersion.modSettings.customBuildId = customBuild?.id;
+                editedVersion.modSettings.customBuildVersion = customBuild?.version;
+                editedVersion.modSettings.customBuildExec = customBuild?.directExec;
             }
+            if (commandChanged)
+                editedVersion.cmdline = CmdLine;
+            if (clearCustomCommand) editedVersion.modSettings.customCmdLine = null;
+            if (buildChanged || clearCustomCommand)
+            {
+                editedVersion.modSettings.SetInitialFilePath(editedVersion.fullPath);
+                if (!editedVersion.modSettings.TrySave())
+                    throw new IOException("Could not save FSO overrides for " + editedVersion);
+            }
+            buildChanged = false;
+            commandChanged = false;
+            clearCustomCommand = false;
         }
 
         /// <summary>
@@ -165,7 +175,14 @@ namespace Knossos.NET.ViewModels
         public void UpdateFsoPicker()
         {
             //Run from UI thread
-            Dispatcher.UIThread.Invoke(()=> { LoadFsoPicker(); });
+            Dispatcher.UIThread.Invoke(() =>
+            {
+                if (!CanEdit) return;
+                editor!.FlushEdits();
+                initialized = false;
+                LoadFsoPicker();
+                initialized = true;
+            });
         }
     }
 }

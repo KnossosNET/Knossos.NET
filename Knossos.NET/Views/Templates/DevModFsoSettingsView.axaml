@@ -1,31 +1,22 @@
-<UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-             x:Class="Knossos.NET.Views.DevModFsoSettingsView"
-			 xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:DevModFsoSettingsViewModel">
-
-	<Design.DataContext>
-		<vm:DevModFsoSettingsViewModel/>
-	</Design.DataContext>
-
-	<ScrollViewer>
-		<StackPanel>
-			<Button Command="{Binding SaveSettingsCommand}" Classes="Accept" Margin="5">Save Changes</Button>
-			<!--FSO Build Settings -->
-			<Label Margin="0,20,0,0" FontWeight="Black" FontSize="20">FSO BUILD (DEV)</Label>
-			<v:FsoBuildPickerView Content="{Binding FsoPicker}"/>
-			<Label Foreground="Yellow">*This is only used locally, the FSO build setting on this tab is not uploaded to nebula.</Label>
-			<Label Foreground="Yellow" Margin="6,0,0,0">Use a package dependency to set the fso build version for players.</Label>
-			<Label Margin="0,30,0,0" FontWeight="Black" FontSize="20">Mod CmdLine</Label>
-			<TextBox Text="{Binding CmdLine}" IsVisible="{Binding !ConfigureBuildOpen}" Margin="5,20,0,0" FontSize="14"/>			
-			<Button IsVisible="{Binding !ConfigureBuildOpen}" Command="{Binding ConfigureBuild}" Margin="5" FontSize="14" Classes="Settings">Open Flag Configuration</Button>
-			<v:FsoFlagsView Content="{Binding FsoFlags}"/>
-			<!--FSO Build END -->
-		</StackPanel>
-	</ScrollViewer>
-	
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             x:Class="Knossos.NET.Views.DevModFsoSettingsView" x:DataType="vm:DevModFsoSettingsViewModel">
+  <Grid>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="9" Margin="0,0,8,0">
+        <TextBlock Classes="heading" Text="Local FSO build"/>
+        <ContentControl Content="{Binding FsoPicker}"/>
+        <TextBlock Classes="muted" IsVisible="{Binding IsDlc}" TextWrapping="Wrap"
+                   Text="Mod Default inherits the FSO build from the local test target selected in Packages. An override applies only to this DLC test."/>
+        <StackPanel IsVisible="{Binding !IsDlc}" Spacing="9">
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="This build is for local development. Set a package dependency to choose the FSO version for players."/>
+          <TextBlock Classes="heading" Text="Launch arguments"/>
+          <TextBox Classes="editorField" Text="{Binding CmdLine, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsVisible="{Binding !ConfigureBuildOpen}" TextWrapping="Wrap"
+                   AutomationProperties.Name="Launch arguments"/>
+          <Button IsVisible="{Binding !ConfigureBuildOpen}" Command="{Binding ConfigureBuild}" Content="Configure flags"/>
+          <ContentControl Content="{Binding FsoFlags}"/>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

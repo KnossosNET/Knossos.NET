@@ -10,6 +10,29 @@ namespace Knossos.NET.Classes
 
     internal sealed record FsoModLaunch(string WorkingFolder, List<FsoModRoot> Roots, bool UsesMultipleLibraries)
     {
+        internal FsoModLaunch WithDeveloperDlc(Mod target, Mod dlc)
+            => WithDlcs(target, new[] { dlc });
+
+        internal FsoModLaunch WithDlcs(Mod target, IReadOnlyList<Mod> dlcs)
+        {
+            var library = Knossos.GetLibraryForPath(target.fullPath);
+            var multipleLibraries = UsesMultipleLibraries || dlcs.Any(dlc => !Knossos.LibraryPathComparer.Equals(
+                library, Knossos.GetLibraryForPath(dlc.fullPath)));
+            var dlcRoots = dlcs.Select(dlc => new FsoModRoot(DeveloperDlc.GetContentPath(dlc), dlc));
+            return new FsoModLaunch(WorkingFolder, dlcRoots.Concat(Roots).ToList(), multipleLibraries);
+        }
+
+        internal string GetDlcLegacyFlag(Mod target)
+        {
+            var basePaths = Roots.Where(root => root.Mod.id == target.id)
+                .Select(root => GetLegacyRootPath(root, target)).ToArray();
+            // Retail normally loads from the working directory without a -mod entry.
+            if (basePaths.Length == 0 && target.id == "FS2") basePaths = new[] { "." };
+            var remaining = Roots.Where(root => root.Mod.id != target.id)
+                .Select(root => GetLegacyRootPath(root, null));
+            return string.Join(",", basePaths.Concat(remaining));
+        }
+
         public string GetLegacyModFlag(Mod mod)
         {
             return string.Join(",", Roots.Select(root => GetLegacyRootPath(root, mod)));

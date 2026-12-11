@@ -1,25 +1,21 @@
-﻿using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes;
 using Knossos.NET.Models;
+using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels
 {
-    public partial class DevModEditorViewModel : ViewModelBase
+    public partial class DevModEditorViewModel : ViewModelBase, IDisposable
     {
-        public DevModEditorViewModel() 
-        {
-
-        }
-
         [ObservableProperty]
         public DevModVersionsViewModel? versionsView;
         [ObservableProperty]
@@ -30,10 +26,12 @@ namespace Knossos.NET.ViewModels
         public DevModDetailsViewModel? detailsView;
         [ObservableProperty]
         public DevModMembersMgrViewModel? membersView;
+        internal IReadOnlyList<Tool> ToolItems { get; }
+        internal bool HasTools => ToolItems.Count > 0;
         [ObservableProperty]
-        internal ObservableCollection<ComboBoxItem> toolItems = new ObservableCollection<ComboBoxItem>();
-        [ObservableProperty]
-        internal int toolIndex = 0;
+        [NotifyPropertyChangedFor(nameof(CanOpenTool))]
+        internal Tool? selectedTool;
+        internal bool CanOpenTool => SelectedTool != null;
         internal bool ToolsAvailable { get; } = !KnUtils.IsAndroid;
 
         internal int tabIndex = 0;
@@ -66,228 +64,322 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal Bitmap? modImage;
 
-        private List<Mod> mods = new List<Mod>();
-        private int index = 0;
+        private List<Mod> mods;
+        public Mod ActiveVersion { get; private set; }
+        internal string ProjectId { get; }
+        internal bool IsDlc { get; }
+        internal double TileWidth => IsDlc ? 128 : 64;
+        internal double TileMaxHeight => IsDlc ? 86 : double.PositiveInfinity;
+        internal bool IsDisposed { get; private set; }
+        private readonly HashSet<Action> pendingEdits = new();
+        private CancellationTokenSource? saveDelay;
+        private bool metadataDirty;
+        [ObservableProperty]
+        internal bool saveFailed;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanPlay))]
+        [NotifyPropertyChangedFor(nameof(CanDebug))]
+        [NotifyPropertyChangedFor(nameof(CanOpenFred))]
+        [NotifyPropertyChangedFor(nameof(CanOpenFredDebug))]
+        [NotifyPropertyChangedFor(nameof(CanOpenQtFred))]
+        [NotifyPropertyChangedFor(nameof(CanOpenQtFredDebug))]
+        [NotifyPropertyChangedFor(nameof(HasLaunchOptions))]
+        private HashSet<FsoExecType> availableExecutables = new();
+        internal bool CanPlay => AvailableExecutables.Contains(FsoExecType.Release);
+        internal bool CanDebug => AvailableExecutables.Contains(FsoExecType.Debug);
+        internal bool CanOpenFred => AvailableExecutables.Contains(FsoExecType.Fred2);
+        internal bool CanOpenFredDebug => AvailableExecutables.Contains(FsoExecType.Fred2Debug);
+        internal bool CanOpenQtFred => AvailableExecutables.Contains(FsoExecType.QtFred);
+        internal bool CanOpenQtFredDebug => AvailableExecutables.Contains(FsoExecType.QtFredDebug);
+        internal bool HasLaunchOptions => CanDebug || CanOpenFred || CanOpenFredDebug || CanOpenQtFred || CanOpenQtFredDebug;
 
-        public Mod ActiveVersion
+        public DevModEditorViewModel(Mod project)
         {
-            get
+            ProjectId = project.id;
+            IsEngineBuild = project.type == ModType.engine;
+            IsDlc = project.type == ModType.dlc;
+            mods = GetInstalledVersions(project.id, project.type);
+            if (mods.Count == 0) mods.Add(project);
+            ActiveVersion = GetPreferredVersion();
+
+            ToolItems = ToolsAvailable ? LoadTools() : Array.Empty<Tool>();
+            SelectedTool = ToolItems.FirstOrDefault();
+            VersionsView = new DevModVersionsViewModel(this);
+            LoadActiveVersion();
+        }
+
+        internal static List<Mod> GetInstalledVersions(string id, ModType? type)
+        {
+            var installed = type switch
             {
-                return mods[index];
+                ModType.engine => Knossos.GetInstalledBuildsList(id).Select(build => build.modData).OfType<Mod>(),
+                ModType.dlc => Knossos.GetInstalledDlcs(id),
+                _ => Knossos.GetInstalledModList(id)
+            };
+            var versions = installed.Where(mod => mod.modSource == ModSource.nebula)
+                                    .DistinctBy(mod => mod.version).ToList();
+            versions.Sort(Mod.CompareVersion);
+            return versions;
+        }
+
+        public IReadOnlyList<Mod> GetModList() => mods;
+
+        internal void ApplyProjectTags(string tags)
+        {
+            ActiveVersion.tags = tags;
+            var saved = true;
+            foreach (var version in mods.Where(version => !ReferenceEquals(version, ActiveVersion) && version.tags != tags))
+            {
+                var previous = version.tags;
+                version.tags = tags;
+                if (!version.TrySaveJson())
+                {
+                    version.tags = previous;
+                    saved = false;
+                }
             }
+            if (!saved) throw new IOException("Could not save tags to every local version of " + ProjectId);
         }
 
-        public List<Mod> GetModList()
+        private Mod GetPreferredVersion()
         {
-            return mods;
+            if (Knossos.globalSettings.GetDeveloperVersion(ProjectId) is { } version)
+            {
+                var match = mods.FirstOrDefault(mod => mod.version == version);
+                if (match != null) return match;
+                ForgetVersion(ProjectId);
+            }
+            return mods[^1];
         }
 
-        public void AddModToList(Mod newMod)
+        internal static void ForgetVersion(string projectId) => Knossos.globalSettings.SetDeveloperVersion(projectId, null);
+
+        internal void RefreshVersions(List<Mod> versions)
         {
-            var currentActive = ActiveVersion;
-            mods.Add(newMod);
-            mods.Sort(Mod.CompareVersion);
-            ChangeActiveVersion(currentActive);
+            mods = versions;
+            var active = versions.FirstOrDefault(mod => mod.version == ActiveVersion.version) ?? GetPreferredVersion();
+            if (ReferenceEquals(active, ActiveVersion))
+                VersionsView?.RefreshVersionList();
+            else
+                SetActiveVersion(active);
         }
 
         public void ChangeActiveVersion(Mod mod)
         {
-            if (mod != ActiveVersion)
-            {
-                index = mods.IndexOf(mod);
-                LoadActiveVersion();
-            }
+            if (IsDisposed || ReferenceEquals(mod, ActiveVersion) || !mods.Contains(mod)) return;
+            SetActiveVersion(mod);
+            Knossos.globalSettings.SetDeveloperVersion(ProjectId, mod.version);
         }
 
-        public async Task DeleteActiveVersion()
+        private void SetActiveVersion(Mod mod)
         {
-            int currentIndex = index;
-            string id = ActiveVersion.id;
-            if (ActiveVersion.type == ModType.engine)
+            FlushEdits();
+            pendingEdits.Clear();
+            metadataDirty = false;
+            SaveFailed = false;
+            ActiveVersion = mod;
+            LoadActiveVersion();
+            VersionsView?.RefreshVersionList();
+        }
+
+        internal async Task DeleteVersion(Mod target)
+        {
+            if (IsDisposed || !mods.Contains(target)) return;
+            FlushEdits();
+            if (IsEngineBuild)
             {
-                var build = Knossos.GetInstalledBuild(id, ActiveVersion.version);
-                if (build != null)
-                    await FsoBuildsViewModel.Instance!.DeleteBuild(build, null);
+                var build = Knossos.GetInstalledBuild(target.id, target.version);
+                if (build != null && FsoBuildsViewModel.Instance is { } builds)
+                    await builds.DeleteBuild(build, null);
             }
             else
             {
-                Knossos.RemoveMod(ActiveVersion);
-            }
-            mods.Remove(ActiveVersion);
-            if (mods.Any())
-            {
-                if (currentIndex > 0)
-                {
-                    index--;
-                }
-                else
-                {
-                    index = 0;
-                }
-                LoadActiveVersion();
-            }
-            else
-            {
-                //Delete mod from view and close editor
-                DeveloperModsViewModel.Instance!.DeleteMod(id);
-                DeveloperModsViewModel.Instance!.CloseEditor();
+                Knossos.RemoveMod(target);
             }
         }
 
         public async Task DeleteAllVersions()
         {
-            //Delete mod from view and close editor
-            if (ActiveVersion.type == ModType.engine)
+            FlushEdits();
+            if (IsEngineBuild && FsoBuildsViewModel.Instance is { } builds)
             {
-                foreach (var build in Knossos.GetInstalledBuildsList(ActiveVersion.id))
-                {
-                    await FsoBuildsViewModel.Instance!.DeleteBuild(build, null, false);
-                }
+                foreach (var build in Knossos.GetInstalledBuildsList(ProjectId))
+                    await builds.DeleteBuild(build, null, false);
                 MainViewModel.Instance?.RunModStatusChecks();
             }
-            else
+            else if (!IsEngineBuild)
             {
-                Knossos.RemoveMod(ActiveVersion.id);
+                Knossos.RemoveMod(ProjectId, IsDlc ? ModType.dlc : ModType.mod);
             }
-            DeveloperModsViewModel.Instance!.DeleteMod(ActiveVersion.id);
-            DeveloperModsViewModel.Instance!.CloseEditor();
         }
 
-        public void StartModEditor(Mod mod)
+        internal void RefreshHeader()
         {
+            var mod = ActiveVersion;
+            Name = mod.title;
+            Version = mod.version;
+
+            Bitmap? image = null;
             try
             {
-                //Clean old data
-                Name = Version = string.Empty;
-                mods.Clear();
-                ModImage?.Dispose();
-                VersionsView = null;
-                PkgMgrView = null;
-                FsoSettingsView = null;
-                DetailsView = null;
-                MembersView = null;
-                IsEngineBuild = false;
-                if (ToolsAvailable)
-                    LoadTools();
-                ModImage = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/NebulaDefault.png")));
-                index = 0;
-                //Get all installed mods with this ID
-                switch (mod.type)
-                {
-                    case ModType.tc:
-                    case ModType.mod:
-                        mods = Knossos.GetInstalledModList(mod.id);
-                        break;
-                    case ModType.engine:
-                        var builds = Knossos.GetInstalledBuildsList(mod.id);
-                        foreach(var b in builds)
-                        {
-                            if(b.modData != null)
-                                mods.Add(b.modData);
-                        }
-                        IsEngineBuild = true;
-                        break;
-                    case ModType.tool:
-                        break;
-                }
-                //Sort by version
-                mods.Sort(Mod.CompareVersion);
-                //Filter and determine best active version
-                foreach (var m in mods.ToList())
-                {
-                    if (m.modSource != ModSource.nebula)
-                    {
-                        mods.Remove(m);
-                    }
-                    else
-                    {
-                        if (SemanticVersion.Compare(ActiveVersion.version, m.version) < 1)
-                        {
-                            ChangeActiveVersion(m);
-                        }
-                    }
-                }
-                //Load Mod to UI
-                LoadActiveVersion();
+                if (!string.IsNullOrEmpty(mod.tile) && File.Exists(Path.Combine(mod.fullPath, mod.tile)))
+                    image = new Bitmap(Path.Combine(mod.fullPath, mod.tile));
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-                Log.Add(Log.LogSeverity.Error, "DevModEditorViewModel.StartModEditor()", ex);
+                Log.Add(Log.LogSeverity.Warning, "DevModEditorViewModel.RefreshHeader()", ex);
             }
+
+            image ??= new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/NebulaDefault.png")));
+            var previous = ModImage;
+            ModImage = image;
+            previous?.Dispose();
         }
 
         private void LoadActiveVersion()
         {
-            try
+            RefreshHeader();
+            if (IsEngineBuild)
             {
-                var mod = ActiveVersion;
-                Name = mod.title;
-                Version = mod.version;
-                if (!string.IsNullOrEmpty(mod.tile) && File.Exists(mod.fullPath + Path.DirectorySeparatorChar + mod.tile))
-                {
-                    ModImage?.Dispose();
-                    ModImage = new Bitmap(mod.fullPath + Path.DirectorySeparatorChar + mod.tile);
-                }
-                //Templated Elements
-                if (IsEngineBuild)
-                {
-                    PkgMgrView = new DevBuildPkgMgrViewModel(this);
-                }
-                else
-                {
-                    PkgMgrView = new DevModPkgMgrViewModel(this);
-                    FsoSettingsView = new DevModFsoSettingsViewModel(this);
-                }
-                VersionsView = new DevModVersionsViewModel(this);
-                DetailsView = new DevModDetailsViewModel(this);
+                PkgMgrView = new DevBuildPkgMgrViewModel(this);
+            }
+            else
+            {
+                PkgMgrView = IsDlc ? new DevDlcPackagesViewModel(this) : new DevModPkgMgrViewModel(this);
+                FsoSettingsView = new DevModFsoSettingsViewModel(this);
+            }
+            DetailsView = new DevModDetailsViewModel(this);
+            if (MembersView == null)
                 MembersView = new DevModMembersMgrViewModel(this);
-                if(TabIndex == 4) //members tab is open?
-                {
-                    MembersView.UpdateUI();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "DevModEditorViewModel.LoadActiveVersion()", ex);
-            }
+            RefreshLaunchActions();
         }
 
-        /* Button Commands */
-        internal void PlayMod(object type)
+        public void Dispose()
+        {
+            FlushEdits();
+            IsDisposed = true;
+            var image = ModImage;
+            ModImage = null;
+            image?.Dispose();
+        }
+
+        internal void RefreshLaunchActions()
+        {
+            AvailableExecutables = IsEngineBuild ? new() : IsDlc
+                ? Mod.GetAvailableExecutables(DeveloperDlc.ResolveTestBuild(ActiveVersion, (PkgMgrView as DevDlcPackagesViewModel)?.TestTarget))
+                : ActiveVersion.GetAvailableExecutables();
+        }
+
+        internal void RefreshLocalTargets()
+        {
+            (PkgMgrView as DevDlcPackagesViewModel)?.RefreshTargets();
+            RefreshLaunchActions();
+        }
+
+        internal void QueueMetadataSave(Mod version, Action apply)
+        {
+            if (IsDisposed || !ReferenceEquals(version, ActiveVersion)) return;
+            pendingEdits.Add(apply);
+            CancelSaveDelay();
+            saveDelay = new CancellationTokenSource();
+            _ = SaveAfterDelayAsync(saveDelay.Token);
+        }
+
+        private async Task SaveAfterDelayAsync(CancellationToken cancellationToken)
         {
             try
             {
-                switch ((string)type)
+                await Task.Delay(350, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested) FlushEdits();
+            });
+        }
+
+        private void CancelSaveDelay()
+        {
+            saveDelay?.Cancel();
+            saveDelay?.Dispose();
+            saveDelay = null;
+        }
+
+        internal void FlushEdits()
+        {
+            CancelSaveDelay();
+            if (pendingEdits.Count == 0 && !metadataDirty) return;
+            if (!Directory.Exists(ActiveVersion.fullPath))
+            {
+                pendingEdits.Clear();
+                metadataDirty = false;
+                return;
+            }
+
+            var edits = pendingEdits.ToArray();
+            pendingEdits.Clear();
+            var oldTitle = ActiveVersion.title;
+            var oldTile = ActiveVersion.tile;
+            foreach (var apply in edits)
+            {
+                try
                 {
-                    case "release": Knossos.PlayMod(ActiveVersion,FsoExecType.Release); break;
-                    case "fred2": Knossos.PlayMod(ActiveVersion, FsoExecType.Fred2); break;
-                    case "qtfred": Knossos.PlayMod(ActiveVersion, FsoExecType.QtFred); break;
-                    case "qtfreddebug": Knossos.PlayMod(ActiveVersion, FsoExecType.QtFredDebug); break;
-                    case "debug": Knossos.PlayMod(ActiveVersion, FsoExecType.Debug); break;
-                    case "fred2debug": Knossos.PlayMod(ActiveVersion, FsoExecType.Fred2Debug); break;
+                    apply();
                 }
+                catch (Exception ex)
+                {
+                    pendingEdits.Add(apply);
+                    Log.Add(Log.LogSeverity.Error, nameof(FlushEdits), ex);
+                }
+            }
+            metadataDirty = !ActiveVersion.TrySaveJson();
+            SaveFailed = metadataDirty || pendingEdits.Count > 0;
+            RefreshLaunchActions();
+            if (oldTitle != ActiveVersion.title || oldTile != ActiveVersion.tile)
+            {
+                RefreshHeader();
+                DeveloperModsViewModel.Instance?.RefreshProject(ProjectId, ActiveVersion.type);
+            }
+        }
+        /* Button Commands */
+        internal async void PlayMod(object type)
+        {
+            try
+            {
+                FlushEdits();
+                RefreshLaunchActions();
+                var executable = (string)type switch
+                {
+                    "release" => FsoExecType.Release,
+                    "fred2" => FsoExecType.Fred2,
+                    "qtfred" => FsoExecType.QtFred,
+                    "qtfreddebug" => FsoExecType.QtFredDebug,
+                    "debug" => FsoExecType.Debug,
+                    "fred2debug" => FsoExecType.Fred2Debug,
+                    _ => FsoExecType.Unknown
+                };
+                if (IsDlc && PkgMgrView is DevDlcPackagesViewModel { TestTarget: { } target })
+                    await Knossos.PlayDeveloperDlcAsync(ActiveVersion, target, executable);
+                else if (!IsDlc && AvailableExecutables.Contains(executable))
+                    Knossos.PlayMod(ActiveVersion, executable);
             }catch(Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "DevModEditorViewModel.PlayMod()", ex);
+                if (IsDlc)
+                    await MessageBox.Show(MainWindow.instance, "Could not start the DLC test. " + ex.Message,
+                        "DLC test launch", MessageBox.MessageBoxButtons.OK);
             }
         }
 
         internal async void OpenTool()
         {
+            if (IsDisposed || SelectedTool is not { } tool) return;
             try
             {
-                if (ToolIndex != -1 && ToolItems.Count() > ToolIndex)
-                {
-                    var selected = ToolItems[ToolIndex];
-                    if (selected != null)
-                    {
-                        var tool = selected.DataContext as Tool;
-                        if (tool != null)
-                        {
-                            await tool.Open(ActiveVersion.fullPath);
-                        }
-                    }
-                }
+                await tool.Open(ActiveVersion.fullPath);
             }
             catch(Exception ex)
             {
@@ -307,73 +399,29 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        private void LoadTools()
+        private static IReadOnlyList<Tool> LoadTools()
         {
             try
             {
-                ToolItems.Clear();
-                ToolIndex = -1;
-                var tools = Knossos.GetTools();
-                foreach (var tool in tools)
-                {
-                    var item = new ComboBoxItem();
-                    item.DataContext = tool;
-                    item.Content = tool.name;
-                    InsertToolInOrder(item);
-                }
-                if (ToolItems.Any())
-                {
-                    ToolIndex = 0;
-                }
-            }catch(Exception ex)
+                return Knossos.GetTools()
+                    .OrderByDescending(tool => tool.isFavorite)
+                    .ThenBy(tool => tool.name, StringComparer.CurrentCulture)
+                    .ToArray();
+            }
+            catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "DevModEditorViewModel.LoadTools", ex);
+                return Array.Empty<Tool>();
             }
         }
 
-        private void InsertToolInOrder(ComboBoxItem item)
-        {
-            try
-            {
-                int i;
-                for (i = 0; i < ToolItems.Count; i++)
-                {
-                    var toolInList = ToolItems[i].DataContext as Tool;
-                    var tool = item.DataContext as Tool;
-
-                    if (toolInList!.isFavorite == tool!.isFavorite && String.Compare(toolInList!.name, tool.name) > 0)
-                    {
-                        break;
-                    }
-                    if (!toolInList!.isFavorite && tool.isFavorite)
-                    {
-                        break;
-                    }
-                }
-                ToolItems.Insert(i, item);
-            }catch(Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "DevModEditorViewModel.InsertToolInOrder", ex);
-            }
-        }
-
-
-        /// <summary>
-        /// Updates the Version Manager Version List
-        /// If modid is passed it will be only be updated IF loaded mod id matches the modid
-        /// </summary>
-        /// <param name="modid"></param>
-        public void UpdateVersionManager(string? modid = null)
-        {
-            if(VersionsView != null && (modid == null || ActiveVersion.id == modid) )
-                VersionsView?.HackUpdateModList();
-        }
 
         /// <summary>
         /// If the mod editor is open this will refresh the listed build options in the Fso Settings tabs
         /// </summary>
         public void UpdateFsoSettingsComboBox()
         {
+            RefreshLaunchActions();
             if (FsoSettingsView != null)
             {
                 FsoSettingsView.UpdateFsoPicker();

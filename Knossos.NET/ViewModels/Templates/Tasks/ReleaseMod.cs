@@ -42,9 +42,20 @@ namespace Knossos.NET.ViewModels
                     cleanMod.firstRelease = mod.firstRelease;
                     cleanMod.tile = mod.tile;
                     cleanMod.version = mod.version;
+                    if (mod.SupportsTags)
+                    {
+                        cleanMod.tags = mod.tags;
+                    }
+                    if (mod.type == ModType.dlc)
+                    {
+                        cleanMod.type = mod.type;
+                        cleanMod.parent = mod.parent;
+                    }
 
                     //Update title and tile image
-                    await Nebula.UpdateMod(cleanMod);
+                    var identityUpdate = await Nebula.UpdateMod(cleanMod);
+                    if ((mod.type == ModType.dlc || cleanMod.tags != null) && identityUpdate != "ok")
+                        throw new TaskCanceledException("Mod metadata update failed. " + (identityUpdate ?? "Nebula did not respond."));
 
                     cleanMod.type = mod.type;
                     cleanMod.parent = mod.parent;
@@ -111,7 +122,7 @@ namespace Knossos.NET.ViewModels
                 IsCompleted = false;
                 IsCancelled = true;
                 CancelButtonVisible = false;
-                Info = tc.InnerException?.Message != null ? tc.InnerException.Message : "Task cancelled";
+                Info = tc.InnerException?.Message ?? tc.Message;
                 //Only dispose the token if it was created locally
                 if (cancelSource == null)
                 {

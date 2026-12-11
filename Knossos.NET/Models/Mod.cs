@@ -26,7 +26,8 @@ namespace Knossos.NET.Models
         engine,
         tool,
         ext,
-        modlegacy
+        modlegacy,
+        dlc
     }
 
     /// <summary>
@@ -70,6 +71,10 @@ namespace Knossos.NET.Models
         public bool isPrivate { get; set; } = false;
         public string? stability { get; set; } // "<stable|rc|nightly>"  default: stable. Only applies to type == engine. 
         public string? description { get; set; } = string.Empty; // optional, with optional html format, should match the mod.ini's description
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? tags { get; set; }
+        internal bool SupportsTags => type is ModType.mod or ModType.tc or ModType.dlc;
+        internal string[]? CatalogCompatibility { get; set; }
         public string? notes { get; set; } = string.Empty; // optional, these will be displayed during the installation.
         public string? logo { get; set; } // "<path to image>", default: null. This the old mod.ini logo, legacy support only, 255×112.
         public string? tile { get; set; } // "<path to image>", optional, default: null, Used in the library view. 150×225. Under some unknown condition this can be a https url.
@@ -534,7 +539,8 @@ namespace Knossos.NET.Models
         {
             try
             {
-                using FileStream jsonFile = File.OpenRead(modPath + Path.DirectorySeparatorChar + "mod.json");
+                using FileStream jsonFile = new(Path.Combine(modPath, "mod.json"),
+                    FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 var tempMod = JsonSerializer.Deserialize<Mod>(jsonFile)!;
                 jsonFile.Close();
                 installed = tempMod.installed;
@@ -563,6 +569,7 @@ namespace Knossos.NET.Models
                 packages = tempMod.packages;
                 owners = tempMod.owners;
                 modSource = tempMod.modSource;
+                tags = tempMod.tags;
                 tempMod = null;
             }
             catch (Exception ex)
@@ -739,7 +746,11 @@ namespace Knossos.NET.Models
         /// <summary>
         /// Saves all data to the json file
         /// </summary>
-        public void SaveJson()
+        private readonly object jsonWriteLock = new();
+
+        public void SaveJson() => TrySaveJson();
+
+        internal bool TrySaveJson()
         {
             try
             {
@@ -750,9 +761,21 @@ namespace Knossos.NET.Models
                         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                         WriteIndented = true
                     };
-                    var json = JsonSerializer.Serialize(this, options);
-                    File.WriteAllText(fullPath + Path.DirectorySeparatorChar + "mod.json", json, new UTF8Encoding(false));
-                    Log.Add(Log.LogSeverity.Information, "ModJson.SaveJson", "mod.json has been saved to " + fullPath + Path.DirectorySeparatorChar + "mod.json");
+                    var path = Path.Combine(fullPath, "mod.json");
+                    lock (jsonWriteLock)
+                    {
+                        if (type == ModType.dlc && DeveloperDlc.GetCore(this)?.dependencies is { } targets)
+                        {
+                            foreach (var target in targets)
+                            {
+                                if (DlcVersionConstraint.TryNormalize(target.version, out var normalized))
+                                    target.version = normalized;
+                            }
+                        }
+                        AtomicTextFile.Write(path, JsonSerializer.Serialize(this, options));
+                    }
+                    Log.Add(Log.LogSeverity.Information, "ModJson.SaveJson", "mod.json has been saved to " + path);
+                    return true;
                 }
                 else
                 {
@@ -763,10 +786,11 @@ namespace Knossos.NET.Models
             {
                 Log.Add(Log.LogSeverity.Error, "ModJson.SaveJson", ex);
             }
+            return false;
         }
 
         /// <summary>
-        /// Uses the new API call introduced along with repo_minimal.json to load the missing data from Nebula using the api
+        /// Loads the complete release manifest through Nebula API V1.
         /// Can be called multiple times, the data is only loaded once unless ClearUnusedData() is called on this mod object
         /// Does nothing for installed mods
         /// Returns true if the operation was successfull, false otherwise.
@@ -784,6 +808,7 @@ namespace Knossos.NET.Models
                         fullDataLoaded = true;
                         screenshots = newData.screenshots;
                         description = newData.description;
+                        tags = newData.tags ?? tags;
                         packages = newData.packages;
                         banner = newData.banner;
                         parent = newData.parent;
@@ -1067,8 +1092,10 @@ namespace Knossos.NET.Models
         }
 
         public HashSet<FsoExecType> GetAvailableExecutables()
+            => GetAvailableExecutables(ResolveInstalledBuild());
+
+        internal static HashSet<FsoExecType> GetAvailableExecutables(FsoBuild? fsoBuild)
         {
-            var fsoBuild = ResolveInstalledBuild();
             var available = new HashSet<FsoExecType>();
             if (fsoBuild == null) return available;
 

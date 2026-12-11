@@ -90,25 +90,59 @@ namespace Knossos.NET.ViewModels
             set { if (antiStuck != value) { this.SetProperty(ref antiStuck, value); UnCommitedChanges = true; } }
         }
 
-        private bool blCfNebula = false;
-        internal bool BlCfNebula
+        public sealed class MirrorOption : ObservableObject
         {
-            get { return blCfNebula; }
-            set { if (blCfNebula != value) { this.SetProperty(ref blCfNebula, value); UnCommitedChanges = true; } }
+            private readonly GlobalSettingsViewModel owner;
+            private bool enabled;
+            internal NebulaCatalog.Mirror Mirror { get; }
+            public string Address => Mirror.BaseUrl;
+            public bool CanToggle => !Enabled || owner.Mirrors.Count(option => option.Enabled && option.Mirror.Type == Mirror.Type) > 1;
+            public bool Enabled
+            {
+                get => enabled;
+                set
+                {
+                    if (enabled == value) return;
+                    if (!CanToggle)
+                    {
+                        OnPropertyChanged(nameof(Enabled));
+                        return;
+                    }
+                    SetProperty(ref enabled, value);
+                    owner.UnCommitedChanges = true;
+                    foreach (var option in owner.Mirrors.Where(option => option.Mirror.Type == Mirror.Type))
+                        option.OnPropertyChanged(nameof(CanToggle));
+                }
+            }
+
+            internal MirrorOption(GlobalSettingsViewModel owner, NebulaCatalog.Mirror mirror, bool enabled)
+            {
+                this.owner = owner;
+                Mirror = mirror;
+                this.enabled = enabled;
+            }
         }
 
-        private bool blDlNebula = false;
-        internal bool BlDlNebula
-        {
-            get { return blDlNebula; }
-            set { if (blDlNebula != value) { this.SetProperty(ref blDlNebula, value); UnCommitedChanges = true; } }
-        }
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasMainMirrors))]
+        private IReadOnlyList<MirrorOption> mainMirrors = Array.Empty<MirrorOption>();
 
-        private bool blHestia = false;
-        internal bool BlHestia
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasColdMirrors))]
+        private IReadOnlyList<MirrorOption> coldMirrors = Array.Empty<MirrorOption>();
+
+        internal bool HasMainMirrors => MainMirrors.Count > 0;
+        internal bool HasColdMirrors => ColdMirrors.Count > 0;
+        private IEnumerable<MirrorOption> Mirrors => MainMirrors.Concat(ColdMirrors);
+
+        internal void RefreshNebulaMirrors(bool reloadPreferences = false)
         {
-            get { return blHestia; }
-            set { if (blHestia != value) { this.SetProperty(ref blHestia, value); UnCommitedChanges = true; } }
+            var catalog = Nebula.CatalogMirrors;
+            if (!reloadPreferences && Mirrors.Select(option => option.Mirror).SequenceEqual(catalog)) return;
+            var disabled = Nebula.GetDisabledMirrors(catalog);
+            var options = catalog.Select(mirror => new MirrorOption(this, mirror, !disabled.Contains(mirror.BaseUrl))).ToArray();
+            MainMirrors = options.Where(option => option.Mirror.Type == "main").ToArray();
+            ColdMirrors = options.Where(option => option.Mirror.Type == "cold").ToArray();
         }
 
         private bool enableLogFile = true;
@@ -700,24 +734,7 @@ namespace Knossos.NET.ViewModels
                 default: MaxDownloadSpeedIndex = 0; break;
             }
 
-            BlDlNebula = false;
-            BlCfNebula = false;
-            BlHestia = false;
-            if (Knossos.globalSettings.mirrorBlacklist != null)
-            {
-                if (Knossos.globalSettings.mirrorBlacklist.Contains("dl.fsnebula.org"))
-                {
-                    BlDlNebula = true;
-                }
-                if (Knossos.globalSettings.mirrorBlacklist.Contains("cf.fsnebula.org"))
-                {
-                    BlCfNebula = true;
-                }
-                if (Knossos.globalSettings.mirrorBlacklist.Contains("hestia.feralhosting.com"))
-                {
-                    BlHestia = true;
-                }
-            }
+            RefreshNebulaMirrors(reloadPreferences: true);
 
             ModCompression = Knossos.globalSettings.modCompression;
             CompressionMaxParallelism = Knossos.globalSettings.compressionMaxParallelism;
@@ -1302,30 +1319,8 @@ namespace Knossos.NET.ViewModels
                 case 11: Knossos.globalSettings.maxDownloadSpeed = speed10MB; break;
             }
 
-            List<string> blMirrors = new List<string>();
-            if (BlDlNebula)
-            {
-                blMirrors.Add("dl.fsnebula.org");
-            }
-            if (BlCfNebula)
-            {
-                blMirrors.Add("cf.fsnebula.org");
-            }
-            if (BlHestia)
-            {
-                blMirrors.Add("hestia.feralhosting.com");
-            }
-            if (blMirrors.Any() && blMirrors.Count() != 3 /*Invalid!*/)
-            {
-                Knossos.globalSettings.mirrorBlacklist = blMirrors.ToArray();
-            }
-            else
-            {
-                Knossos.globalSettings.mirrorBlacklist = null;
-                BlDlNebula = false;
-                BlCfNebula = false;
-                BlHestia = false;
-            }
+            if (HasMainMirrors)
+                Nebula.SetDisabledMirrors(Mirrors.Where(option => !option.Enabled).Select(option => option.Address));
 
             Knossos.globalSettings.modCompression = ModCompression;
             Knossos.globalSettings.compressionMaxParallelism = CompressionMaxParallelism;

@@ -26,6 +26,7 @@ namespace Knossos.NET.ViewModels
                 {
                     /* Update Right View on text change*/
                     SetProperty(ref description, value);
+                    modeDetails?.UpdateDescription(value);
                     try
                     {
                         var html = BBCode.ConvertToHtml(Description, BBCode.BasicRules);

@@ -822,7 +822,7 @@ namespace Knossos.NET
                 bool cacheFileExists = File.Exists(fileInCachePath);
                 bool cachedOrCheckedDuringThisSession = remoteResourceLoadedToCache.Contains(resourceURL);
                 Uri uri = new Uri(resourceURL);
-                bool isNebulaFile = Nebula.nebulaMirrors.Contains(uri.Host.ToLower());
+                bool isNebulaFile = Nebula.IsCatalogMirror(uri);
                 cacheFileIsValid = cacheFileExists && new FileInfo(fileInCachePath).Length > 0 ? true : false;
 
                 //file exists in cache? check it

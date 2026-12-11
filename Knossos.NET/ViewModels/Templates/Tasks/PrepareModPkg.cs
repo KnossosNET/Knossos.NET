@@ -113,6 +113,7 @@ namespace Knossos.NET.ViewModels
                     var filelist = new List<ModFilelist>();
                     var pkgFile = new ModFile();
                     var files = new List<ModFile>() { pkgFile };
+                    long sourceSize = 0;
 
                     if (pkg.isVp)
                     {
@@ -133,6 +134,7 @@ namespace Knossos.NET.ViewModels
                         var checksumVP = await KnUtils.GetFileHash(vpPath);
                         if (checksumVP != null)
                         {
+                            sourceSize = new FileInfo(vpPath).Length;
                             Info = "Compressing (7z)";
                             ProgressBarMax = 100;
                             ProgressCurrent = 0;
@@ -201,6 +203,7 @@ namespace Knossos.NET.ViewModels
                                 var checksum = await KnUtils.GetFileHash(file);
                                 if (checksum != null)
                                 {
+                                    sourceSize = checked(sourceSize + fi.Length);
                                     var fl = new ModFilelist();
                                     fl.archive = pkg.folder + ".7z";
                                     fl.filename = fl.origName = relativePath;
@@ -326,6 +329,11 @@ namespace Knossos.NET.ViewModels
                     {
                         var fi = new FileInfo(zipPath);
                         pkgFile.filesize = fi.Length;
+                        using var archiveReader = new SevenZipConsoleWrapper(cancelSource: cancellationTokenSource);
+                        // The installer opens the intermediate TAR after unpacking the gzip stream.
+                        var contentPath = zipPath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
+                            ? zipPath[..^3] : zipPath;
+                        pkgFile.extractedsize = await archiveReader.GetExtractedSize(contentPath) ?? sourceSize;
                         pkgFile.filename = pkg.folder + ".7z";
                         pkgFile.checksum = new string[2] { "sha256", checksumZip };
                     }

@@ -25,7 +25,9 @@ namespace Knossos.NET.ViewModels
             Dictionary<string, bool>? developerActivation = null;
             ModReinstallBackup? reinstallBackup = null;
             // Capture removal authorization before waiting. Later installs may add other packages.
-            var initial = Knossos.GetInstalledMod(mod.id, mod.version);
+            var isDlc = mod.type == ModType.dlc;
+            Mod? FindInstalled() => isDlc ? Knossos.GetInstalledDlc(mod.id, mod.version) : Knossos.GetInstalledMod(mod.id, mod.version);
+            var initial = FindInstalled();
             var preserveExisting = addOnly || initial == null;
             var stageRepairFiles = cleanInstall && reinstallPkgs != null && !reinstallCurrentVersion;
             var removals = new HashSet<string>(!preserveExisting && reinstallPkgs == null
@@ -66,7 +68,7 @@ namespace Knossos.NET.ViewModels
                     bool compressMod = false;
 
                     //Set Mod card as "installing"
-                    MainViewModel.Instance?.SetInstalling(mod.id, cancellationTokenSource);
+                    if (!isDlc) MainViewModel.Instance?.SetInstalling(mod.id, cancellationTokenSource);
 
                     //Wait in Queue
                     while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
@@ -80,7 +82,7 @@ namespace Knossos.NET.ViewModels
 
                     cancellationTokenSource.Token.ThrowIfCancellationRequested();
 
-                    if (!mod.devMode) //Do not compress dev mode mods
+                    if (!mod.devMode && !isDlc)
                     {
                         compressMod = manualCompress;
                         //Todo add mod fso version checking
@@ -106,7 +108,15 @@ namespace Knossos.NET.ViewModels
                     /*
                         Check if its installed, even on install task it could have been installed by another task that was in the queue
                     */
-                    installed = Knossos.GetInstalledMod(mod.id, mod.version);
+                    installed = FindInstalled();
+                    if (isDlc)
+                    {
+                        if (installed?.devMode == true)
+                            throw new InvalidOperationException("This DLC version is already present as a developer project.");
+                        if (DeveloperDlc.GetCore(mod) is not { status: "required", files: not null } core)
+                            throw new InvalidOperationException("The DLC release has an invalid core package.");
+                        if (mod.devMode) core.folder = DeveloperDlc.Core;
+                    }
                     if (preserveExisting) mod.packages.RemoveAll(p => !p.isSelected);
                     if (installed != null)
                     {
@@ -159,7 +169,11 @@ namespace Knossos.NET.ViewModels
                     List<ModFile> files = new List<ModFile>();
                     string modFolder = mod.id + "-" + mod.version;
                     string rootPack = string.Empty;
-                    if (mod.type == ModType.tc && mod.parent == null)
+                    if (isDlc)
+                    {
+                        rootPack = DeveloperDlc.DirectoryName;
+                    }
+                    else if (mod.type == ModType.tc && mod.parent == null)
                     {
                         rootPack = mod.id;
                     }
@@ -333,6 +347,8 @@ namespace Knossos.NET.ViewModels
 
                     Directory.CreateDirectory(modPath);
                     createdModDirectory = installed == null;
+                    if (isDlc && mod.devMode)
+                        Directory.CreateDirectory(Path.Combine(modPath, DeveloperDlc.Core, "data"));
 
                     foreach (var file in files)
                     {
@@ -373,7 +389,9 @@ namespace Knossos.NET.ViewModels
                     }
 
                     //Do not load old versions if it is a clean install
-                    var oldVersions = cleanInstall ? new List<Mod>() : Knossos.GetInstalledModList(mod.id);
+                    var oldVersions = cleanInstall ? new List<Mod>() : isDlc
+                        ? Knossos.GetInstalledDlcs(mod.id).Where(dlc => !dlc.devMode).ToList()
+                        : Knossos.GetInstalledModList(mod.id);
                     if (reinstallCurrentVersion) oldVersions.RemoveAll(m => m.version == mod.version);
                     //Reload checksum data, because by default it is unloaded after parsing
                     foreach (var oldVer in oldVersions)
@@ -439,7 +457,7 @@ namespace Knossos.NET.ViewModels
                                 if (!KnUtils.IsSubPath(downloadRoot, file.dest)) throw new IOException("Invalid package destination.");
                                 Directory.CreateDirectory(Path.Combine(downloadRoot, file.dest));
                                 var fileFullPath = InstalledModFile.Resolve(downloadRoot, file.filename);
-                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource);
+                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource, applyMirrorPreferences: true);
 
                                 if (cancellationTokenSource.IsCancellationRequested)
                                 {
@@ -518,10 +536,9 @@ namespace Knossos.NET.ViewModels
                     files.Clear();
 
                     //Unload the checksum data we loaded for old versions
-                    foreach (var oldVer in oldVersions)
-                    {
-                        oldVer.ClearUnusedData();
-                    }
+                    if (!isDlc)
+                        foreach (var oldVer in oldVersions)
+                            oldVer.ClearUnusedData();
 
                     /*
                         -Delete the download token.
@@ -639,7 +656,9 @@ namespace Knossos.NET.ViewModels
                     {
                         //mark all pkgs as enabled
                         mod.packages?.ForEach(pkg => pkg.isEnabled = true);
-                        mod.SaveJson();
+                        if (isDlc && !mod.TrySaveJson())
+                            throw new IOException("Could not write the installed release metadata.");
+                        if (!isDlc) mod.SaveJson();
                     }
                     else
                     {
@@ -706,7 +725,13 @@ namespace Knossos.NET.ViewModels
                     catch { }
 
                     //Remove Mod card, unmark update available, re-run dependencies checks
-                    if (installed == null)
+                    if (isDlc && installed == null)
+                    {
+                        Knossos.AddMod(mod);
+                        if (mod.devMode)
+                            await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.AddMod(mod), DispatcherPriority.Background);
+                    }
+                    else if (installed == null)
                     {
                         MainViewModel.Instance?.NebulaModsView?.RemoveMod(mod.id);
                         FreespaceViewModel.Instance?.SetInstalling(mod.id, false);
@@ -728,7 +753,7 @@ namespace Knossos.NET.ViewModels
                     }
 
                     // Clean old versions
-                    if (cleanupOldVersions)
+                    if (cleanupOldVersions && !isDlc)
                     {
                         try
                         {
@@ -842,7 +867,8 @@ namespace Knossos.NET.ViewModels
                     }
                 }
                 catch { }
-                await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
+                if (!isDlc)
+                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
                 //Only dispose the token if it was created locally
                 if (cancelSource == null)
                 {
@@ -878,7 +904,8 @@ namespace Knossos.NET.ViewModels
                     }
                 }
                 catch { }
-                await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
+                if (!isDlc)
+                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
                 //Only dispose the token if it was created locally
                 if (cancelSource == null)
                 {

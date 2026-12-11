@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Threading;
 
@@ -43,6 +44,9 @@ namespace Knossos.NET.ViewModels
                         }
                     }
                     Info = "";
+                    // Capture existing local manifests before Advanced upload substitutes packages.
+                    var localArchives = advData?.Any(package => !package.Upload) == true
+                        ? Classes.UploadArchiveSizes.FindLocalArchives(mod) : null;
                     //If we are doing only meta skip to the end
                     if (!metaOnly)
                     {
@@ -112,13 +116,19 @@ namespace Knossos.NET.ViewModels
                                             pkg.isVp = uploadedPkg.isVp;
                                             pkg.status = uploadedPkg.status;
                                             pkg.filelist = uploadedPkg.filelist;
-                                            pkg.files = uploadedPkg.files;
+                                            pkg.files = uploadedPkg.files?.Select(file => new ModFile
+                                            {
+                                                filename = file.filename,
+                                                dest = file.dest,
+                                                checksum = file.checksum,
+                                                filesize = file.filesize,
+                                                extractedsize = file.extractedsize
+                                            }).ToArray();
                                             pkg.dependencies = uploadedPkg.dependencies;
                                             pkg.environment = uploadedPkg.environment;
                                             pkg.executables = uploadedPkg.executables;
                                             pkg.folder = uploadedPkg.folder;
                                             pkg.checkNotes = uploadedPkg.checkNotes;
-                                            pkg.files?.ForEach(f => f.urls = null); //Cant send urls to Nebula or it gets rejected
                                             skipPkg = true;
                                             Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.UploadModVersion()", "Skipping package preparation for :" + pkg.name + ". Data was loaded from Nebula.");
                                         }
@@ -126,7 +136,7 @@ namespace Knossos.NET.ViewModels
                                 }
                                 if (!skipPkg)
                                 {
-                                    if (mod.type != ModType.mod && mod.type != ModType.tc) //Just to be sure
+                                    if (mod.type != ModType.mod && mod.type != ModType.tc && mod.type != ModType.dlc)
                                         pkg.isVp = false;
                                     var newTask = new TaskItemViewModel();
                                     await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, newTask));
@@ -184,37 +194,48 @@ namespace Knossos.NET.ViewModels
                     if (cancellationTokenSource.IsCancellationRequested)
                         throw new TaskCanceledException();
 
+                    await Classes.UploadArchiveSizes.FillMissingAsync(mod, cancellationTokenSource.Token, localArchives);
+
                     //Meta Stage
                     Info = "Upload Images";
                     //I need to save the original data for tile, banner and screenshots in order not to override local paths
                     var origTile = mod.tile;
                     var origBanner = mod.banner;
                     var origScreenshots = mod.screenshots != null ? mod.screenshots.ToArray() : null;
+                    var releaseMetadata = mod;
+                    if (mod.type == ModType.dlc)
+                    {
+                        // The image task replaces paths with checksums. Keep those off the live editor model.
+                        releaseMetadata = JsonSerializer.Deserialize<Mod>(JsonSerializer.Serialize(mod))!;
+                        releaseMetadata.fullPath = mod.fullPath;
+                    }
 
-                    var imgs = new TaskItemViewModel();
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, imgs));
-                    await imgs.UploadModImages(mod, cancellationTokenSource);
+                    try
+                    {
+                        var imgs = new TaskItemViewModel();
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, imgs));
+                        await imgs.UploadModImages(releaseMetadata, cancellationTokenSource);
+                        ProgressCurrent++;
+                        if (cancellationTokenSource.IsCancellationRequested)
+                            throw new TaskCanceledException();
 
-                    ProgressCurrent++;
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
-
-                    //Meta
-                    Info = "Upload Metadata";
-                    var meta = new TaskItemViewModel();
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, meta));
-                    await meta.ReleaseMod(mod, metaOnly, cancellationTokenSource);
-
-                    ProgressCurrent++;
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
-
-                    //Restore paths & save
-                    mod.tile = origTile;
-                    mod.banner = origBanner;
-                    mod.screenshots = origScreenshots;
+                        Info = "Upload Metadata";
+                        var meta = new TaskItemViewModel();
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, meta));
+                        await meta.ReleaseMod(releaseMetadata, metaOnly, cancellationTokenSource);
+                        ProgressCurrent++;
+                        if (cancellationTokenSource.IsCancellationRequested)
+                            throw new TaskCanceledException();
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(releaseMetadata, mod))
+                        {
+                            mod.tile = origTile;
+                            mod.banner = origBanner;
+                            mod.screenshots = origScreenshots;
+                        }
+                    }
                     //mark all pkgs as enabled
                     mod.packages?.ForEach(pkg => pkg.isEnabled = true);
                     mod.SaveJson();

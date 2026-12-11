@@ -12,6 +12,8 @@
     </Style>
     <Style Selector="CheckBox"><Setter Property="MinHeight" Value="40"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
     <Style Selector="TextBlock.packageName"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="TextBlock.installedSizePartial"><Setter Property="Foreground" Value="#FFD477"/></Style>
+    <Style Selector="TextBlock.installedSizeUnknown"><Setter Property="Foreground" Value="#FF8A8A"/></Style>
     <Style Selector="Border.packageRow"><Setter Property="BorderBrush" Value="#35434E"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="0,1"/></Style>
   </UserControl.Styles>
   <ScrollViewer x:Name="PageScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
@@ -31,6 +33,12 @@
           </StackPanel>
           <StackPanel Margin="0,0,24,8" Spacing="8"><TextBlock Classes="muted" Text="Release Date"/><TextBlock Text="{Binding ReleaseDate}" FontSize="16"/></StackPanel>
           <StackPanel Margin="0,0,24,8" Spacing="8"><TextBlock Classes="muted" Text="Download Size (estimated)"/><TextBlock Text="{Binding DownloadSize}" FontSize="16"/></StackPanel>
+          <StackPanel Margin="0,0,24,8" Spacing="8">
+            <TextBlock Classes="muted" Text="Installed Size (estimated)"/>
+            <TextBlock x:Name="InstalledSizeValue" Text="{Binding InstalledSize}" FontSize="16"
+                       Classes.installedSizePartial="{Binding InstalledSizeIsPartial}"
+                       Classes.installedSizeUnknown="{Binding InstalledSizeIsUnknown}"/>
+          </StackPanel>
           <StackPanel Margin="0,0,24,8" Spacing="8"><TextBlock Classes="muted" Text="Free Space in Library"/><TextBlock Text="{Binding FreeSpace}" FontSize="16"/></StackPanel>
         </WrapPanel>
         <StackPanel IsVisible="{Binding ShowInstallationLibrary}" Spacing="4" HorizontalAlignment="Stretch">

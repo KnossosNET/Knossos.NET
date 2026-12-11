@@ -153,7 +153,8 @@ namespace Knossos.NET
                 var play = new NativeMenuItem("Play") { Menu = new NativeMenu(), Icon = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/menu_play.png"))) };
                 var mods = Knossos.GetInstalledModList(null);
                 mods.Sort(Mod.CompareTitles);
-                var filters = ModTags.GetListAllFilters();
+                var filters = ModTags.PresetFilters;
+                var listed = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var filter in filters)
                 {
                     if( string.Compare(filter, ModTags.Filters.Dependency.ToString(),true) == 0 ||
@@ -164,7 +165,7 @@ namespace Knossos.NET
                     TextInfo myTI = new CultureInfo("en-US", false).TextInfo;
                     var displayName = myTI.ToTitleCase(filter.Replace("_", " "));
                     var filterItem = new NativeMenuItem(displayName) { Menu = new NativeMenu() };
-                    var modsInFilter = mods.Where(x => ModTags.IsFilterPresentInModID(x.id, filter));
+                    var modsInFilter = mods.Where(x => ModTags.MatchesFilter(x.id, filter));
                     if (modsInFilter.Any())
                     {
                         var addedIds = new List<string>();
@@ -177,11 +178,19 @@ namespace Knossos.NET
                                 {
                                     filterItem.Menu.Add(CreateModMenuItem(m));
                                     addedIds.Add(mod.id);
+                                    listed.Add(mod.id);
                                 }
                             }
                         }
                         play.Menu.Add(filterItem);
                     }
+                }
+                foreach (var group in mods.Where(mod => !listed.Contains(mod.id)
+                    && !ModTags.MatchesFilter(mod.id, nameof(ModTags.Filters.Dependency))
+                    && !ModTags.MatchesFilter(mod.id, nameof(ModTags.Filters.Utility))).GroupBy(mod => mod.id))
+                {
+                    if (group.MaxBy(mod => new SemanticVersion(mod.version)) is { } mod)
+                        play.Menu.Add(CreateModMenuItem(mod));
                 }
                 if(play.Menu.Any())
                     trayIcon.Menu?.Add(play);

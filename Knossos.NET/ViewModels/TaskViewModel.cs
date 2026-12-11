@@ -116,15 +116,20 @@ namespace Knossos.NET.ViewModels
         /// <param name="msg"></param>
         /// <param name="showStopButton"></param>
         /// <param name="tooltip"></param>
+        /// <param name="cancelSource">A cancellation source shared with the calling operation.</param>
+        /// <param name="reportETag">Receives the validator of the completed response, when present.</param>
         /// <returns>true on successfull download, false otherwise</returns>
-        public async Task<bool?> AddFileDownloadTask(string url, string dest, string msg, bool showStopButton, string? tooltip = null)
+        public async Task<bool?> AddFileDownloadTask(string url, string dest, string msg, bool showStopButton,
+            string? tooltip = null, CancellationTokenSource? cancelSource = null, Action<string?>? reportETag = null)
         {
             var newTask = new TaskItemViewModel();
             Dispatcher.UIThread.Invoke(() =>
             {
                 TaskList.Add(newTask);
             });
-            return await newTask.DownloadFile(url, dest, msg, showStopButton, tooltip).ConfigureAwait(false);
+            var result = await newTask.DownloadFile(url, dest, msg, showStopButton, tooltip, cancelSource).ConfigureAwait(false);
+            if (result == true) reportETag?.Invoke(newTask.DownloadETag);
+            return result;
         }
 
         /// <summary>

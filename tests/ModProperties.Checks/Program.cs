@@ -883,10 +883,16 @@ static partial class Program
         Directory.CreateDirectory(output);
         if (args.Contains("--launch-options")) { LaunchOptionsChecks(output); LaunchViewChecks(output); }
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
+        else if (args.Contains("--installed-size")) InstalledSizeChecks(output);
         else if (args.Contains("--libraries")) LibraryChecks(output);
         else if (args.Contains("--missing-dependency")) MissingDependencyChecks(output);
         else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
-        else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
+        else if (args.Contains("--developer-editor")) DeveloperEditorChecks(output);
+        else if (args.Contains("--developer-dlc")) DeveloperDlcChecks(output);
+        else if (args.Contains("--dlc-manager")) DlcManagerChecks(output);
+        else if (args.Contains("--repo-v2")) NebulaCatalogChecks(output,
+            args.FirstOrDefault(arg => arg.StartsWith("--catalog-file=", StringComparison.Ordinal))?.Substring("--catalog-file=".Length));
+        else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

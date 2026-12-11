@@ -1,62 +1,83 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-			 x:Class="Knossos.NET.Views.DeveloperModsView"
-			 xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:DeveloperModsViewModel">
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             xmlns:m="using:Knossos.NET.Models"
+             x:Class="Knossos.NET.Views.DeveloperModsView"
+             x:DataType="vm:DeveloperModsViewModel" Classes="Futuristic"
+             Background="{DynamicResource FuturisticBackdrop}">
+  <UserControl.Styles>
+    <Style Selector="ListBox.projects ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="9,6"/>
+      <Setter Property="Margin" Value="0,1"/>
+      <Setter Property="CornerRadius" Value="4"/>
+    </Style>
+    <Style Selector="ListBox.projects ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource FuturisticSelection}"/>
+    </Style>
+  </UserControl.Styles>
 
-	<Design.DataContext>
-		<vm:DeveloperModsViewModel/>
-	</Design.DataContext>
+  <TabControl Classes="editorTabs primaryTabs" Margin="12,6,12,12" SelectedIndex="{Binding TabIndex}">
+    <TabItem Header="Mod Editor">
+      <Grid Classes="EditorWorkspace" ColumnDefinitions="248,*" ColumnSpacing="12" Margin="0,8,0,0">
+        <Border Classes="surface" Padding="10">
+          <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBlock Classes="heading" FontSize="21" VerticalAlignment="Center" Text="Projects"/>
+              <Button Grid.Column="1" Classes="accent" Command="{Binding CreateMod}" Content="New mod"/>
+            </Grid>
+            <TextBox Grid.Row="1" Classes="editorField" Text="{Binding SearchText}" Watermark="Search by name or ID"
+                     AutomationProperties.Name="Search projects"/>
+            <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="6">
+              <ComboBox ItemsSource="{Binding FilterOptions}" SelectedIndex="{Binding FilterIndex}"
+                        HorizontalAlignment="Stretch" AutomationProperties.Name="Filter project type" ToolTip.Tip="Project type"/>
+              <ComboBox Grid.Column="1" ItemsSource="{Binding SortOptions}" SelectedIndex="{Binding SortSelectedIndex}"
+                        HorizontalAlignment="Stretch" AutomationProperties.Name="Sort projects" ToolTip.Tip="Sort projects"/>
+            </Grid>
+            <ListBox Grid.Row="3" Classes="projects" Background="Transparent" ItemsSource="{Binding VisibleMods}"
+                     SelectedItem="{Binding SelectedMod, Mode=TwoWay}" IsVisible="{Binding HasVisibleMods}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Projects">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="m:Mod">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" ToolTip.Tip="{Binding title}">
+                    <TextBlock Text="{Binding title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Text="{Binding type}" Classes="muted" FontSize="11" VerticalAlignment="Center"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Grid.Row="3" Classes="muted" Text="No matching projects" IsVisible="{Binding !HasVisibleMods}"
+                       TextWrapping="Wrap" Margin="8" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            <WrapPanel Grid.Row="4" Orientation="Horizontal">
+              <Button Command="{Binding InstallLatestStable}" IsVisible="{Binding !StableInstalled}" Margin="0,0,4,0"
+                      Content="Stable FSO" ToolTip.Tip="Install latest stable FSO"/>
+              <Button Command="{Binding InstallLatestNightly}" IsVisible="{Binding !NightlyInstalled}"
+                      Content="Nightly FSO" ToolTip.Tip="Install latest nightly FSO"/>
+            </WrapPanel>
+          </Grid>
+        </Border>
 
-	<ScrollViewer HorizontalScrollBarVisibility="Auto" AllowAutoHide="False">
-		<TabControl Margin="5" SelectedIndex="{Binding TabIndex}">
-		  <TabItem Header="Mods">
-					<SplitView Margin="0,0,0,5" IsPaneOpen="True" DisplayMode="CompactInline" CompactPaneLength="100" OpenPaneLength="280">
-						<SplitView.Pane>
-							<Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
-							
-								<Button Command="{Binding CreateMod}" Grid.Row="0" Margin="5,5,0,5" HorizontalAlignment="Left">Create New Mod</Button>
-								<ComboBox SelectedIndex="{Binding SortSelectedIndex}" ItemsSource="{Binding SortBoxItems}" Grid.Row="0" Margin="0,5,5,5" Width="130" HorizontalAlignment="Right" ToolTip.Tip="Sort Type"></ComboBox>
-							
-								<ListBox Grid.Row="1" ItemsSource="{Binding Mods}" SelectedIndex="{Binding SelectedIndex}">
-									<ListBox.ItemTemplate>
-										<DataTemplate>
-											<WrapPanel>
-												<Label FontSize="13" FontWeight="Bold" Content="["/>
-												<Label FontSize="13" FontWeight="Bold" Content="{Binding type}"/>
-												<Label FontSize="13" FontWeight="Bold" Content="]"/>
-												<Label FontSize="13" Content="{Binding title, Converter={StaticResource escapeUnderscoresConverter}}"/>
-											</WrapPanel>
-										</DataTemplate>
-									</ListBox.ItemTemplate>
-								</ListBox>
-							
-								<Button Command="{Binding InstallLatestStable}" Grid.Row="3" Margin="0,20,0,10" HorizontalAlignment="Center" IsEnabled="{Binding !StableInstalled}" IsVisible="{Binding !StableInstalled}" >Get Latest Stable Build</Button>
-								<Button Command="{Binding InstallLatestNightly}" Grid.Row="4" Margin="0,10,0,10" HorizontalAlignment="Center" IsEnabled="{Binding !NightlyInstalled}" IsVisible="{Binding !NightlyInstalled}" >Get Latest Nightly Build</Button>
-							
-							</Grid>
-						</SplitView.Pane>
+        <ContentControl Grid.Column="1" Content="{Binding ModEditor}"/>
+        <Border Grid.Column="1" Classes="surface" IsVisible="{Binding !HasEditor}" Padding="20">
+          <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <PathIcon Data="{StaticResource FuturisticPackageIcon}" Width="28" Height="28"/>
+            <TextBlock Text="Select a project to start editing." Classes="muted" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </TabItem>
 
-						<SplitView.Content>
-							<v:DevModEditorView Content="{Binding ModEditor}"/>
-						</SplitView.Content>	
-				</SplitView>
-			</TabItem>
+    <TabItem Header="Modding Tools" IsVisible="{Binding ToolsAvailable}">
+      <Grid RowDefinitions="Auto,*" Margin="0,8,0,0" RowSpacing="8">
+        <Button Command="{Binding OpenAddToolGuide}" HorizontalAlignment="Right" Content="Add or update a tool"/>
+        <ContentControl Grid.Row="1" Content="{Binding DevToolManager}"/>
+      </Grid>
+    </TabItem>
 
-			<TabItem Header="Modding Tools" IsVisible="{Binding ToolsAvailable}">
-				<Grid>
-					<Button ToolTip.Tip="You want to add your tool to Knossos.NET tool section?" Command="{Binding OpenAddToolGuide}" Margin="0,-50,5,0" VerticalAlignment="Top" HorizontalAlignment="Right" ZIndex="1">How to add or update my tool?</Button>
-					<v:DevToolManagerView Content="{Binding DevToolManager}"/>
-				</Grid>
-			</TabItem>
-
-			<TabItem Header="Nebula">
-				<v:NebulaLoginView Content="{Binding NebulaLoginVM}"/>
-			</TabItem>
-		</TabControl>
-	</ScrollViewer>
+    <TabItem Header="Nebula">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ContentControl Content="{Binding NebulaLoginVM}"/>
+      </ScrollViewer>
+    </TabItem>
+  </TabControl>
 </UserControl>

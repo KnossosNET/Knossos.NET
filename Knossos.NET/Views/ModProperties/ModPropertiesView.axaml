@@ -14,6 +14,7 @@
     <DataTemplate DataType="vm:ModInformationViewModel"><views:ModInformationView/></DataTemplate>
     <DataTemplate DataType="vm:ModLocalFilesViewModel"><views:ModLocalFilesView/></DataTemplate>
     <DataTemplate DataType="vm:ModVersionsViewModel"><views:ModVersionsView/></DataTemplate>
+    <DataTemplate DataType="vm:ModDlcViewModel"><views:ModDlcView/></DataTemplate>
     <DataTemplate DataType="vm:ModLaunchOptionsViewModel"><views:ModLaunchOptionsView/></DataTemplate>
     <DataTemplate DataType="vm:ModIngameSettingsViewModel"><views:ModIngameSettingsView/></DataTemplate>
   </views:KnossosWindow.DataTemplates>
@@ -40,7 +41,8 @@
                 <TextBlock Grid.Column="1" Text="Versions &amp; Packages" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
             </Button>
-            <Button Classes="navigation" IsEnabled="False" ToolTip.Tip="DLC management will be added to Mod Properties in a future update.">
+            <Button Classes="navigation" Classes.selected="{Binding IsDlcSelected}" IsEnabled="{Binding CanManageDlc}"
+                    Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:ModPropertiesViewModel+MenuPageEntry.DLC}">
               <Grid ColumnDefinitions="24,*">
                 <PathIcon Data="{StaticResource FuturisticDlcIcon}"/>
                 <TextBlock Grid.Column="1" Text="DLC" TextWrapping="Wrap" VerticalAlignment="Center"/>

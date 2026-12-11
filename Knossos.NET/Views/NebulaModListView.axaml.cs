@@ -70,12 +70,12 @@ namespace Knossos.NET.Views
                 {
                     if (MainViewModel.Instance.tagFilter.Any())
                     {
-                        var tags = ModTags.GetListAllFilters();
+
                         foreach (var item in filterPanel.Children)
                         {
-                            if (item is Button button && button.Tag is int tagIndex)
+                            if (item is Button button && button.Tag is string tag)
                             {
-                                if (tags.Count() > tagIndex && MainViewModel.Instance.tagFilter.Contains(tags[tagIndex]))
+                                if (MainViewModel.Instance.tagFilter.Contains(tag, StringComparer.OrdinalIgnoreCase))
                                 {
                                     button.Classes.Add("Secondary");
                                 }
@@ -138,41 +138,37 @@ namespace Knossos.NET.Views
                 if (filterPanel != null)
                 {
                     filterPanel.Children.Clear();
-                    var tags = ModTags.GetListAllFilters();
-                    if (tags != null && tags.Any())
+                    foreach (var tag in ModTags.PresetFilters)
                     {
-                        foreach (var tag in tags.Select((x, i) => new { Value = x, Index = i }))
-                        {
-                            TextInfo myTI = new CultureInfo("en-US", false).TextInfo;
-                            var displayName = String.Empty;
+                        TextInfo myTI = new CultureInfo("en-US", false).TextInfo;
+                        var displayName = String.Empty;
 
-                            if (Knossos.filterDisplayStrings.ContainsKey(tag.Value.ToLower()))
-                            {
-                                displayName = Knossos.filterDisplayStrings[tag.Value.ToLower()];
-                            } else {
-                                displayName = myTI.ToTitleCase(tag.Value.Replace("_", " "));
-                            }
-                            
-                            var button = new Button { Content = displayName, Tag = tag.Index, Width = 150, Margin = new Thickness(2) };
-                            button.Click += (_, __) =>
-                            {
-                                //This code runs when the button is clicked
-                                if (button.Tag is int tagIndex && this.DataContext is NebulaModListViewModel dt)
-                                {
-                                    if (!button.Classes.Contains("Secondary"))
-                                    {
-                                        dt.ApplyTagFilter(tagIndex);
-                                        button.Classes.Add("Secondary");
-                                    }
-                                    else
-                                    {
-                                        dt.RemoveTagFilter(tagIndex);
-                                        button.Classes.Remove("Secondary");
-                                    }
-                                }
-                            };
-                            filterPanel.Children.Add(button);
+                        if (Knossos.filterDisplayStrings.ContainsKey(tag.ToLower()))
+                        {
+                            displayName = Knossos.filterDisplayStrings[tag.ToLower()];
+                        } else {
+                            displayName = myTI.ToTitleCase(tag.Replace("_", " "));
                         }
+
+                        var button = new Button { Content = displayName, Tag = tag, Width = 150, Margin = new Thickness(2) };
+                        button.Click += (_, __) =>
+                        {
+                            //This code runs when the button is clicked
+                            if (button.Tag is string selectedTag && this.DataContext is NebulaModListViewModel dt)
+                            {
+                                if (!button.Classes.Contains("Secondary"))
+                                {
+                                    dt.ApplyTagFilter(selectedTag);
+                                    button.Classes.Add("Secondary");
+                                }
+                                else
+                                {
+                                    dt.RemoveTagFilter(selectedTag);
+                                    button.Classes.Remove("Secondary");
+                                }
+                            }
+                        };
+                        filterPanel.Children.Add(button);
                     }
                 }
                 else

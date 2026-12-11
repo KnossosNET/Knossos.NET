@@ -79,7 +79,7 @@ namespace Knossos.NET.ViewModels
                 IsCompleted = false;
                 IsCancelled = true;
                 CancelButtonVisible = false;
-                Info = tc.InnerException?.Message != null ? tc.InnerException.Message : "Task Cancelled";
+                Info = tc.InnerException?.Message ?? tc.Message;
                 //Only dispose the token if it was created locally
                 if (cancelSource == null)
                 {

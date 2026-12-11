@@ -4,7 +4,6 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
              x:Class="Knossos.NET.Views.DevToolManagerView"
-	         xmlns:v="using:Knossos.NET.Views"
 			 xmlns:vm="using:Knossos.NET.ViewModels"
 			 x:DataType="vm:DevToolManagerViewModel">
 	
@@ -12,15 +11,31 @@
 		<vm:DevToolManagerViewModel/>
 	</Design.DataContext>
 
-	<ScrollViewer Background="{StaticResource BackgroundColorSecondary}" Margin="5">
-		<ListBox ItemsSource="{Binding Tools}">
+	<UserControl.Styles>
+		<Style Selector="ListBoxItem">
+			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+		</Style>
+		<Style Selector="ToggleButton.toolDescription">
+			<Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+			<Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
+		</Style>
+		<Style Selector="ToggleButton.toolDescription:checked PathIcon">
+			<Setter Property="RenderTransform"><RotateTransform Angle="90"/></Setter>
+		</Style>
+	</UserControl.Styles>
+
+		<ListBox ItemsSource="{Binding Tools}" Background="{StaticResource BackgroundColorSecondary}" Margin="5"
+				 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
 			<ListBox.ItemTemplate>
 				<DataTemplate>
-					<Grid ColumnDefinitions="Auto,*,Auto,Auto">
-						<!--Description-->
-						<Button Grid.Column="0" Margin="5" Width="35" Height="35" Classes="Option" ToolTip.Tip="{Binding Description}">
-							<Image Width="30" Height="30" Source="avares://Knossos.NET/Assets/general/questionmark.png" />
-						</Button>
+					<Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
+						<ToggleButton Margin="5" Width="35" Height="35" Classes="toolDescription" Padding="0"
+									  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+									  IsChecked="{Binding DescriptionExpanded, Mode=TwoWay}"
+									  AutomationProperties.Name="Tool description" ToolTip.Tip="Show or hide description">
+							<PathIcon Width="14" Height="14" Data="M2,2L4,0L12,8L4,16L2,14L8,8Z"/>
+						</ToggleButton>
 						<!--Name and Version-->
 						<WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left">
 							<Label Margin="5" FontSize="22" Content="{Binding Tool.name}"></Label>
@@ -60,10 +75,19 @@
 								<PathIcon Height="30" Data="{StaticResource DeleteRegular}" />
 							</Button>
 						</WrapPanel>
+						<Border Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" IsVisible="{Binding DescriptionExpanded}"
+								Margin="5,0,5,5" Padding="10" CornerRadius="4"
+								Background="{DynamicResource FuturisticSurface}"
+								BorderBrush="{DynamicResource FuturisticBorder}" BorderThickness="1">
+							<StackPanel Spacing="6">
+								<TextBlock Text="{Binding Tool.description}" TextWrapping="Wrap"/>
+								<TextBlock Text="{Binding Tool.lastUpdate, StringFormat='Last updated: {0}'}"
+										   Foreground="{DynamicResource FuturisticMuted}" TextWrapping="Wrap"/>
+							</StackPanel>
+						</Border>
 					</Grid>
 				</DataTemplate>
 			</ListBox.ItemTemplate>
 		</ListBox>
-	</ScrollViewer>
 	
 </UserControl>

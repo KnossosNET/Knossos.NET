@@ -1,5 +1,6 @@
 ﻿
 using System;
+using Knossos.NET.Classes;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -33,6 +34,18 @@ namespace Knossos.NET.Models
         [JsonPropertyName("custom_build_exec")]
         public string? customBuildExec { get; set; } = null;
 
+        [JsonPropertyName("dlc_test_target")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DlcTestTarget { get; set; }
+
+        [JsonPropertyName("dlc_test_target_version")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DlcTestTargetVersion { get; set; }
+
+        [JsonPropertyName("enabled_dlcs")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyDictionary<string, string>? EnabledDlcs { get; set; }
+
         [JsonPropertyName("custom_cmdline")]
         public string? customCmdLine { get; set; } = null;
 
@@ -63,6 +76,8 @@ namespace Knossos.NET.Models
                 customBuildId != null ||
                 customBuildVersion != null ||
                 customBuildExec != null ||
+                DlcTestTarget != null ||
+                EnabledDlcs?.Count > 0 ||
                 customCmdLine != null ||
                 ignoreGlobalCmd != false
                 )
@@ -94,7 +109,7 @@ namespace Knossos.NET.Models
                 this.filePath = modFolderPath + Path.DirectorySeparatorChar + "mod_settings.json";
                 if(File.Exists(filePath))
                 {
-                    using FileStream jsonFile = File.OpenRead(filePath);
+                    using FileStream jsonFile = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                     var tempSettings = JsonSerializer.Deserialize<ModSettings>(jsonFile)!;
                     jsonFile.Close();
                     if (tempSettings != null)
@@ -105,6 +120,9 @@ namespace Knossos.NET.Models
                         customBuildVersion= tempSettings.customBuildVersion;
                         customCmdLine = tempSettings.customCmdLine;
                         customBuildExec = tempSettings.customBuildExec;
+                        DlcTestTarget = tempSettings.DlcTestTarget;
+                        DlcTestTargetVersion = tempSettings.DlcTestTargetVersion;
+                        EnabledDlcs = tempSettings.EnabledDlcs;
                         isCompressed = tempSettings.isCompressed;
                         ignoreGlobalCmd = tempSettings.ignoreGlobalCmd;
                         noIngameOptions = tempSettings.noIngameOptions;
@@ -126,7 +144,29 @@ namespace Knossos.NET.Models
         /// <summary>
         /// Save data to mod_settings.json
         /// </summary>
-        public void Save()
+        private readonly object writeLock = new();
+
+        internal bool TrySetEnabledDlc(string id, string? version)
+        {
+            lock (writeLock)
+            {
+                var previous = EnabledDlcs;
+                var updated = previous?.ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
+                    ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                if (version == null)
+                    updated.Remove(id);
+                else
+                    updated[id] = version;
+                EnabledDlcs = updated.Count > 0 ? updated : null;
+                if (TrySave()) return true;
+                EnabledDlcs = previous;
+                return false;
+            }
+        }
+
+        public void Save() => TrySave();
+
+        internal bool TrySave()
         {
             try
             {
@@ -141,9 +181,10 @@ namespace Knossos.NET.Models
                         WriteIndented = true
                     };
 
-                    var json = JsonSerializer.Serialize(this, options);
-                    File.WriteAllText(filePath, json, new UTF8Encoding(false));
+                    lock (writeLock)
+                        AtomicTextFile.Write(filePath, JsonSerializer.Serialize(this, options));
                     Log.Add(Log.LogSeverity.Information, "ModSettings.Save()", "Mod settings have been saved to "+filePath);
+                    return true;
                 }
                 else
                 {
@@ -154,6 +195,7 @@ namespace Knossos.NET.Models
             {
                 Log.Add(Log.LogSeverity.Error, "ModSettings.Save()", ex);
             }
+            return false;
         }
     }
 }

@@ -24,7 +24,8 @@ namespace Knossos.NET.ViewModels
             get { return modId; }
             set 
             {
-                SetProperty(ref modId, Regex.Replace(value.Replace(" ", "_"), "[^a-zA-Z0-9_]+", "", RegexOptions.Compiled));
+                var invalidIdCharacters = IsDlc ? "[^a-zA-Z0-9_-]+" : "[^a-zA-Z0-9_]+";
+                SetProperty(ref modId, Regex.Replace(value.Replace(" ", "_"), invalidIdCharacters, "", RegexOptions.Compiled));
 
                 if (modName == lastmodName){
                     modIDManual = true;
@@ -54,7 +55,12 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal string modVersion = "1.0.0";
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(RequiresParent))]
+        [NotifyPropertyChangedFor(nameof(IdHelp))]
         internal int typeSelectedIndex = -1;
+        internal bool RequiresParent => TypeSelectedIndex is 0 or 3;
+        internal string IdHelp => IsDlc ? "Letters, numbers, underscores and hyphens." : "Letters, numbers and underscores.";
+        private bool IsDlc => TypeSelectedIndex == 3;
         [ObservableProperty]
         internal ObservableCollection<ComboBoxItem> parentComboBoxItems = new ObservableCollection<ComboBoxItem>();
         [ObservableProperty]
@@ -126,7 +132,15 @@ namespace Knossos.NET.ViewModels
                 await MessageBox.Show(MainWindow.instance, "Mod ID cant be empty or be less than 3 characters: " + ModId, "Validation error", MessageBox.MessageBoxButtons.OK);
                 return false;
             }
-            if (ModId.ToLower() == "tools" || ModId.ToLower() == "fso")
+            if (IsDlc && ModId.Length > 100)
+            {
+                await MessageBox.Show(MainWindow.instance, "The DLC ID must be 100 characters or fewer.",
+                    "Validation error", MessageBox.MessageBoxButtons.OK);
+                return false;
+            }
+            if (ModId.Equals("tools", StringComparison.OrdinalIgnoreCase) ||
+                ModId.Equals("fso", StringComparison.OrdinalIgnoreCase) ||
+                ModId.Equals(DeveloperDlc.DirectoryName, StringComparison.OrdinalIgnoreCase))
             {
                 await MessageBox.Show(MainWindow.instance, "Mod ID: " + ModId+" is a reserved value", "Validation error", MessageBox.MessageBoxButtons.OK);
                 return false;
@@ -144,30 +158,41 @@ namespace Knossos.NET.ViewModels
                     return false;
                 }
             }
-            if (Knossos.GetInstalledModList(ModId).Any() || Knossos.GetInstalledBuildsList(ModId).Any())
+            if (Knossos.GetInstalledModList(ModId).Any() || Knossos.GetInstalledBuildsList(ModId).Any() ||
+                Knossos.GetInstalledDlcs(ModId).Any())
             {
                 await MessageBox.Show(MainWindow.instance, "Mod ID already exist locally: " + ModId, "Validation error", MessageBox.MessageBoxButtons.OK);
                 return false;
             }
             //If modtype = Mod it has to have a parent mod
-            if (TypeSelectedIndex == 0)
+            if (RequiresParent)
             {
                 if(ParentSelectedIndex >= 0 && ParentComboBoxItems.Count() > ParentSelectedIndex)
                 {
                     if (ParentComboBoxItems[ParentSelectedIndex].DataContext == null)
                     {
-                        await MessageBox.Show(MainWindow.instance, "Mod type: MOD requires to select a parent mod.", "Validation error", MessageBox.MessageBoxButtons.OK);
+                        await MessageBox.Show(MainWindow.instance, "Select the parent total conversion.", "Validation error", MessageBox.MessageBoxButtons.OK);
                         return false;
                     }
                 }
                 else
                 {
-                    await MessageBox.Show(MainWindow.instance, "Mod type: MOD requires to select a parent mod.", "Validation error", MessageBox.MessageBoxButtons.OK);
+                    await MessageBox.Show(MainWindow.instance, "Select the parent total conversion.", "Validation error", MessageBox.MessageBoxButtons.OK);
                     return false;
                 }
             }
             //Folder
-            if(TypeSelectedIndex == 0) //Mod
+            if (IsDlc)
+            {
+                var path = DeveloperDlc.GetProjectPath(Knossos.GetKnossosLibraryPath()!, ModId, ModVersion);
+                if (Directory.Exists(path) || File.Exists(path))
+                {
+                    await MessageBox.Show(MainWindow.instance, "Folder or file already exists: " + path,
+                        "Validation error", MessageBox.MessageBoxButtons.OK);
+                    return false;
+                }
+            }
+            else if(TypeSelectedIndex == 0) //Mod
             {
                 var parent = ParentComboBoxItems[ParentSelectedIndex].DataContext as Mod;
                 // Retail FS2 mods are stored on that same folder
@@ -232,6 +257,16 @@ namespace Knossos.NET.ViewModels
             {
                 if (!await Verify())
                     return;
+
+                if (IsDlc)
+                {
+                    var parent = (Mod)ParentComboBoxItems[ParentSelectedIndex].DataContext!;
+                    var dlc = DeveloperDlc.Create(Knossos.GetKnossosLibraryPath()!, ModId, ModName, ModVersion, parent.id);
+                    Knossos.AddMod(dlc);
+                    MainViewModel.Instance?.AddDevMod(dlc);
+                    dialog?.Close();
+                    return;
+                }
 
                 //Create folder
                 var folderPath = string.Empty;
@@ -312,6 +347,8 @@ namespace Knossos.NET.ViewModels
             catch(Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "DevModCreateNewViewModel.CreateMod", ex);
+                if (IsDlc)
+                    await MessageBox.Show(MainWindow.instance, ex.Message, "Could not create DLC", MessageBox.MessageBoxButtons.OK);
             }
         }
     }

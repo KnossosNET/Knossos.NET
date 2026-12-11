@@ -81,22 +81,22 @@ namespace Knossos.NET.Models
         public static string WindowTitle { get; private set; } = "Knet Launcher";
 
         /// <summary>
-        /// Custom text for the message that states when Nebula is downloading the repo_minimal.json on the Home Screen.
-        /// By default this is "Nebula: repo_minimal.json is up to date!"
+        /// Custom text for the message that states when Nebula is downloading the repo_v2.json on the Home Screen.
+        /// By default this is "Nebula: repo_v2.json is up to date!"
         /// </summary>
-        public static string NebulaTextDownloading { get; private set; } = "Downloading repo_minimal.json";
+        public static string NebulaTextDownloading { get; private set; } = "Downloading repo_v2.json";
 
         /// <summary>
-        /// Custom text for the message that states when Nebula is up-to-date for the repo_minimal.json on the Home Screen.
-        /// By default this is "Nebula: repo_minimal.json is up to date!"
+        /// Custom text for the message that states when Nebula is up-to-date for the repo_v2.json on the Home Screen.
+        /// By default this is "Nebula: repo_v2.json is up to date!"
         /// </summary>
-        public static string NebulaTextUpToDate { get; private set; } = "Nebula: repo_minimal.json is up to date!";
+        public static string NebulaTextUpToDate { get; private set; } = "Nebula: repo_v2.json is up to date!";
 
         /// <summary>
         /// Custom text for the tool tip that shows when hovering over the Nebula status on the Home Screen.
-        /// By default this is "The repo_minimal.json file contains info on all the mods available in Nebula, without this you will not be able to install new mods or engine builds"
+        /// By default this is "The Nebula catalog contains available mods, engine builds and DLCs."
         /// </summary>
-        public static string NebulaTextToolTip { get; private set; } = "The repo_minimal.json file contains info on all the mods available in Nebula, without this you will not be able to install new mods or engine builds";
+        public static string NebulaTextToolTip { get; private set; } = "The repo_v2.json file contains info on all the mods available in Nebula, without this you will not be able to install new mods or engine builds";
 
         /// <summary>
         /// Starting width size of the launcher window
@@ -194,7 +194,7 @@ namespace Knossos.NET.Models
 
         /// <summary>
         /// Disabling this disconnects the launcher from Nebula completely. Meaning.
-        /// It can not install, update or modify installations. And it cant do api calls and will not get repo_minimal.json
+        /// It can not install, update or modify installations. And it cant do api calls and will not get repo_v2.json
         /// It is only good to provide static game files not meant to be changed or be updated by a 3rd party app or service
         /// </summary>
         public static bool UseNebulaServices { get; private set; } = true;
@@ -213,7 +213,7 @@ namespace Knossos.NET.Models
         /// Examples:
         /// Harcoded Image:
         /// "avares://Knossos.NET/Assets/fs2_res/kn_screen_0.jpg"
-        /// Data Folder image (same path to were the repo_minimal.json is downloaded for the current running mode):
+        /// Data Folder image (same path to were the repo_v2.json is downloaded for the current running mode):
         /// "GgqNPDqW0AAMR80.png"
         /// Remote Image (will be cached locally):
         /// "https://video-meta.humix.com/poster/h2YKfXkqITvJ/pKvBUijWRO2_IChwVu.jpg"

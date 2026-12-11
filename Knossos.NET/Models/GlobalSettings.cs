@@ -146,6 +146,7 @@ namespace Knossos.NET.Models
         public long maxDownloadSpeed { get; set; } = 0;
         [JsonPropertyName("mirror_blacklist")]
         public string[]? mirrorBlacklist { get; set; } = null;
+        public Dictionary<string, string[]> disabledNebulaMirrors { get; set; } = new();
         [JsonPropertyName("mod_compression")]
         public CompressionSettings modCompression { get; set; } = CompressionSettings.Manual;
         [JsonPropertyName("compression_max_parallelism")]
@@ -160,10 +161,14 @@ namespace Knossos.NET.Models
         public Decompressor decompressor { get; set; } = Decompressor.Auto;
         [JsonPropertyName("dev_mod_sort")]
         public int devModSort { get; set; } = 0;
+        [JsonPropertyName("dev_editor_versions")]
+        public Dictionary<string, string> devEditorVersions { get; set; } = new(StringComparer.Ordinal);
         [JsonPropertyName("auto_update_fso_builds")]
         public AutoUpdateFsoBuilds autoUpdateBuilds { get; set; } = new AutoUpdateFsoBuilds();
         [JsonPropertyName("warn_new_settings_system")]
         public bool warnNewSettingsSystem { get; set; } = true;
+        [JsonPropertyName("warn_limited_dlc_test_mode")]
+        public bool warnLimitedDlcTestMode { get; set; } = true;
         [JsonPropertyName("hidden_mod_ids")]
         public List<string> hiddenModIds { get; set; } = new List<string>();
         [JsonIgnore]
@@ -652,7 +657,8 @@ namespace Knossos.NET.Models
             {
                 if (File.Exists(KnUtils.GetKnossosDataFolderPath() + Path.DirectorySeparatorChar + "settings.json"))
                 {
-                    using FileStream jsonFile = File.OpenRead(KnUtils.GetKnossosDataFolderPath() + Path.DirectorySeparatorChar + "settings.json");
+                    using FileStream jsonFile = new(Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json"),
+                        FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                     var tempSettings = JsonSerializer.Deserialize<GlobalSettings>(jsonFile)!;
                     jsonFile.Close();
                     if (tempSettings != null)
@@ -680,6 +686,7 @@ namespace Knossos.NET.Models
                         maxConcurrentSubtasks = tempSettings.maxConcurrentSubtasks;
                         maxDownloadSpeed = tempSettings.maxDownloadSpeed;
                         mirrorBlacklist = tempSettings.mirrorBlacklist;
+                        disabledNebulaMirrors = tempSettings.disabledNebulaMirrors ?? new();
                         modCompression = tempSettings.modCompression;
                         compressionMaxParallelism = tempSettings.compressionMaxParallelism;
                         autoUpdate = tempSettings.autoUpdate;
@@ -688,12 +695,14 @@ namespace Knossos.NET.Models
                         deleteUploadedFiles = tempSettings.deleteUploadedFiles;
                         decompressor = tempSettings.decompressor;
                         devModSort = tempSettings.devModSort;
+                        devEditorVersions = tempSettings.devEditorVersions ?? new(StringComparer.Ordinal);
                         autoUpdateBuilds = tempSettings.autoUpdateBuilds;
                         noSystemCMD = tempSettings.noSystemCMD;
                         prefixCMD = tempSettings.prefixCMD;
                         envVars = tempSettings.envVars;
                         showDevOptions = tempSettings.showDevOptions;
                         warnNewSettingsSystem = tempSettings.warnNewSettingsSystem;
+                        warnLimitedDlcTestMode = tempSettings.warnLimitedDlcTestMode;
                         mainMenuOpen = tempSettings.mainMenuOpen;
                         sortType = tempSettings.sortType;
                         portableFsoPreferences = tempSettings.portableFsoPreferences;
@@ -706,10 +715,6 @@ namespace Knossos.NET.Models
                         useNebulaDevelopmentServer = tempSettings.useNebulaDevelopmentServer;
                         if (hiddenModIds.Any())
                         {
-                            foreach (var hiddenMod in hiddenModIds)
-                            {
-                                ModTags.AddModFilter(hiddenMod, "Hidden");
-                            }
                             MainViewModel.Instance?.InstalledModsView?.ResetFilters();
                         }
                         standaloneServerSettings = tempSettings.standaloneServerSettings;
@@ -962,6 +967,35 @@ namespace Knossos.NET.Models
 
         private static readonly object settingsWriteLock = new();
 
+        internal string? GetDeveloperVersion(string id)
+        {
+            lock (settingsWriteLock)
+                return devEditorVersions.GetValueOrDefault(id);
+        }
+
+        internal void SetDeveloperVersion(string id, string? version)
+        {
+            lock (settingsWriteLock)
+            {
+                if (version == null)
+                {
+                    if (!devEditorVersions.Remove(id)) return;
+                }
+                else
+                {
+                    if (devEditorVersions.GetValueOrDefault(id) == version) return;
+                    devEditorVersions[id] = version;
+                }
+                if (!TrySave(false)) pendingChangesOnAppClose = true;
+            }
+        }
+
+        internal void SuppressLimitedDlcTestWarning()
+        {
+            warnLimitedDlcTestMode = false;
+            if (!TrySave(false)) pendingChangesOnAppClose = true;
+        }
+
         internal bool TrySave(bool writeIni)
         {
             SetCustomModeValues();
@@ -991,17 +1025,7 @@ namespace Knossos.NET.Models
                         : null;
 
                     var settingsPath = Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json");
-                    var temporaryPath = settingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    try
-                    {
-                        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(this, options), new UTF8Encoding(false));
-                        File.Move(temporaryPath, settingsPath, overwrite: true);
-                    }
-                    finally
-                    {
-                        if (File.Exists(temporaryPath))
-                            File.Delete(temporaryPath);
-                    }
+                    AtomicTextFile.Write(settingsPath, JsonSerializer.Serialize(this, options));
                 }
                 Log.Add(Log.LogSeverity.Information, "GlobalSettings.Save()", "Global settings have been saved.");
                 pendingChangesOnAppClose = false;

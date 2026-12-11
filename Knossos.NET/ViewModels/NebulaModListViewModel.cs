@@ -1,4 +1,5 @@
 ﻿using System;
+using Avalonia.Threading;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -86,63 +87,30 @@ namespace Knossos.NET.ViewModels
             CardsView = Mods.ToNotifyCollectionChangedSlim(SynchronizationContextCollectionEventDispatcher.Current);
         }
 
-        public void ApplyTagFilter(int tagIndex)
+        public void ApplyTagFilter(string tag)
         {
-            if (MainViewModel.Instance != null)
-            {
-                var tags = ModTags.GetListAllFilters();
-                if(tags.Count() > tagIndex)
-                {
-                    MainViewModel.Instance.tagFilter.Add(tags[tagIndex]);
-                }
-                ApplyFilters();
-            }
+            if (!ModTags.IsPresetFilter(tag) || MainViewModel.Instance?.tagFilter is not { } filters) return;
+            if (!filters.Contains(tag, StringComparer.OrdinalIgnoreCase)) filters.Add(tag);
+            ApplyFilters();
         }
 
-        public void RemoveTagFilter(int tagIndex)
+        public void RemoveTagFilter(string tag)
         {
-            if (MainViewModel.Instance != null)
-            {
-                var tags = ModTags.GetListAllFilters();
-                if (tags.Count() > tagIndex)
-                {
-                    MainViewModel.Instance.tagFilter.Remove(tags[tagIndex]);
-                }
-
-                ApplyFilters();
-            }
+            MainViewModel.Instance?.tagFilter.RemoveAll(filter => filter.Equals(tag, StringComparison.OrdinalIgnoreCase));
+            ApplyFilters();
         }
 
-        private void ApplyFilters()
+        internal void ApplyFilters()
         {
             BuildFilterString();
-
+            var term = Search.Trim();
+            var filters = MainViewModel.Instance?.tagFilter.ToArray() ?? Array.Empty<string>();
             Parallel.ForEach(Mods, new ParallelOptions { MaxDegreeOfParallelism = 4 }, card =>
             {
-                bool visibility = true;
-                //By search
-                if (Search.Trim() != string.Empty)
-                {
-                    if (card.Name == null || !card.Name.Contains(Search, StringComparison.CurrentCultureIgnoreCase))
-                    {
-                        //if it dosent passes title search check tags
-                        visibility = ModTags.IsTagPresentInModID(card.ID!, search);
-                    }
-                }
-                //Filters
-                if (visibility && MainViewModel.Instance != null && MainViewModel.Instance.tagFilter.Any())
-                {
-                    visibility = false;
-                    foreach (var filter in MainViewModel.Instance.tagFilter)
-                    {
-                        if(card.ID != null && ModTags.IsFilterPresentInModID(card.ID, filter))
-                        {
-                            visibility = true;
-                            break;
-                        }
-                    }
-                }
-                card.Visible = visibility;
+                var matchesSearch = term.Length == 0 || card.Name?.Contains(term, StringComparison.CurrentCultureIgnoreCase) == true
+                    || card.ID != null && ModTags.MatchesSearch(card.ID, term);
+                card.Visible = matchesSearch && (filters.Length == 0 ||
+                    card.ID != null && filters.Any(tag => ModTags.MatchesFilter(card.ID, tag)));
             });
         }
 
@@ -284,9 +252,9 @@ namespace Knossos.NET.ViewModels
             if (modCard == null)
             {
                 var card = new NebulaModCardViewModel(modJson);
-                ModTags.AddModFiltersRuntime(modJson);
                 Mods.Add(card);
                 Mods.Sort();
+                ApplyFilters();
                 if(IsTabOpen)
                     _ = card.LoadImage();
             }
@@ -308,16 +276,13 @@ namespace Knossos.NET.ViewModels
                     Mods.Add(new NebulaModCardViewModel(mod));
                 });
                 Mods.Sort();
+                Dispatcher.UIThread.Post(ApplyFilters);
                 if(IsTabOpen)
                 {
                     Parallel.ForEach(Mods, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async card =>
                     {
                         await card.LoadImage();
                     });
-                }
-                foreach(var mod in modList)
-                {
-                    ModTags.AddModFiltersRuntime(mod);
                 }
                 isLoading = false;
             });

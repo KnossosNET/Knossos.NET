@@ -31,6 +31,7 @@ namespace Knossos.NET.Views
             DontWarnAgainOK,
             ContinueCancelSkipVersion,
             InstallBuildModes,
+            ContinueCancelDontWarnAgain,
         }
 
         public enum MessageBoxResult
@@ -166,10 +167,13 @@ namespace Knossos.NET.Views
                 addButtonMethod("No", MessageBoxResult.No, true, "Cancel", null);
             }
 
-            if (buttons == MessageBoxButtons.Continue || buttons == MessageBoxButtons.ContinueCancel || buttons == MessageBoxButtons.DetailsContinueCancel || buttons == MessageBoxButtons.ContinueCancelSkipVersion)
+            if (buttons is MessageBoxButtons.Continue or MessageBoxButtons.ContinueCancel or MessageBoxButtons.DetailsContinueCancel
+                or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain)
                 addButtonMethod("Continue", MessageBoxResult.Continue, false, "Accept", null);
 
-            if (buttons == MessageBoxButtons.OKCancel || buttons == MessageBoxButtons.YesNoCancel || buttons == MessageBoxButtons.ContinueCancel || buttons == MessageBoxButtons.DetailsOKCancel || buttons == MessageBoxButtons.DetailsContinueCancel || buttons == MessageBoxButtons.ContinueCancelSkipVersion)
+            if (buttons is MessageBoxButtons.OKCancel or MessageBoxButtons.YesNoCancel or MessageBoxButtons.ContinueCancel
+                or MessageBoxButtons.DetailsOKCancel or MessageBoxButtons.DetailsContinueCancel
+                or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain)
                 addButtonMethod("Cancel", MessageBoxResult.Cancel, true, "Cancel", null);
 
             if (buttons == MessageBoxButtons.Details || buttons == MessageBoxButtons.DetailsOKCancel || buttons == MessageBoxButtons.DetailsContinueCancel)
@@ -178,8 +182,10 @@ namespace Knossos.NET.Views
             if (buttons == MessageBoxButtons.DontWarnAgainOK)
             {
                 addButtonMethod("OK", MessageBoxResult.OK, true, "Accept", null);
-                addButtonMethod("Don't warn again", MessageBoxResult.DontWarnAgain, false, "Option", 150);
             }
+
+            if (buttons is MessageBoxButtons.DontWarnAgainOK or MessageBoxButtons.ContinueCancelDontWarnAgain)
+                addButtonMethod("Don't warn again", MessageBoxResult.DontWarnAgain, false, "Option", 150);
 
             if (buttons == MessageBoxButtons.ContinueCancelSkipVersion)
                 addButtonMethod("Skip this version", MessageBoxResult.SkipVersion, false, "Option", 150);

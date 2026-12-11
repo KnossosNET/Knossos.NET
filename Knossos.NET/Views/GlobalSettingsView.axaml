@@ -12,6 +12,14 @@
 		<vm:GlobalSettingsViewModel/>
 	</Design.DataContext>
 
+	<UserControl.Resources>
+		<DataTemplate x:Key="NebulaMirrorOption" x:DataType="vm:GlobalSettingsViewModel+MirrorOption">
+			<CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanToggle}">
+				<TextBlock Text="{Binding Address}" TextWrapping="Wrap"/>
+			</CheckBox>
+		</DataTemplate>
+	</UserControl.Resources>
+
 	<Grid RowDefinitions="Auto,*">
 		<WrapPanel Margin="5,5,0,5" Grid.Row="0" VerticalAlignment="Center">
 			<Button Margin="0,5,30,0" IsVisible="{Binding QuickStartButtonVisibility}" Command="{Binding QuickSetupCommand}" FontSize="20" ToolTip.Tip="Open the initial 'Getting Started' guide window" Classes="Quaternary">Quick Start Guide</Button>
@@ -140,14 +148,15 @@
 								<ComboBoxItem Tag="11">10 MB/s</ComboBoxItem>
 							</ComboBox>
 						</Grid>
-						<!-- Mirror Blacklist -->
-						<Grid ColumnDefinitions="Auto,Auto,Auto" Margin="7,10,0,0">
-							<TextBlock Grid.Column="0" VerticalAlignment="Center" Width="200">Mirrors</TextBlock>
-							<WrapPanel Grid.Column="1" Margin="8,0,0,0">
-								<CheckBox Margin="0,0,0,0" IsChecked="{Binding !BlDlNebula}">dl.fsnebula.org</CheckBox>
-								<CheckBox Margin="25,0,0,0" IsChecked="{Binding !BlCfNebula}">cf.fsnebula.org</CheckBox>
-								<CheckBox Margin="25,0,0,0" IsChecked="{Binding !BlHestia}">hestia.feralhosting.com</CheckBox>
-							</WrapPanel>
+						<Grid ColumnDefinitions="Auto,*" Margin="7,10,0,0" IsVisible="{Binding HasMainMirrors}">
+							<TextBlock VerticalAlignment="Top" Width="200" Text="Mirrors"/>
+							<StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="4">
+								<TextBlock Text="Main"/>
+								<ItemsControl ItemsSource="{Binding MainMirrors}" ItemTemplate="{StaticResource NebulaMirrorOption}"/>
+								<TextBlock Text="Cold" IsVisible="{Binding HasColdMirrors}"/>
+								<ItemsControl ItemsSource="{Binding ColdMirrors}" ItemTemplate="{StaticResource NebulaMirrorOption}"
+								              IsVisible="{Binding HasColdMirrors}"/>
+							</StackPanel>
 						</Grid>
 						<!-- Anti Stuck -->
 						<WrapPanel Margin="5,10,0,0" ToolTip.Tip="During file downloads, if less than 100KB are downloaded every 30 seconds, the download will be restarted on a different mirror.">
