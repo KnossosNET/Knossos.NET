@@ -405,8 +405,6 @@ namespace Knossos.NET.ViewModels
             pendingCompressionScope?.TrySetResult(null);
             pendingCompressionScope = null;
             IsCompressionScopeModal = false;
-            IsMoveModal = false;
-            SelectedMoveLibrary = null;
             IsIngameSettingsSaveError = false;
             IsMediaModal = IsVideoModal = IsReportModal = IsConfirmationModal = false;
             PreviewPath = null;

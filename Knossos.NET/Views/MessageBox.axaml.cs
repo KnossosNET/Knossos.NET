@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia;
 using Avalonia.Layout;
@@ -32,6 +33,8 @@ namespace Knossos.NET.Views
             ContinueCancelSkipVersion,
             InstallBuildModes,
             ContinueCancelDontWarnAgain,
+            MoveVersionScope,
+            MoveCancel,
         }
 
         public enum MessageBoxResult
@@ -45,7 +48,9 @@ namespace Knossos.NET.Views
             DontWarnAgain,
             SkipVersion,
             InstallNormal,
-            InstallDeveloper
+            InstallDeveloper,
+            MoveCurrentVersion,
+            MoveAllVersions
         }
 
         private readonly TextBlock _title;
@@ -98,7 +103,11 @@ namespace Knossos.NET.Views
 
         public static Task<(MessageBoxResult Result, string? LibraryPath)> ShowWithLibrary(
             Window? parent, string text, string title, MessageBoxButtons buttons) =>
-            ShowCore(parent, text, title, buttons, Knossos.GetLibraryPaths());
+            ShowWithLibrary(parent, text, title, buttons, Knossos.GetLibraryPaths());
+
+        public static Task<(MessageBoxResult Result, string? LibraryPath)> ShowWithLibrary(
+            Window? parent, string text, string title, MessageBoxButtons buttons, IReadOnlyList<string> libraries) =>
+            ShowCore(parent, text, title, buttons, libraries);
 
         private static Task<(MessageBoxResult Result, string? LibraryPath)> ShowCore(
             Window? parent, string text, string title, MessageBoxButtons buttons, IReadOnlyList<string>? libraries)
@@ -130,6 +139,13 @@ namespace Knossos.NET.Views
             Action dismiss = overlay
                 ? () => DialogHost.Hide(view)
                 : () => window!.Close();
+
+            view.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Escape) return;
+                if (tcs.TrySetResult((MessageBoxResult.Cancel, null))) dismiss();
+                e.Handled = true;
+            };
 
             void AddButton(string caption, MessageBoxResult r, bool isDefault = false, string? classes = null, double? width = null)
             {
@@ -202,6 +218,19 @@ namespace Knossos.NET.Views
 
             if (buttons == MessageBoxButtons.ContinueCancelSkipVersion)
                 addButtonMethod("Skip this version", MessageBoxResult.SkipVersion, false, "Option", 150);
+
+            if (buttons == MessageBoxButtons.MoveVersionScope)
+            {
+                addButtonMethod("Move this version", MessageBoxResult.MoveCurrentVersion, false, "accent", null);
+                addButtonMethod("Move all versions", MessageBoxResult.MoveAllVersions, false, "accent", null);
+                addButtonMethod("Cancel", MessageBoxResult.Cancel, true, null, null);
+            }
+
+            if (buttons == MessageBoxButtons.MoveCancel)
+            {
+                addButtonMethod("Move", MessageBoxResult.Continue, false, "accent", null);
+                addButtonMethod("Cancel", MessageBoxResult.Cancel, true, null, null);
+            }
 
             if (buttons == MessageBoxButtons.InstallBuildModes)
             {
