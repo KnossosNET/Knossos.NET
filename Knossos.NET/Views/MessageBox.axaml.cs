@@ -83,6 +83,19 @@ namespace Knossos.NET.Views
             return answer.Result;
         }
 
+        /// <summary>Displays an informational dialog on the UI thread without waiting for dismissal.</summary>
+        internal static void Notify(Window? parent, string text, string title)
+        {
+            try
+            {
+                _ = ShowCore(parent, text, title, MessageBoxButtons.OK, null);
+            }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Error, "MessageBox.Notify", ex);
+            }
+        }
+
         public static Task<(MessageBoxResult Result, string? LibraryPath)> ShowWithLibrary(
             Window? parent, string text, string title, MessageBoxButtons buttons) =>
             ShowCore(parent, text, title, buttons, Knossos.GetLibraryPaths());

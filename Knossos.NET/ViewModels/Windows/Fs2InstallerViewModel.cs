@@ -306,7 +306,7 @@ namespace Knossos.NET.ViewModels
                     {
                         InstallText = "Installation failed.";
                         var cleanupMessage = cleanupFailed ? " Some incomplete files could not be removed. See the log for details." : "";
-                        MessageBox.Show(MainWindow.instance, $"Installation failed: {ex.Message}.{cleanupMessage}", "FS2 installation failed", MessageBox.MessageBoxButtons.OK);
+                        MessageBox.Notify(MainWindow.instance, $"Installation failed: {ex.Message}.{cleanupMessage}", "FS2 installation failed");
                     }));
                 }
                 finally

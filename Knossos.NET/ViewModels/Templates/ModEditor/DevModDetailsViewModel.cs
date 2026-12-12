@@ -296,7 +296,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                             var length = file.Length;
                             file.Close();
                             Dispatcher.UIThread.Invoke(() => {
-                                MessageBox.Show(MainWindow.instance, "The image file size (" + length + " bytes) is over the max limit allowed (307200 bytes)", "Selected image file too is too big", MessageBox.MessageBoxButtons.OK);
+                                MessageBox.Notify(MainWindow.instance, "The image file size (" + length + " bytes) is over the max limit allowed (307200 bytes)", "Selected image file too is too big");
                             });
                             throw new Exception("The image file size (" + length + " bytes) is over the max limit allowed (307200 bytes)");
                         }
@@ -361,7 +361,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                             var length = file.Length;
                             file.Close();
                             Dispatcher.UIThread.Invoke(() => {
-                                MessageBox.Show(MainWindow.instance, "The image file size (" + length + " bytes) is over the max limit allowed (10485760 bytes)", "Selected image file too is too big", MessageBox.MessageBoxButtons.OK);
+                                MessageBox.Notify(MainWindow.instance, "The image file size (" + length + " bytes) is over the max limit allowed (10485760 bytes)", "Selected image file too is too big");
                             });
                             throw new Exception("The image file size (" + length + " bytes) is over the max limit allowed (10485760 bytes)");
                         }
@@ -496,7 +496,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                             var length = file.Length;
                             file.Close();
                             Dispatcher.UIThread.Invoke(() => {
-                                MessageBox.Show(MainWindow.instance, "The image file size (" + length + " bytes) is over the max limit allowed (10485760 bytes)", "Selected image file too is too big", MessageBox.MessageBoxButtons.OK);
+                                MessageBox.Notify(MainWindow.instance, "The image file size (" + length + " bytes) is over the max limit allowed (10485760 bytes)", "Selected image file too is too big");
                             });
                             throw new Exception("The image file size (" + length + " bytes) is over the max limit allowed (10485760 bytes)");
                         }

@@ -438,7 +438,7 @@ namespace Knossos.NET.ViewModels
             {
                 Dispatcher.UIThread.Invoke(() =>
                 {
-                    MessageBox.Show(MainWindow.instance, "There are not installed FSO nightlies to delete", "Error deleting nightlies", MessageBox.MessageBoxButtons.OK);
+                    MessageBox.Notify(MainWindow.instance, "There are not installed FSO nightlies to delete", "Error deleting nightlies");
                 });
             }
         }

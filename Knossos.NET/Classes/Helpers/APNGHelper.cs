@@ -21,7 +21,7 @@ namespace Knossos.NET.Classes.Helpers
     ///
     /// Usage:
     ///            var apng = APNGHelper.ReadApng(_previewStream!);
-    ///            if (apng != null && apng.Frames.Count > 0)
+    ///            if (apng != null &amp;&amp; apng.Frames.Count &gt; 0)
     ///            {
     ///                var composer = apng.CreateComposer();
     ///                var localCts = _cts;

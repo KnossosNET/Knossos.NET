@@ -73,7 +73,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
             else
             {
-                MessageBox.Show(MainWindow.instance,"Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred", MessageBox.MessageBoxButtons.OK);
+                MessageBox.Notify(MainWindow.instance,"Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred");
             }
         }
 
@@ -86,7 +86,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
             else
             {
-                MessageBox.Show(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred", MessageBox.MessageBoxButtons.OK);
+                MessageBox.Notify(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred");
             }
         }
 
@@ -99,7 +99,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
             else
             {
-                MessageBox.Show(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred", MessageBox.MessageBoxButtons.OK);
+                MessageBox.Notify(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred");
             }
         }
 
@@ -112,7 +112,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
             else
             {
-                MessageBox.Show(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred", MessageBox.MessageBoxButtons.OK);
+                MessageBox.Notify(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the installed mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred");
             }
         }
 
@@ -125,7 +125,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
             else
             {
-                MessageBox.Show(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the nebula mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred", MessageBox.MessageBoxButtons.OK);
+                MessageBox.Notify(MainWindow.instance, "Unable to find modcard id: " + ModID + ", on the nebula mod list. This should not happen, try restarting KnossosNET.", "An error has ocurred");
             }
         }
 

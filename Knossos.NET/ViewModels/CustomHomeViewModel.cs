@@ -185,7 +185,7 @@ namespace Knossos.NET.ViewModels
         }
 
         /// <summary>
-        /// Opens Versions & Packages to install this mod.
+        /// Opens Versions &amp; Packages to install this mod.
         /// </summary>
         private async void Install()
         {
@@ -202,7 +202,7 @@ namespace Knossos.NET.ViewModels
         }
 
         /// <summary>
-        /// Opens Versions & Packages to modify the active version.
+        /// Opens Versions &amp; Packages to modify the active version.
         /// </summary>
         private async void Modify()
         {
@@ -219,7 +219,7 @@ namespace Knossos.NET.ViewModels
         }
 
         /// <summary>
-        /// Opens Versions & Packages to update this mod.
+        /// Opens Versions &amp; Packages to update this mod.
         /// </summary>
         private async void Update()
         {
@@ -292,7 +292,7 @@ namespace Knossos.NET.ViewModels
             }
             else
             {
-                MessageBox.Show(MainWindow.instance, "Log File " + Path.Combine(KnUtils.GetFSODataFolderPath(), "data", "fs2_open.log") + " not found.", "File not found", MessageBox.MessageBoxButtons.OK);
+                MessageBox.Notify(MainWindow.instance, "Log File " + Path.Combine(KnUtils.GetFSODataFolderPath(), "data", "fs2_open.log") + " not found.", "File not found");
             }
         }
 

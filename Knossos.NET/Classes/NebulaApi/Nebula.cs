@@ -1645,16 +1645,10 @@ namespace Knossos.NET.Classes.NebulaApi
             return null;
         }
 
-        /// <summary>
-        /// Does a metadata check to Nebula
-        /// attachments, screenshots and banner must be clear
-        /// (thats is what old-knossos does)
-        /// </summary>
-        /// <param name="mod"></param>
-        /// <returns>
-        /// "ok" if successfull, a reason if it finds a problem, and null if modid is not found(api call returns 404 in that case) or any other problem
-        /// "duplicated version" if version is already uploaded
-        /// </returns>
+        /// <summary>Finds an exact DLC version in the public catalog or the developer’s private releases.</summary>
+        /// <param name="id">The DLC identifier.</param>
+        /// <param name="version">The DLC version to retrieve.</param>
+        /// <returns>The matching DLC, or <see langword="null"/> if it is unavailable.</returns>
         internal static async Task<Mod?> GetDeveloperDlcData(string id, string version)
         {
             var published = await GetModData(id, version);
@@ -1688,6 +1682,9 @@ namespace Knossos.NET.Classes.NebulaApi
             return metadata.ToJsonString();
         }
 
+        /// <summary>Checks release metadata with Nebula before uploading the mod.</summary>
+        /// <param name="mod">The mod metadata to validate.</param>
+        /// <returns><c>ok</c> on success, the server’s reason on rejection, or <see langword="null"/> if the check fails.</returns>
         public static async Task<string?> PreflightCheck(Mod mod)
         {
             try

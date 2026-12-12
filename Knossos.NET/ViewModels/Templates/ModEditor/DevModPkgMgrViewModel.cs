@@ -771,7 +771,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 {
                     if(NewPackageFolder.ToLower() == "kn_images" || NewPackageFolder.ToLower() == "kn_upload")
                     {
-                        MessageBox.Show(MainWindow.instance, NewPackageName + " is a reserved package folder name and cant be used", "Error creating new package", MessageBox.MessageBoxButtons.OK);
+                        MessageBox.Notify(MainWindow.instance, NewPackageName + " is a reserved package folder name and cant be used", "Error creating new package");
                         return;
                     }
                     Directory.CreateDirectory(editor!.ActiveVersion.fullPath + Path.DirectorySeparatorChar + NewPackageFolder + Path.DirectorySeparatorChar + "data");
