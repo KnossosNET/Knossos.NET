@@ -731,6 +731,9 @@ namespace Knossos.NET.Classes.Settings
                 }
                 else
                 {
+                    if (CustomLauncher.IsCustomMode)
+                        mainMenuOpen = CustomLauncher.MenuOpenFirstTime;
+
                     // Apply platform defaults only when no saved configuration exists so an
                     // existing user's global command line is never changed during an update.
                     if (KnUtils.IsAndroid)

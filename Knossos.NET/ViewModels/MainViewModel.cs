@@ -87,6 +87,7 @@ namespace Knossos.NET.ViewModels
         public MainViewModel()
         {
             Instance = this;
+            IsMenuOpen = Knossos.globalSettings.mainMenuOpen;
             TaskInfoButton = new TaskInfoButtonViewModel(this.TaskView);
             bool forceUpdate = false;
             foreach (var arg in Environment.GetCommandLineArgs())
@@ -112,8 +113,6 @@ namespace Knossos.NET.ViewModels
             }
             else
             {
-                //Apply customization for Single TC Mode
-                Knossos.globalSettings.mainMenuOpen = CustomLauncher.MenuOpenFirstTime;
                 CustomHomeVM = new CustomHomeViewModel();
                 if (CustomLauncher.MenuDisplayPlayEntry)
                 {
@@ -593,6 +592,7 @@ namespace Knossos.NET.ViewModels
         {
             IsMenuOpen = !IsMenuOpen;
             Knossos.globalSettings.mainMenuOpen = IsMenuOpen;
+            Knossos.globalSettings.Save(writeIni: false);
         }
 
         /// <summary>
