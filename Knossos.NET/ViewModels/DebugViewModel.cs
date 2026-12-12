@@ -1,10 +1,9 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
-using Knossos.NET.Models;
+using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Views;
 using System;
 using System.Diagnostics;
 using System.IO;
-using Knossos.NET.Classes;
 
 namespace Knossos.NET.ViewModels
 {

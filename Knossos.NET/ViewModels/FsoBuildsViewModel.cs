@@ -1,8 +1,11 @@
-using Knossos.NET.Classes;
+using Knossos.NET.Classes.Fso;
+using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.NebulaApi;
+using Knossos.NET.Classes.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Knossos.NET.Models;
 using Knossos.NET.Views;
 using Knossos.NET.Views.Windows;
+using Knossos.NET.ViewModels.Templates.Fso;
 using System;
 using System.Collections.ObjectModel;
 using System.IO;

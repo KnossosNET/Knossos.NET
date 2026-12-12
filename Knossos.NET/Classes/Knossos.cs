@@ -1,7 +1,14 @@
 ﻿using Avalonia.Platform;
 using Avalonia.Threading;
-using Knossos.NET.Classes;
-using Knossos.NET.Models;
+using Knossos.NET.Classes.FS2Installer;
+using Knossos.NET.Classes.Fso;
+using Knossos.NET.Classes.GitHub;
+using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.ModEditor;
+using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.NebulaApi;
+using Knossos.NET.Classes.Settings;
+using Knossos.NET.Classes.Tasks;
 using Knossos.NET.ViewModels;
 using Knossos.NET.Views;
 using Microsoft.VisualBasic.FileIO;

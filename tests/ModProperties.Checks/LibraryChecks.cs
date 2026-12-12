@@ -1,4 +1,5 @@
-using Knossos.NET.Models;
+using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
 using System.Reflection;
 

@@ -3,7 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using Knossos.NET.Classes;
+using Knossos.NET.Classes.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
