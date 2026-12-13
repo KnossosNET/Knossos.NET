@@ -21,7 +21,7 @@ Many mods require the retail FreeSpace 2 files. Standalone total conversions bun
 - Use filters and tags to find mods. Maintainers can propose additions through the [KNet resources repository](https://github.com/KnossosNET/KNet-General-Resources-Repo).
 - Create developer versions, work with packages, and launch tools such as FRED from the launcher.
 - Load legacy mod folders with a supported `mod.ini` when they are in the expected library location. [Supported mod.ini keys](https://wiki.hard-light.net/index.php/Mod.ini#KnossosNET_Support)
-- Package a Desktop launcher for one total conversion with [Custom TC Mode](https://github.com/KnossosNET/Knet-CustomTc-Mode-Example). The Futuristic launcher supports Properties shortcuts, embedded sidebar pages, a DLC-only Develop workspace, and configuration and artwork shipped with TC releases.
+- Package a Desktop launcher for one total conversion with [Custom TC Mode](https://github.com/KnossosNET/Knet-CustomTc-Mode-Example). The Futuristic launcher supports Properties shortcuts, embedded sidebar pages, a DLC-only Develop workspace, and configuration and artwork shipped with TC releases. Set `DlcDisplayName` in `custom_launcher.json` to rename the DLC section across the launcher.
 
 ### Launching across libraries
 

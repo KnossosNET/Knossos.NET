@@ -94,7 +94,7 @@
                                 ToolTip.Tip="Launch Options"/>
                         <Button x:Name="ButtonLocalFiles" Content="Local Files" Command="{Binding HardcodedButtonCommand}" CommandParameter="localfiles" IsVisible="False"/>
                         <Button x:Name="ButtonIngameSettings" Content="Ingame Settings" Command="{Binding HardcodedButtonCommand}" CommandParameter="ingamesettings" IsVisible="False"/>
-                        <Button x:Name="ButtonDlc" Content="DLC" Command="{Binding HardcodedButtonCommand}" CommandParameter="dlc" IsVisible="False"/>
+                        <Button x:Name="ButtonDlc" Content="{Binding DlcDisplayName}" Command="{Binding HardcodedButtonCommand}" CommandParameter="dlc" IsVisible="False"/>
                     </WrapPanel>
                 </StackPanel>
 

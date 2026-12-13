@@ -1,3 +1,4 @@
+using Knossos.NET.Classes.Settings;
 using static Knossos.NET.ViewModels.ModPropertiesViewModel;
 
 namespace Knossos.NET.ViewModels;
@@ -21,7 +22,7 @@ internal static class CustomPropertiesNavigation
         MenuPageEntry.Options => ("Launch Options", "FuturisticPlayIcon"),
         MenuPageEntry.Files => ("Local Files", "FuturisticFolderIcon"),
         MenuPageEntry.IngameSettings => ("Ingame Settings", "FuturisticSettingsIcon"),
-        MenuPageEntry.DLC => ("DLC", "FuturisticDlcIcon"),
+        MenuPageEntry.DLC => (CustomLauncher.DlcDisplayName, "FuturisticDlcIcon"),
         _ => ("Information", "FuturisticInfoIcon")
     };
 }

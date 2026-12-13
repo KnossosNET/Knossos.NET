@@ -11,6 +11,7 @@ using Knossos.NET.ViewModels;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views.Templates.Tasks;
 using Knossos.NET.Views;
+using System.Reflection;
 using System.Text.Json;
 using static Knossos.NET.ViewModels.ModPropertiesViewModel;
 
@@ -39,9 +40,10 @@ static partial class Program
         var json = Path.Combine(source, CustomLauncherUpdate.FileName);
         var asset = Path.Combine(source, "media", "background.png");
         File.WriteAllText(asset, "first image");
-        File.WriteAllText(json, """{"WindowTitle":"Updated","HomeBackgroundImage":"media/background.png","DeveloperMode":"DlcOnly","UseNebulaDevelopmentServer":false}""");
+        File.WriteAllText(json, """{"WindowTitle":"Updated","HomeBackgroundImage":"media/background.png","DlcDisplayName":"Community Mods","DeveloperMode":"DlcOnly","UseNebulaDevelopmentServer":false}""");
         var applied = updates.TryApply(tc, tc.id, useDevelopmentServer: true)!;
-        Check(applied.ModID == tc.id && applied.WindowTitle == "Updated" && applied.DeveloperMode == "DlcOnly",
+        Check(applied.ModID == tc.id && applied.WindowTitle == "Updated" &&
+            applied.DeveloperMode == "DlcOnly" && applied.DlcDisplayName == "Community Mods",
             "the installed TC activates a validated configuration");
         Check(applied.UseNebulaDevelopmentServer == true &&
             CustomLauncherUpdate.ReadBootstrap(bootstrap, null).UseNebulaDevelopmentServer == true,
@@ -187,6 +189,7 @@ static partial class Program
         Check(embedded.TryLeave(), "embedded Properties can be left after the overlay closes");
         window.Close();
         CustomTcTaskMenuChecks(output);
+        CustomTcDlcNamingChecks(tc);
     }
 
     static CustomPropertiesPageViewModel CustomTcPropertiesMenuChecks(CustomHomeViewModel home)
@@ -228,6 +231,42 @@ static partial class Program
             "a Properties menu entry keeps its configured label, tooltip and icon");
 
         return (CustomPropertiesPageViewModel)menu[0].vm;
+    }
+
+    static void CustomTcDlcNamingChecks(Mod tc)
+    {
+        _ = CustomLauncher.IsCustomMode;
+        var launcherData = typeof(CustomLauncher).GetField("data", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var original = launcherData.GetValue(null);
+        var profile = JsonSerializer.Deserialize<CustomLauncherData>("""
+            {"ModID": "test-tc", "DlcDisplayName": "  Community Mods  "}
+            """)!;
+        launcherData.SetValue(null, profile);
+        try
+        {
+            var home = new CustomHomeViewModel();
+            var menuEntry = MainViewModel.CreateCustomMenuItem(new CustomMenuButton { Type = "ModProperties", Page = "DLC" }, home);
+            using var properties = new ModPropertiesViewModel(tc, menuPageEntry: MenuPageEntry.DLC, catalog: new Catalog());
+            Check(home.DlcDisplayName == "Community Mods" && menuEntry.label == "Community Mods" &&
+                properties.DlcDisplayName == "Community Mods",
+                "the Custom TC name applies to the Home shortcut, main menu and Properties navigation");
+            Check(properties.Title == tc.title + " — Community Mods" &&
+                properties.Dlc.VersionLabel == "Community Mods for version " + tc.version &&
+                properties.Dlc.SearchPlaceholder == "Search Community Mods by name or tag",
+                "the custom name appears in the Properties window title, DLC page and search field");
+            properties.NavigateCommand.Execute(MenuPageEntry.Information);
+            Check(properties.Title == tc.title + " Properties",
+                "the window uses the standard Properties title on other pages");
+
+            launcherData.SetValue(null, profile with { DlcDisplayName = "  " });
+            properties.NavigateCommand.Execute(MenuPageEntry.DLC);
+            Check(properties.DlcDisplayName == "DLC" && properties.Title == tc.title + " Properties",
+                "a blank custom name restores the standard DLC labels");
+        }
+        finally
+        {
+            launcherData.SetValue(null, original);
+        }
     }
 
     static void CustomTcTaskMenuChecks(string output)

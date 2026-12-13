@@ -34,6 +34,9 @@ namespace Knossos.NET.ViewModels
         internal ObservableCollection<string> VersionItems { get; set; } = new ObservableCollection<string>();
 
         [ObservableProperty]
+        internal string dlcDisplayName = CustomLauncher.DlcDisplayName;
+
+        [ObservableProperty]
         internal bool installed = false;
 
         [ObservableProperty]
@@ -91,6 +94,7 @@ namespace Knossos.NET.ViewModels
             StretchMode = CustomLauncher.HomeBackgroundStretchMode;
             WelcomeHtml = CustomLauncher.ResolveAsset(CustomLauncher.HomeWelcomeHtml);
             NebulaServices = CustomLauncher.UseNebulaServices;
+            DlcDisplayName = CustomLauncher.DlcDisplayName;
             try
             {
                 WelcomeMargin = Thickness.Parse(CustomLauncher.HomeWelcomeMargin ?? "50,50,50,0");

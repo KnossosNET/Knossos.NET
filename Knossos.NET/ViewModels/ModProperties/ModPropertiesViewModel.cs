@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Views;
 using Knossos.NET.ViewModels.Templates.Mods;
@@ -65,6 +66,7 @@ namespace Knossos.NET.ViewModels
         public bool IsFilesSelected => SelectedPage == MenuPageEntry.Files;
         public bool IsVersionsSelected => SelectedPage == MenuPageEntry.Versions;
         public bool IsDlcSelected => SelectedPage == MenuPageEntry.DLC;
+        public string DlcDisplayName => CustomLauncher.DlcDisplayName;
         public bool CanManageDlc => ActiveVersion.type is ModType.mod or ModType.tc;
         public bool CanDownload => !IsInstalled && CanManageVersions;
         public bool CanChangeInformationVersion => IsInstalled && !Versions.IsApplying;
@@ -188,9 +190,12 @@ namespace Knossos.NET.ViewModels
             RefreshVersion();
         }
 
+        private void UpdateTitle() => Title = IsDlcSelected && CustomLauncher.CustomDlcDisplayName is { } name
+            ? $"{ActiveVersion.title} — {name}" : ActiveVersion.title + " Properties";
+
         private void RefreshVersion()
         {
-            Title = ActiveVersion.title + " Properties";
+            UpdateTitle();
             IsInstalled = ActiveVersion.installed;
             OnPropertyChanged(nameof(ActiveVersion));
             OnPropertyChanged(nameof(CanConfigure));
@@ -253,7 +258,9 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(IsIngameSettingsSelected));
             OnPropertyChanged(nameof(IsFilesSelected));
             OnPropertyChanged(nameof(IsVersionsSelected));
+            UpdateTitle();
             OnPropertyChanged(nameof(IsDlcSelected));
+            OnPropertyChanged(nameof(DlcDisplayName));
         }
 
         public Window? GetDialogOwner() => view == null ? MainWindow.instance : TopLevel.GetTopLevel(view) as Window ?? MainWindow.instance;

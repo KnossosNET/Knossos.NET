@@ -111,6 +111,7 @@ static partial class Program
             release.title = "Voice Pack";
             release.tags = "voices, Galactic Radio";
             release.description = "Extra mission and voice acting.";
+            release.owners = new[] { " PilotOne ", "PilotTwo", "", "PILOTONE" };
             release.packages[0].folder = "core";
             var archive = releases[version];
             release.packages[0].files = new[] { new ModFile { filename = "core.zip", dest = "",
@@ -158,6 +159,10 @@ static partial class Program
             Pump(Voices().InfoCommand.ExecuteAsync(null));
             Check(Voices().Description.Contains("Extra mission") && Voices().DownloadSize != "—",
                 "Info loads the full V1 manifest and reports the archive size");
+            Check(Voices().HasCreators && Voices().CreatedBy == "Created by PilotOne, PilotTwo" &&
+                page.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.IsEffectivelyVisible && text.Text == "Created by PilotOne, PilotTwo"),
+                "Info displays all distinct owners from the published DLC manifest");
             Pump(Voices().DownloadCommand.ExecuteAsync(null));
             var firstPath = Path.Combine(library, "dlc", "ManagerDlc-1.9.0");
             Check(File.ReadAllText(Path.Combine(firstPath, "data", "missions", "extra.fs2")) == "DLC 1.9.0"
@@ -240,6 +245,15 @@ static partial class Program
             Check(projectRow.IsInstalled && projectRow.Version == project.version && projectRow.CanToggle &&
                 !projectRow.CanDownload && !projectRow.CanDelete && !projectRow.DeleteCommand.CanExecute(null),
                 "a published DLC already present as a developer project offers only local activation");
+            project.owners = null;
+            Pump(projectRow.InfoCommand.ExecuteAsync(null));
+            Check(projectRow.CreatedBy == "Created by PilotOne, PilotTwo" && project.owners == null,
+                "Info resolves the exact published version's owners for a legacy local project");
+            var unpublished = Make("local-dlc-without-owners", "1.0.0");
+            var localRow = new ModDlcItem(model, target, null, unpublished, false, CancellationToken.None);
+            Pump(localRow.InfoCommand.ExecuteAsync(null));
+            Check(!localRow.HasCreators && localRow.CreatedBy.Length == 0,
+                "Info omits creator credits for unpublished DLC without owner metadata");
             var requestsBeforeActivation = requests.Count;
             projectRow.ToggleCommand.Execute(null); Pump();
             saved.Load(target.fullPath);

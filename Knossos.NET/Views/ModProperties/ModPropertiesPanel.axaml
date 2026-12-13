@@ -43,7 +43,7 @@
                     Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:ModPropertiesViewModel+MenuPageEntry.DLC}">
               <Grid ColumnDefinitions="24,*">
                 <PathIcon Data="{StaticResource FuturisticDlcIcon}"/>
-                <TextBlock Grid.Column="1" Text="DLC" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding DlcDisplayName}" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
             </Button>
             <Button Classes="navigation" Classes.selected="{Binding IsOptionsSelected}" IsEnabled="{Binding CanConfigure}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:ModPropertiesViewModel+MenuPageEntry.Options}">

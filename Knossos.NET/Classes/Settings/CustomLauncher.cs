@@ -192,6 +192,10 @@ namespace Knossos.NET.Classes.Settings
         /// </summary>
         public static CustomMenuButton[]? CustomMenuButtons => data.CustomMenuButtons;
 
+        internal static string? CustomDlcDisplayName =>
+            IsCustomMode && data.DlcDisplayName?.Trim() is { Length: > 0 } name ? name : null;
+        internal static string DlcDisplayName => CustomDlcDisplayName ?? "DLC";
+
         /// <summary>
         /// Yet another cmdline option, pass it as a string array. 
         /// It has the lowest priority, same options can be overriden by mod cmdline.
@@ -366,6 +370,7 @@ namespace Knossos.NET.Classes.Settings
         public bool? MenuDisplayGlobalSettingsEntry { get; init; }
         public bool? SettingsDisplayQuickStartButton { get; init; }
         public CustomMenuButton[]? CustomMenuButtons { get; init; }
+        public string? DlcDisplayName { get; init; }
         public string[]? CustomCmdlineArray { get; init; }
         public bool? UseNebulaServices { get; init; }
         public bool? WriteLogFile { get; init; }
