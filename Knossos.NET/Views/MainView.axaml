@@ -7,22 +7,34 @@
 			 xmlns:vm="using:Knossos.NET.ViewModels"
 			 x:DataType="vm:MainViewModel"
 			 xmlns:v="using:Knossos.NET.Views.Templates.Tasks"
-			 Background="{StaticResource BackgroundColorPrimary}"
+             xmlns:views="using:Knossos.NET.Views"
+			 Classes.CustomTc="{Binding IsCustomTc}"
 			 xmlns:cvt="clr-namespace:Knossos.NET.Converters;assembly=Knossos.NET">
 
 	<Design.DataContext>
 		<vm:MainViewModel/>
 	</Design.DataContext>
 
+    <UserControl.Styles>
+        <Style Selector="views|MainView"><Setter Property="Background" Value="{StaticResource BackgroundColorPrimary}"/></Style>
+        <Style Selector="ScrollViewer.launcherMenu"><Setter Property="Background" Value="{StaticResource BackgroundColorTertiary}"/></Style>
+        <Style Selector="views|MainView.CustomTc"><Setter Property="Background" Value="{DynamicResource FuturisticBackdrop}"/></Style>
+        <Style Selector="SplitView#AppContent"><Setter Property="OpenPaneLength" Value="150"/></Style>
+        <Style Selector=".CustomTc SplitView#AppContent"><Setter Property="OpenPaneLength" Value="206"/></Style>
+        <Style Selector=".CustomTc ScrollViewer.launcherMenu"><Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/></Style>
+    </UserControl.Styles>
 	<UserControl.Resources>
 		<cvt:BitmapAssetValueConverter x:Key="iconImageConverter"/>
 	</UserControl.Resources>
 
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="vm:CustomPropertiesPageViewModel"><views:CustomPropertiesPageView/></DataTemplate>
+    </UserControl.DataTemplates>
 	<!-- Main View -->
 	<Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-		<SplitView x:Name="AppContent" IsPaneOpen="{Binding IsMenuOpen}" CompactPaneLength="60" DisplayMode="CompactInline" OpenPaneLength="150" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+		<SplitView x:Name="AppContent" IsPaneOpen="{Binding IsMenuOpen}" CompactPaneLength="60" DisplayMode="CompactInline" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
 			<SplitView.Pane>
-				<ScrollViewer  Background="{StaticResource BackgroundColorTertiary}">
+				<ScrollViewer Classes="launcherMenu">
 					<StackPanel Orientation="Vertical" Spacing="5" HorizontalAlignment="Stretch" VerticalAlignment="Top">
 						<Grid ColumnDefinitions="Auto, Auto">
 							<Button Grid.Column="0" HorizontalAlignment="Left" Width="40" Height="40" Margin="10 10" Command="{Binding TriggerMenuCommand}" ToolTip.Tip="Expand or collapse the menu">
@@ -39,7 +51,7 @@
 						</Grid>
 						<Grid RowDefinitions="Auto, Auto">
 							<v:TaskInfoButtonView Name="TaskButtom" ZIndex="0" Margin="9,0,0,0" Grid.Row="{Binding TaskButtomRow}" Width="40" Height="45" HorizontalAlignment="Left" Content="{Binding TaskInfoButton}"/>
-							<ListBox Name="ButtomList" ZIndex="1" Background="Transparent" Grid.Row="{Binding ButtomListRow}" Margin="2, -45, -100, 0" Padding="0" ItemsSource="{Binding MenuItems}" SelectedItem="{Binding SelectedMenuItem}">
+							<ListBox Classes="launcherNavigation" Name="ButtomList" ZIndex="1" Background="Transparent" Grid.Row="{Binding ButtomListRow}" Margin="2, -45, -100, 0" Padding="0" ItemsSource="{Binding MenuItems}" SelectedItem="{Binding SelectedMenuItem}">
 								<ListBox.Styles>
 									<Style Selector="ListBoxItem">
 										<Setter Property="Padding" Value="12 8"></Setter>
@@ -48,7 +60,10 @@
 								<ListBox.ItemTemplate>
 									<DataTemplate DataType="{x:Type vm:MainViewMenuItem}">
 										<StackPanel Height="29" Spacing="18" Orientation="Horizontal" ToolTip.Tip="{Binding tooltip}">
-											<Image Width="30" Source="{Binding iconRoute, Converter={StaticResource iconImageConverter}}"/>
+											<Grid Width="30">
+                                                <Image Width="30" Source="{Binding iconRoute, Converter={StaticResource iconImageConverter}}"/>
+                                                <PathIcon Width="19" Height="19" Data="{Binding Icon}" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                                            </Grid>
 											<TextBlock VerticalAlignment="Center" Text="{Binding label}"/>
 										</StackPanel>
 									</DataTemplate>

@@ -138,6 +138,10 @@ namespace Knossos.NET
             }
         }
 
+        internal static string GetCustomLauncherDataPath(string modId) => Knossos.inPortableMode
+            ? Path.Combine(KnetFolderPath!, "kn_portable", "KnossosNET")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KnossosNET", modId);
+
         /// <summary>
         /// The full path to KNET data folder
         /// </summary>
@@ -149,7 +153,7 @@ namespace Knossos.NET
                 if (CustomLauncher.IsCustomMode)
                 {
                     //In custom mode store config files inside modid a subfolder
-                    return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "KnossosNET", CustomLauncher.ModID!);
+                    return GetCustomLauncherDataPath(CustomLauncher.ModID!);
                 }
                 else
                 {

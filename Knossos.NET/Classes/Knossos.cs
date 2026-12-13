@@ -276,7 +276,8 @@ namespace Knossos.NET
 
                 //Load knossos config
                 globalSettings.Load();
-                Nebula.ConfigureEnvironment(globalSettings.useNebulaDevelopmentServer);
+                Nebula.ConfigureEnvironment((inSingleTCMode ? CustomLauncher.UseNebulaDevelopmentServer : null)
+                    ?? globalSettings.useNebulaDevelopmentServer);
                 MainViewModel.Instance?.ApplySettings();
 
 
@@ -978,6 +979,36 @@ namespace Knossos.NET
             }
         }
 
+        internal static async Task RefreshCustomLauncherAsync(bool refreshCatalog)
+        {
+            if (!inSingleTCMode || CustomLauncher.ModID == null) return;
+            try
+            {
+                var newest = GetInstalledModList(CustomLauncher.ModID).Where(mod => mod.type == ModType.tc)
+                    .MaxBy(mod => new SemanticVersion(mod.version));
+                var previousServices = CustomLauncher.UseNebulaServices;
+                var previousLogin = CustomLauncher.CanUsePrivateCatalog;
+                var previousEngine = CustomLauncher.MenuDisplayEngineEntry;
+                if (!await Task.Run(() => CustomLauncher.ApplyInstalledUpdate(newest)).ConfigureAwait(false)) return;
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    globalSettings.SetCustomModeValues();
+                    MainWindow.instance?.ApplyCustomConfiguration(resize: false);
+                    MainViewModel.Instance?.ReloadCustomConfiguration();
+                });
+                if (!refreshCatalog) return;
+                if (!CustomLauncher.UseNebulaServices) Nebula.CancelOperations();
+                else if (!previousServices || previousLogin != CustomLauncher.CanUsePrivateCatalog
+                    || (!previousEngine && CustomLauncher.MenuDisplayEngineEntry))
+                    _ = Task.Run(Nebula.Trinity);
+            }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Warning, nameof(RefreshCustomLauncherAsync), ex);
+            }
+        }
+
         private static async Task ScanLibrariesAsync(bool isQuickLaunch)
         {
             if (!isQuickLaunch)
@@ -1001,6 +1032,7 @@ namespace Knossos.NET
                     else
                         Log.Add(Log.LogSeverity.Warning, nameof(ScanLibrariesAsync), $"Library '{root}' is unavailable.");
                 }
+                if (inSingleTCMode) await RefreshCustomLauncherAsync(refreshCatalog: false).ConfigureAwait(false);
                 if (!isQuickLaunch)
                     await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.EndLibraryScan());
                 NotifyDlcsChanged();

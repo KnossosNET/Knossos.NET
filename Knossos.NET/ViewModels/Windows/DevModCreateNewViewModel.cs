@@ -4,6 +4,7 @@ using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Views;
 using System;
@@ -61,9 +62,12 @@ namespace Knossos.NET.ViewModels
         [NotifyPropertyChangedFor(nameof(RequiresParent))]
         [NotifyPropertyChangedFor(nameof(IdHelp))]
         internal int typeSelectedIndex = -1;
-        internal bool RequiresParent => TypeSelectedIndex is 0 or 3;
+        internal bool RequiresParent => IsDlc || TypeSelectedIndex == 0;
         internal string IdHelp => IsDlc ? "Letters, numbers, underscores and hyphens." : "Letters, numbers and underscores.";
-        private bool IsDlc => TypeSelectedIndex == 3;
+        private bool IsDlc => FixedTcId != null || TypeSelectedIndex == 3;
+        internal string? FixedTcId { get; }
+        internal bool CanChooseType => FixedTcId == null;
+        internal string DialogTitle => CanChooseType ? "Create New Mod" : "Create New DLC";
         [ObservableProperty]
         internal ObservableCollection<ComboBoxItem> parentComboBoxItems = new ObservableCollection<ComboBoxItem>();
         [ObservableProperty]
@@ -77,10 +81,11 @@ namespace Knossos.NET.ViewModels
         public DevModCreateNewViewModel()
         { }
 
-        public DevModCreateNewViewModel(KnossosWindow dialog) 
+        public DevModCreateNewViewModel(KnossosWindow dialog, string? fixedTcId = null)
         {
             this.dialog = dialog;
-            var tcs = Knossos.GetInstalledModList(null).Where(x=>x.type == ModType.tc);
+            FixedTcId = fixedTcId;
+            var tcs = Knossos.GetInstalledModList(null).Where(x => x.type == ModType.tc && (FixedTcId == null || x.id == FixedTcId));
 
             if(tcs != null && tcs.Any())
             {
@@ -104,7 +109,7 @@ namespace Knossos.NET.ViewModels
                 }
             }
             ParentSelectedIndex = 0;
-            TypeSelectedIndex = 0;
+            TypeSelectedIndex = FixedTcId == null ? 0 : 3;
         }
 
         private async Task<bool> Verify()
@@ -148,7 +153,7 @@ namespace Knossos.NET.ViewModels
                 await MessageBox.Show(MainWindow.instance, "Mod ID: " + ModId+" is a reserved value", "Validation error", MessageBox.MessageBoxButtons.OK);
                 return false;
             }
-            if (await Nebula.IsModIdInNebula(ModId))
+            if (CustomLauncher.CanUseNebula && await Nebula.IsModIdInNebula(ModId))
             {
                 var editableIds = await Nebula.GetEditableModIDs();
                 if (editableIds != null && editableIds.Contains(ModId))
@@ -172,7 +177,8 @@ namespace Knossos.NET.ViewModels
             {
                 if(ParentSelectedIndex >= 0 && ParentComboBoxItems.Count() > ParentSelectedIndex)
                 {
-                    if (ParentComboBoxItems[ParentSelectedIndex].DataContext == null)
+                    if (ParentComboBoxItems[ParentSelectedIndex].DataContext is not Mod parent ||
+                        (FixedTcId != null && parent.id != FixedTcId))
                     {
                         await MessageBox.Show(MainWindow.instance, "Select the parent total conversion.", "Validation error", MessageBox.MessageBoxButtons.OK);
                         return false;
@@ -180,7 +186,8 @@ namespace Knossos.NET.ViewModels
                 }
                 else
                 {
-                    await MessageBox.Show(MainWindow.instance, "Select the parent total conversion.", "Validation error", MessageBox.MessageBoxButtons.OK);
+                    await MessageBox.Show(MainWindow.instance, FixedTcId == null ? "Select the parent total conversion." : "Install the total conversion before creating DLC.",
+                        "Validation error", MessageBox.MessageBoxButtons.OK);
                     return false;
                 }
             }

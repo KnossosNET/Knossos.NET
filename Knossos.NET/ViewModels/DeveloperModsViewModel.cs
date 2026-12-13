@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Views;
 using Knossos.NET.ViewModels.Templates.ModEditor;
 using Knossos.NET.ViewModels.Templates.NebulaAccount;
@@ -38,6 +39,10 @@ namespace Knossos.NET.ViewModels
         internal string searchText = string.Empty;
         [ObservableProperty]
         internal int filterIndex;
+        internal bool IsDlcOnly => CustomLauncher.IsCustomMode && CustomLauncher.IsDlcDeveloperMode;
+        internal bool NebulaAvailable => CustomLauncher.CanUseNebula;
+        internal string CreateProjectLabel => IsDlcOnly ? "New DLC" : "New mod";
+        internal string EditorTabLabel => IsDlcOnly ? "DLC Editor" : "Mod Editor";
         internal bool ToolsAvailable { get; } = !KnUtils.IsAndroid;
         internal bool HasVisibleMods => VisibleMods.Count > 0;
         internal bool HasEditor => ModEditor != null;
@@ -59,7 +64,7 @@ namespace Knossos.NET.ViewModels
             {
                 if (!SetProperty(ref tabIndex, value)) return;
                 if (value == 1 && ToolsAvailable) DevToolManager.LoadTools();
-                if (value == 2) NebulaLoginVM.UpdateUI();
+                if (value == 2 && NebulaAvailable) NebulaLoginVM.UpdateUI();
             }
         }
 
@@ -120,7 +125,7 @@ namespace Knossos.NET.ViewModels
         private void RefreshList(int? replacementIndex = null)
         {
             var words = SearchText?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
-            var filter = FilterIndex > 0 && FilterIndex < FilterOptions.Length ? FilterOptions[FilterIndex] : null;
+            var filter = !IsDlcOnly && FilterIndex > 0 && FilterIndex < FilterOptions.Length ? FilterOptions[FilterIndex] : null;
             var matches = projects.Where(mod =>
                 (filter == null || string.Equals(mod.type?.ToString(), filter, StringComparison.OrdinalIgnoreCase))
                 && words.All(word => mod.title.Contains(word, StringComparison.CurrentCultureIgnoreCase)
@@ -157,9 +162,35 @@ namespace Knossos.NET.ViewModels
             }
         }
 
+        private bool IncludesProject(Mod mod) => !IsDlcOnly || IsScopedDlc(mod, CustomLauncher.ModID);
+
+        internal static bool IsScopedDlc(Mod mod, string? tcId) =>
+            tcId != null && mod.type == ModType.dlc && mod.parent == tcId;
+
+        internal void ApplyCustomModePolicy()
+        {
+            OnPropertyChanged(nameof(IsDlcOnly));
+            OnPropertyChanged(nameof(NebulaAvailable));
+            OnPropertyChanged(nameof(CreateProjectLabel));
+            OnPropertyChanged(nameof(EditorTabLabel));
+            if (!NebulaAvailable && TabIndex == 2) TabIndex = 0;
+            if (ModEditor is { } editor && !IncludesProject(editor.ActiveVersion)) SetEditor(null);
+            projects.Clear();
+            var wasScanning = scanningLibrary;
+            scanningLibrary = true;
+            var engines = Knossos.GetInstalledBuildsList().Select(build => build.modData).OfType<Mod>();
+            foreach (var project in Knossos.GetInstalledModList(null).Concat(Knossos.GetInstalledDlcs()).Concat(engines))
+            {
+                if (project.devMode) AddMod(project);
+            }
+            scanningLibrary = wasScanning;
+            RefreshList();
+            ModEditor?.VersionsView?.RefreshVersionList();
+        }
+
         public void AddMod(Mod mod)
         {
-            if (mod.modSource != ModSource.nebula) return;
+            if (mod.modSource != ModSource.nebula || !IncludesProject(mod)) return;
             UpdateProject(mod.id, mod.type, mod);
         }
 
@@ -177,7 +208,7 @@ namespace Knossos.NET.ViewModels
         private void UpdateProject(string modId, ModType? type, Mod? added = null)
         {
             var index = projects.FindIndex(mod => mod.id == modId);
-            var versions = DevModEditorViewModel.GetInstalledVersions(modId, type);
+            var versions = DevModEditorViewModel.GetInstalledVersions(modId, type).Where(IncludesProject).ToList();
             if (added != null && versions.All(mod => mod.version != added.version))
             {
                 versions.Add(added);
@@ -258,8 +289,9 @@ namespace Knossos.NET.ViewModels
         /// </summary>
         internal async void CreateMod()
         {
+            if (CustomLauncher.IsCustomMode && !CustomLauncher.DeveloperEnabled) return;
             var dialog = new DevModCreateNewView();
-            dialog.DataContext = new DevModCreateNewViewModel(dialog);
+            dialog.DataContext = new DevModCreateNewViewModel(dialog, IsDlcOnly ? CustomLauncher.ModID : null);
             await dialog.ShowDialog<DevModCreateNewView?>(MainWindow.instance);
         }
 

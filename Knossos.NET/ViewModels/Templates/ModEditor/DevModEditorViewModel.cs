@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
@@ -117,6 +118,8 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 ModType.dlc => Knossos.GetInstalledDlcs(id),
                 _ => Knossos.GetInstalledModList(id)
             };
+            if (CustomLauncher.IsCustomMode && CustomLauncher.IsDlcDeveloperMode)
+                installed = installed.Where(mod => DeveloperModsViewModel.IsScopedDlc(mod, CustomLauncher.ModID));
             var versions = installed.Where(mod => mod.modSource == ModSource.nebula)
                                     .DistinctBy(mod => mod.version).ToList();
             versions.Sort(Mod.CompareVersion);
@@ -207,6 +210,10 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 foreach (var build in Knossos.GetInstalledBuildsList(ProjectId))
                     await builds.DeleteBuild(build, null, false);
                 MainViewModel.Instance?.RunModStatusChecks();
+            }
+            else if (IsDlc && CustomLauncher.IsCustomMode && CustomLauncher.IsDlcDeveloperMode)
+            {
+                foreach (var version in mods.ToArray()) Knossos.RemoveMod(version);
             }
             else if (!IsEngineBuild)
             {

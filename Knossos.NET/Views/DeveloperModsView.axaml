@@ -18,18 +18,18 @@
   </UserControl.Styles>
 
   <TabControl Classes="editorTabs primaryTabs" Margin="12,6,12,12" SelectedIndex="{Binding TabIndex}">
-    <TabItem Header="Mod Editor">
+    <TabItem Header="{Binding EditorTabLabel}">
       <Grid Classes="EditorWorkspace" ColumnDefinitions="248,*" ColumnSpacing="12" Margin="0,8,0,0">
         <Border Classes="surface" Padding="10">
           <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
               <TextBlock Classes="heading" FontSize="21" VerticalAlignment="Center" Text="Projects"/>
-              <Button Grid.Column="1" Classes="accent" Command="{Binding CreateMod}" Content="New mod"/>
+              <Button Grid.Column="1" Classes="accent" Command="{Binding CreateMod}" Content="{Binding CreateProjectLabel}"/>
             </Grid>
             <TextBox Grid.Row="1" Classes="editorField" Text="{Binding SearchText}" PlaceholderText="Search by name or ID"
                      AutomationProperties.Name="Search projects"/>
             <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="6">
-              <ComboBox ItemsSource="{Binding FilterOptions}" SelectedIndex="{Binding FilterIndex}"
+              <ComboBox ItemsSource="{Binding FilterOptions}" SelectedIndex="{Binding FilterIndex}" IsVisible="{Binding !IsDlcOnly}"
                         HorizontalAlignment="Stretch" AutomationProperties.Name="Filter project type" ToolTip.Tip="Project type"/>
               <ComboBox Grid.Column="1" ItemsSource="{Binding SortOptions}" SelectedIndex="{Binding SortSelectedIndex}"
                         HorizontalAlignment="Stretch" AutomationProperties.Name="Sort projects" ToolTip.Tip="Sort projects"/>
@@ -48,7 +48,7 @@
             </ListBox>
             <TextBlock Grid.Row="3" Classes="muted" Text="No matching projects" IsVisible="{Binding !HasVisibleMods}"
                        TextWrapping="Wrap" Margin="8" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-            <WrapPanel Grid.Row="4" Orientation="Horizontal">
+            <WrapPanel Grid.Row="4" Orientation="Horizontal" IsVisible="{Binding NebulaAvailable}">
               <Button Command="{Binding InstallLatestStable}" IsVisible="{Binding !StableInstalled}" Margin="0,0,4,0"
                       Content="Stable FSO" ToolTip.Tip="Install latest stable FSO"/>
               <Button Command="{Binding InstallLatestNightly}" IsVisible="{Binding !NightlyInstalled}"
@@ -74,7 +74,7 @@
       </Grid>
     </TabItem>
 
-    <TabItem Header="Nebula">
+    <TabItem Header="Nebula" IsVisible="{Binding NebulaAvailable}">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <ContentControl Content="{Binding NebulaLoginVM}"/>
       </ScrollViewer>

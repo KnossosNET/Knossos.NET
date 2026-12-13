@@ -1,4 +1,7 @@
-﻿using Avalonia.Media.Imaging;
+﻿using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using System.ComponentModel;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -18,7 +21,7 @@ using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels
 {
-    public record MainViewMenuItem(ViewModelBase vm, string? iconRoute, string label, string tooltip);
+    public record MainViewMenuItem(ViewModelBase vm, string? iconRoute, string label, string tooltip, Geometry? Icon = null);
 
     public enum ModSortType
     {
@@ -31,6 +34,11 @@ namespace Knossos.NET.ViewModels
     public partial class MainViewModel : ViewModelBase
     {
         public static MainViewModel? Instance { get; set; }
+
+        public bool IsCustomTc => CustomLauncher.IsCustomMode;
+        private bool restoringMenuSelection;
+        private ModPropertiesViewModel? waitingForProperties;
+        private bool customReloadPending;
 
         /* Single TC mode specific stuff */
         [ObservableProperty]
@@ -114,29 +122,9 @@ namespace Knossos.NET.ViewModels
             else
             {
                 CustomHomeVM = new CustomHomeViewModel();
-                if (CustomLauncher.MenuDisplayPlayEntry)
-                {
-                    placeholderTileImage = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/NebulaDefault.png")));
-                    InstalledModsView = new ModListViewModel();
-                }
-                if (CustomLauncher.MenuDisplayEngineEntry)
-                    FsoBuildsView = new FsoBuildsViewModel();
-                if (CustomLauncher.MenuDisplayGlobalSettingsEntry)
-                    GlobalSettingsView = new GlobalSettingsViewModel();
-                if (CustomLauncher.MenuDisplayDebugEntry)
-                    DebugView = new DebugViewModel();
-                if (CustomLauncher.MenuDisplayCommunityEntry)
-                    CommunityView = new CommunityViewModel();
-                if (CustomLauncher.MenuDisplayNebulaLoginEntry)
-                    NebulaLoginVM = new NebulaLoginViewModel();
+                EnsureCustomViews(fromLibrary: false);
+                SetCustomTaskPlacement();
                 FillMenuItemsCustomMode(CustomLauncher.MenuTaskButtonAtTheEnd ? 0 : 1);
-                if (CustomLauncher.MenuTaskButtonAtTheEnd)
-                {
-                    //Fix the UI for task on the bottom
-                    TaskButtomRow = 1;
-                    ButtomListRow = 0;
-                    MainView.instance?.FixMarginButtomTasks();
-                }
             }
             if (!Knossos.initIsComplete)
             {
@@ -180,7 +168,89 @@ namespace Knossos.NET.ViewModels
             }));
         }
 
-        private void FillMenuItemsCustomMode(int defaultSelectedIndex)
+        private void EnsureCustomViews(bool fromLibrary)
+        {
+            if (CustomLauncher.MenuDisplayPlayEntry && InstalledModsView == null)
+            {
+                placeholderTileImage = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/NebulaDefault.png")));
+                InstalledModsView = new ModListViewModel();
+                if (fromLibrary)
+                    foreach (var mod in Knossos.GetInstalledModList(null)) InstalledModsView.AddMod(mod);
+            }
+            if (CustomLauncher.MenuDisplayEngineEntry && FsoBuildsView == null)
+            {
+                FsoBuildsView = new FsoBuildsViewModel();
+                if (fromLibrary)
+                    foreach (var build in Knossos.GetInstalledBuildsList()) FsoBuildsView.AddBuildToUi(build);
+            }
+            if (CustomLauncher.MenuDisplayGlobalSettingsEntry) GlobalSettingsView ??= new GlobalSettingsViewModel();
+            if (CustomLauncher.MenuDisplayDebugEntry) DebugView ??= new DebugViewModel();
+            if (CustomLauncher.MenuDisplayCommunityEntry) CommunityView ??= new CommunityViewModel();
+            if (CustomLauncher.UseNebulaServices && CustomLauncher.MenuDisplayNebulaLoginEntry)
+                NebulaLoginVM ??= new NebulaLoginViewModel();
+
+            if (!CustomLauncher.DeveloperEnabled && DeveloperModView != null)
+            {
+                DeveloperModView.ClearView();
+                DeveloperModsViewModel.Instance = null;
+                DeveloperModView = null;
+            }
+            else if (CustomLauncher.DeveloperEnabled)
+            {
+                DeveloperModView ??= new DeveloperModsViewModel();
+                if (fromLibrary) DeveloperModView.ApplyCustomModePolicy();
+            }
+        }
+
+        private void SetCustomTaskPlacement()
+        {
+            var atEnd = CustomLauncher.MenuTaskButtonAtTheEnd;
+            TaskButtomRow = atEnd ? 1 : 0;
+            ButtomListRow = atEnd ? 0 : 1;
+            MainView.instance?.SetTaskPlacement(atEnd);
+        }
+
+        internal void ReloadCustomConfiguration()
+        {
+            CustomHomeVM?.ApplyConfiguration();
+            if (CurrentViewModel is CustomPropertiesPageViewModel page)
+            {
+                if (page.Properties is { } model && (model.IsModalOpen || model.IsSubmitting))
+                {
+                    if (waitingForProperties == null)
+                    {
+                        waitingForProperties = model;
+                        model.PropertyChanged += RetryCustomReload;
+                    }
+                    return;
+                }
+                if (!page.TryLeave())
+                {
+                    customReloadPending = true;
+                    return;
+                }
+            }
+
+            customReloadPending = false;
+            var previous = SelectedMenuItem;
+            SelectedMenuItem = null;
+            EnsureCustomViews(fromLibrary: true);
+            SetCustomTaskPlacement();
+            FillMenuItemsCustomMode(CustomLauncher.MenuTaskButtonAtTheEnd ? 0 : 1, previous);
+            CustomHomeVM?.CheckBasePath();
+            if (CustomHomeVM?.ShowBasePathSelector == true) ShowCustomHomeMenuItem();
+        }
+
+        private void RetryCustomReload(object? sender, PropertyChangedEventArgs e)
+        {
+            if (waitingForProperties is not { IsModalOpen: false, IsSubmitting: false } model ||
+                e.PropertyName is not (nameof(model.IsModalOpen) or nameof(model.IsSubmitting))) return;
+            model.PropertyChanged -= RetryCustomReload;
+            waitingForProperties = null;
+            Dispatcher.UIThread.Post(ReloadCustomConfiguration);
+        }
+
+        private void FillMenuItemsCustomMode(int defaultSelectedIndex, MainViewMenuItem? previous = null)
         {
             Dispatcher.UIThread.Invoke(new Action(() => {
 
@@ -211,12 +281,12 @@ namespace Knossos.NET.ViewModels
                     {
                         try
                         {
-                            switch (button.Type.ToLower())
+                            switch (button.Type?.ToLowerInvariant())
                             {
                                 case "htmlcontent":
-                                    MenuItems.Add(new MainViewMenuItem(new HtmlContentViewModel(button.LinkURL), button.IconPath, button.Name, button.ToolTip));
+                                    MenuItems.Add(new MainViewMenuItem(new HtmlContentViewModel(CustomLauncher.ResolveAsset(button.LinkURL) ?? string.Empty), CustomLauncher.ResolveAsset(button.IconPath), button.Name, button.ToolTip));
                                     break;
-                                case "axamlcontent":
+                                case "axamlcontent" when !CustomLauncher.IsPackaged:
                                     MenuItems.Add(new MainViewMenuItem(new AxamlExternalContentViewModel(button.LinkURL, button.Name), button.IconPath, button.Name, button.ToolTip));
                                     break;
                                 default:
@@ -235,10 +305,13 @@ namespace Knossos.NET.ViewModels
                     MenuItems.Add(new MainViewMenuItem(FsoBuildsView, "avares://Knossos.NET/Assets/general/menu_engine.png", "Engine", "Download new Freespace Open engine builds"));
                 }
 
-                if (CustomLauncher.MenuDisplayNebulaLoginEntry && NebulaLoginVM != null)
+                if (CustomLauncher.UseNebulaServices && CustomLauncher.MenuDisplayNebulaLoginEntry && NebulaLoginVM != null)
                 {
                     MenuItems.Add(new MainViewMenuItem(NebulaLoginVM, "avares://Knossos.NET/Assets/general/menu_nebula.png", "Nebula", "Log in with your nebula account"));
                 }
+
+                if (CustomLauncher.DeveloperEnabled && DeveloperModView != null)
+                    MenuItems.Add(new MainViewMenuItem(DeveloperModView, "avares://Knossos.NET/Assets/general/menu_develop.png", "Develop", "Develop projects for the game"));
 
                 if (CustomLauncher.MenuDisplayCommunityEntry && CommunityView != null)
                 {
@@ -260,11 +333,11 @@ namespace Knossos.NET.ViewModels
                     MenuItems.Add(new MainViewMenuItem(TaskView, null, "Tasks", "Overview of current running tasks"));
                 }
 
-                //Without Home the default entry can be the last one, e.g. Tasks + a single custom button
-                if (MenuItems != null && MenuItems.Count() > defaultSelectedIndex && MenuItems[defaultSelectedIndex].vm != TaskView)
-                {
-                    SelectedMenuItem = MenuItems[defaultSelectedIndex];
-                }
+                var remembered = previous == null ? null : MenuItems.FirstOrDefault(item =>
+                    item.label == previous.label && item.vm.GetType() == previous.vm.GetType() &&
+                    (item.vm as CustomPropertiesPageViewModel)?.Page == (previous.vm as CustomPropertiesPageViewModel)?.Page);
+                SelectedMenuItem = remembered ?? (defaultSelectedIndex < MenuItems.Count
+                    ? MenuItems[defaultSelectedIndex] : MenuItems.FirstOrDefault());
             }));
         }
 
@@ -315,9 +388,17 @@ namespace Knossos.NET.ViewModels
         /// When the user clicks a sidebar menu item this code is called
         /// </summary>
         /// <param name="value"></param>
-        partial void OnSelectedMenuItemChanged(MainViewMenuItem? value)
+        partial void OnSelectedMenuItemChanged(MainViewMenuItem? oldValue, MainViewMenuItem? newValue)
         {
-            if (value != null)
+            if (restoringMenuSelection) return;
+            if (CurrentViewModel is CustomPropertiesPageViewModel previousPage && !previousPage.TryLeave())
+            {
+                restoringMenuSelection = true;
+                SelectedMenuItem = oldValue;
+                restoringMenuSelection = false;
+                return;
+            }
+            if (newValue != null || IsCustomTc)
             {
                 // Things to do on tab exit
                 if (InstalledModsView != null && CurrentViewModel == InstalledModsView) //Exiting the Play tab.
@@ -339,7 +420,14 @@ namespace Knossos.NET.ViewModels
                     CustomHomeVM.ViewClosed();
                 }
 
-                CurrentViewModel = value.vm;
+                CurrentViewModel = newValue?.vm;
+                if (customReloadPending)
+                {
+                    customReloadPending = false;
+                    Dispatcher.UIThread.Post(ReloadCustomConfiguration);
+                }
+                if (CurrentViewModel == null) return;
+                if (CurrentViewModel is CustomPropertiesPageViewModel embedded) embedded.Open();
 
                 //Run code when entering a new view
                 if (CurrentViewModel == InstalledModsView) //Play Tab
@@ -426,6 +514,7 @@ namespace Knossos.NET.ViewModels
             NebulaModsView?.ClearView();
             DeveloperModView?.ClearView();
             CustomHomeVM?.ClearInstalledVersions();
+            RefreshCustomProperties(CustomLauncher.ModID, installedChange: true);
         }
 
         /// <summary>
@@ -448,6 +537,7 @@ namespace Knossos.NET.ViewModels
             InstalledModsView?.AddMod(modJson);
             CustomHomeVM?.AddModVersion(modJson);
             DeveloperModView?.ModEditor?.RefreshLocalTargets();
+            RefreshCustomProperties(modJson.id, installedChange: true);
         }
 
         /// <summary>
@@ -475,6 +565,7 @@ namespace Knossos.NET.ViewModels
         {
             NebulaModsView?.AddMod(modJson);
             CustomHomeVM?.AddNebulaModVersion(modJson);
+            RefreshCustomProperties(modJson.id);
         }
 
         /// <summary>
@@ -494,6 +585,7 @@ namespace Knossos.NET.ViewModels
                     if (item.id == CustomLauncher.ModID)
                         CustomHomeVM?.AddNebulaModVersion(item);
                 }
+                RefreshCustomProperties(CustomLauncher.ModID);
             }
         }
 
@@ -501,6 +593,14 @@ namespace Knossos.NET.ViewModels
         /// Relay cancel order to the nebula modcard
         /// </summary>
         /// <param name="id"></param>
+        private void RefreshCustomProperties(string? modId, bool installedChange = false)
+        {
+            if (modId == null || modId != CustomLauncher.ModID ||
+                CurrentViewModel is not CustomPropertiesPageViewModel page) return;
+            if (page.Properties == null || installedChange && !page.Properties.Versions.IsApplying && page.TryLeave())
+                page.Open();
+        }
+
         public void CancelModInstall(string id)
         {
             NebulaModsView?.CancelModInstall(id);
@@ -525,6 +625,7 @@ namespace Knossos.NET.ViewModels
         {
             InstalledModsView?.RemoveModVersion(mod);
             CustomHomeVM?.InstalledVersionRemoved(mod);
+            RefreshCustomProperties(mod.id, installedChange: true);
         }
 
         /// <summary>

@@ -770,7 +770,7 @@ namespace Knossos.NET.Classes.Settings
         /// <summary>
         /// Values controlled by CustomLauncher.cs in single tc mode
         /// </summary>
-        private void SetCustomModeValues()
+        internal void SetCustomModeValues()
         {
             if (CustomLauncher.IsCustomMode)
             {

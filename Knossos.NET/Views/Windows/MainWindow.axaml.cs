@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Knossos.NET.ViewModels;
+using Knossos.NET.Classes.Settings;
 
 namespace Knossos.NET.Views
 {
@@ -26,6 +27,12 @@ namespace Knossos.NET.Views
                 this.Height = height.Value;
         }
 
+        internal void ApplyCustomConfiguration(bool resize)
+        {
+            if (DataContext is MainWindowViewModel model) model.ApplyCustomConfiguration();
+            if (resize) SetSize(CustomLauncher.WindowWidth, CustomLauncher.WindowHeight);
+        }
+
         protected override void OnClosing(WindowClosingEventArgs e)
         {
             // Everything that has to happen before the window goes away is synchronous and
@@ -36,6 +43,11 @@ namespace Knossos.NET.Views
             Knossos.Tts(string.Empty);
             DeveloperModsViewModel.Instance?.ModEditor?.FlushEdits();
             MainViewModel.Instance?.GlobalSettingsView?.CommitPendingChanges();
+            if (MainViewModel.Instance?.CurrentViewModel is CustomPropertiesPageViewModel { Properties: { } properties })
+            {
+                properties.SaveOptions();
+                properties.SaveIngameSettings(closing: false);
+            }
             Knossos.globalSettings.SaveSettingsOnAppClose();
             base.OnClosing(e);
         }
