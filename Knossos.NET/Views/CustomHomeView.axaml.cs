@@ -19,6 +19,11 @@ public partial class CustomHomeView : UserControl
     public CustomHomeView()
     {
         InitializeComponent();
+        SizeChanged += (_, _) =>
+        {
+            HomeActions.Classes.Set("compact", Bounds.Width < 640);
+            HomeActions.Classes.Set("narrow", Bounds.Width < 440);
+        };
 
         //Generate Link Buttons
         try

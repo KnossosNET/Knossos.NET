@@ -1,4 +1,5 @@
 ﻿using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using System.ComponentModel;
@@ -21,7 +22,8 @@ using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels
 {
-    public record MainViewMenuItem(ViewModelBase vm, string? iconRoute, string label, string tooltip, Geometry? Icon = null);
+    public record MainViewMenuItem(ViewModelBase vm, string? iconRoute, string label, string tooltip,
+        Geometry? Icon = null, TaskInfoButtonViewModel? TaskIndicator = null);
 
     public enum ModSortType
     {
@@ -68,8 +70,7 @@ namespace Knossos.NET.ViewModels
         internal CommunityViewModel? communityView;
         [ObservableProperty]
         internal DebugViewModel? debugView;
-        [ObservableProperty]
-        internal TaskInfoButtonViewModel? taskInfoButton;
+        private readonly TaskInfoButtonViewModel taskInfoButton;
         [ObservableProperty]
         internal bool isMenuOpen = true;
         [ObservableProperty]
@@ -78,10 +79,6 @@ namespace Knossos.NET.ViewModels
         private MainViewMenuItem? selectedMenuItem;
         [ObservableProperty]
         internal ViewModelBase? currentViewModel;
-        [ObservableProperty]
-        internal int taskButtomRow = 0;
-        [ObservableProperty]
-        internal int buttomListRow = 1;
 
         public string sharedSearch = string.Empty;
         public string LatestNightly = string.Empty;
@@ -96,7 +93,7 @@ namespace Knossos.NET.ViewModels
         {
             Instance = this;
             IsMenuOpen = Knossos.globalSettings.mainMenuOpen;
-            TaskInfoButton = new TaskInfoButtonViewModel(this.TaskView);
+            taskInfoButton = new TaskInfoButtonViewModel(TaskView);
             bool forceUpdate = false;
             foreach (var arg in Environment.GetCommandLineArgs())
             {
@@ -123,7 +120,6 @@ namespace Knossos.NET.ViewModels
             {
                 CustomHomeVM = new CustomHomeViewModel();
                 EnsureCustomViews(fromLibrary: false);
-                SetCustomTaskPlacement();
                 FillMenuItemsCustomMode(CustomLauncher.MenuTaskButtonAtTheEnd ? 0 : 1);
             }
             if (!Knossos.initIsComplete)
@@ -202,13 +198,8 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        private void SetCustomTaskPlacement()
-        {
-            var atEnd = CustomLauncher.MenuTaskButtonAtTheEnd;
-            TaskButtomRow = atEnd ? 1 : 0;
-            ButtomListRow = atEnd ? 0 : 1;
-            MainView.instance?.SetTaskPlacement(atEnd);
-        }
+        private MainViewMenuItem CreateTasksMenuItem() =>
+            new(TaskView, null, "Tasks", "Overview of current running tasks", TaskIndicator: taskInfoButton);
 
         internal void ReloadCustomConfiguration()
         {
@@ -235,7 +226,6 @@ namespace Knossos.NET.ViewModels
             var previous = SelectedMenuItem;
             SelectedMenuItem = null;
             EnsureCustomViews(fromLibrary: true);
-            SetCustomTaskPlacement();
             FillMenuItemsCustomMode(CustomLauncher.MenuTaskButtonAtTheEnd ? 0 : 1, previous);
             CustomHomeVM?.CheckBasePath();
             if (CustomHomeVM?.ShowBasePathSelector == true) ShowCustomHomeMenuItem();
@@ -261,7 +251,7 @@ namespace Knossos.NET.ViewModels
                 else
                 {
                     MenuItems = new ObservableCollection<MainViewMenuItem>{
-                        new MainViewMenuItem(TaskView, null, "Tasks", "Overview of current running tasks")
+                        CreateTasksMenuItem()
                     };
                 }
 
@@ -275,27 +265,17 @@ namespace Knossos.NET.ViewModels
                     MenuItems.Add(new MainViewMenuItem(InstalledModsView, "avares://Knossos.NET/Assets/general/menu_play.png", "Play", "View and run installed Freespace Open games and modifications"));
                 }
 
-                if (CustomLauncher.CustomMenuButtons != null && CustomLauncher.CustomMenuButtons.Any())
+                if (CustomLauncher.CustomMenuButtons is { } buttons && CustomHomeVM is { } home)
                 {
-                    foreach (var button in CustomLauncher.CustomMenuButtons)
+                    foreach (var button in buttons)
                     {
                         try
                         {
-                            switch (button.Type?.ToLowerInvariant())
-                            {
-                                case "htmlcontent":
-                                    MenuItems.Add(new MainViewMenuItem(new HtmlContentViewModel(CustomLauncher.ResolveAsset(button.LinkURL) ?? string.Empty), CustomLauncher.ResolveAsset(button.IconPath), button.Name, button.ToolTip));
-                                    break;
-                                case "axamlcontent" when !CustomLauncher.IsPackaged:
-                                    MenuItems.Add(new MainViewMenuItem(new AxamlExternalContentViewModel(button.LinkURL, button.Name), button.IconPath, button.Name, button.ToolTip));
-                                    break;
-                                default:
-                                    throw new NotImplementedException("button type: " + button.Type + " is not supported.");
-                            }
+                            MenuItems.Add(CreateCustomMenuItem(button, home));
                         }
                         catch (Exception ex)
                         {
-                            Log.Add(Log.LogSeverity.Error, "MainWindowViewModel.FillMenuItemsCustomMode()", ex);
+                            Log.Add(Log.LogSeverity.Error, nameof(FillMenuItemsCustomMode), ex);
                         }
                     }
                 }
@@ -330,7 +310,7 @@ namespace Knossos.NET.ViewModels
 
                 if (CustomLauncher.MenuTaskButtonAtTheEnd)
                 {
-                    MenuItems.Add(new MainViewMenuItem(TaskView, null, "Tasks", "Overview of current running tasks"));
+                    MenuItems.Add(CreateTasksMenuItem());
                 }
 
                 var remembered = previous == null ? null : MenuItems.FirstOrDefault(item =>
@@ -341,11 +321,37 @@ namespace Knossos.NET.ViewModels
             }));
         }
 
+        internal static MainViewMenuItem CreateCustomMenuItem(CustomMenuButton button, CustomHomeViewModel home)
+        {
+            switch (button.Type?.Trim().ToLowerInvariant())
+            {
+                case "htmlcontent":
+                    return new MainViewMenuItem(new HtmlContentViewModel(CustomLauncher.ResolveAsset(button.LinkURL) ?? string.Empty),
+                        CustomLauncher.ResolveAsset(button.IconPath), button.Name, button.ToolTip);
+                case "axamlcontent" when !CustomLauncher.IsPackaged:
+                    return new MainViewMenuItem(new AxamlExternalContentViewModel(button.LinkURL, button.Name),
+                        button.IconPath, button.Name, button.ToolTip);
+                case "modproperties":
+                    if (CustomPropertiesNavigation.Parse(button.Page) is not { } page)
+                        throw new ArgumentException($"Unknown Mod Properties page '{button.Page}'.", nameof(button));
+
+                    var (label, iconKey) = CustomPropertiesNavigation.Describe(page);
+                    var iconPath = string.IsNullOrWhiteSpace(button.IconPath) ? null : CustomLauncher.ResolveAsset(button.IconPath);
+                    var icon = iconPath == null && Application.Current?.TryFindResource(iconKey, out var resource) == true
+                        ? resource as Geometry : null;
+                    return new MainViewMenuItem(new CustomPropertiesPageViewModel(home, page), iconPath,
+                        string.IsNullOrWhiteSpace(button.Name) ? label : button.Name,
+                        string.IsNullOrWhiteSpace(button.ToolTip) ? label : button.ToolTip, icon);
+                default:
+                    throw new NotSupportedException($"Menu button type '{button.Type}' is not supported.");
+            }
+        }
+
         private void FillMenuItemsNormalMode(int defaultSelectedIndex)
         {
             Dispatcher.UIThread.Invoke(new Action(() => {
                 MenuItems = new ObservableCollection<MainViewMenuItem>{
-                    new MainViewMenuItem(TaskView, null, "Tasks", "Overview of current running tasks"),
+                    CreateTasksMenuItem(),
                     new MainViewMenuItem(InstalledModsView!, "avares://Knossos.NET/Assets/general/menu_play.png", "Play", "View and run installed Freepsace Open games and modifications"),
                     new MainViewMenuItem(FreespaceView!, "avares://Knossos.NET/Assets/general/menu_fs.png", "Freespace", "Quick and simple access to Freespace 2 content and improved graphics mods. Also list story relevant and Freespace multiplayer mods."),
                     new MainViewMenuItem(NebulaModsView!, "avares://Knossos.NET/Assets/general/menu_explore.png", "Explore", "Search and install Freespace Open games and modifications"),

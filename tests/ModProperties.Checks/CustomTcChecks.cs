@@ -1,10 +1,15 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
+using Knossos.NET.Controls;
 using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Templates.Tasks;
+using Knossos.NET.Views.Templates.Tasks;
 using Knossos.NET.Views;
 using System.Text.Json;
 using static Knossos.NET.ViewModels.ModPropertiesViewModel;
@@ -103,22 +108,69 @@ static partial class Program
         Check(DeveloperModsViewModel.IsScopedDlc(dlc, tc.id) && !DeveloperModsViewModel.IsScopedDlc(tc, tc.id)
             && !DeveloperModsViewModel.IsScopedDlc(dlc, "different-tc"), "DLC-only Develop filters by type and parent TC");
 
-        var home = new CustomHomeViewModel { WelcomeHtml = null, Installed = true };
+        var tasks = new TaskViewModel();
+        tasks.ShowButtons(false);
+        tasks.AddMessageTask("Startup checks complete!");
+        tasks.AddMessageTask("An update is available!");
+        var home = new CustomHomeViewModel
+        {
+            WelcomeHtml = null, Installed = true, TaskVM = tasks, IsUpdateReady = true
+        };
+        home.VersionItems.Add("1.1.1");
         var homeView = new CustomHomeView { DataContext = home };
-        var window = new Window { Width = 680, Height = 540, Content = homeView };
+        homeView.DataTemplates.Add(new Knossos.NET.ViewLocator());
+        var window = new Window { Width = 960, Height = 600, Content = homeView };
         window.Show();
         Pump();
-        Check(homeView.Classes.Contains("Futuristic") && homeView.FindControl<Button>("ButtonDetails")!.IsEffectivelyVisible,
-            "the Futuristic home shows its installed Properties actions");
+        var gameVersion = homeView.FindControl<StackPanel>("VersionActions")!;
+        var homeTasks = homeView.FindControl<Border>("HomeTasks")!;
+        var launchActions = homeView.FindControl<StackPanel>("LaunchActions")!;
+        var play = homeView.FindControl<Button>("ButtonLaunch")!;
+        var advancedOptions = homeView.FindControl<Button>("ButtonLaunchAdvanced")!;
+        var update = homeView.FindControl<Button>("ButtonUpdate")!;
+        var modify = homeView.FindControl<Button>("ButtonModify")!;
+        var version = homeView.FindControl<ComboBox>("VersionSelector")!;
+        var delete = homeView.FindControl<Button>("DeleteVersionButton")!;
+        var about = homeView.FindControl<Button>("ButtonDetails")!;
+        var advanced = homeView.FindControl<Button>("ButtonSettings")!;
+        Point Position(Control control) => control.TranslatePoint(default, homeView)!.Value;
+
+        Check(homeView.Classes.Contains("Futuristic") && Position(gameVersion).X < Position(homeTasks).X
+            && Position(homeTasks).X < Position(launchActions).X && homeTasks.GetVisualDescendants().OfType<TaskView>().Any()
+            && homeTasks.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Startup checks complete!"),
+            "Desktop Home lays out the version controls, shared task panel, and launch actions from left to right");
+        Check(Equals(delete.Content, "✕") && Position(delete).X < Position(version).X &&
+            Position(about).Y > Position(version).Y && Position(advanced).Y == Position(about).Y &&
+            Equals(about.Content, "About") && Equals(advanced.Content, "Advanced"),
+            "the left group places the delete X beside the selector and About and Advanced below it");
+        Check(Equals(play.Content, "Play") && advancedOptions.Flyout != null &&
+            Position(play).Y < Position(advancedOptions).Y && Position(advancedOptions).Y < Position(update).Y &&
+            update.IsEffectivelyVisible && !modify.IsEffectivelyVisible,
+            "the right group puts Play above Advanced Options and the available Update action");
         Check(!homeView.FindControl<Button>("ButtonLocalFiles")!.IsEffectivelyVisible,
             "new Home shortcuts are opt-in");
-        Check(homeView.FindControl<Button>("ButtonLaunch")!.Bounds.Width > 0, "Home actions fit a compact Desktop window");
         using (var frame = window.CaptureRenderedFrame())
             frame?.Save(Path.Combine(output, "custom-tc-home.png"), PngBitmapEncoderOptions.Default);
+
+        home.IsUpdateReady = false;
+        window.Width = 680;
+        Pump();
+        Check(Grid.GetColumn(homeTasks) == 1 && homeTasks.Bounds.Width > 0
+            && !update.IsEffectivelyVisible && modify.IsEffectivelyVisible
+            && Position(advancedOptions).Y < Position(modify).Y,
+            "compact Desktop Home keeps the tasks centered and shows Modify below Advanced Options");
+
+        window.Width = 420;
+        Pump();
+        Check(Grid.GetRow(homeTasks) == 2 && Grid.GetColumnSpan(homeTasks) == 3 &&
+            Position(homeTasks).Y > Position(launchActions).Y &&
+            Position(launchActions).X + launchActions.Bounds.Width <= homeView.Bounds.Width,
+            "narrow Home stacks its controls and keeps the task panel within the view");
         window.Close();
 
         var model = new ModPropertiesViewModel(tc, menuPageEntry: MenuPageEntry.Information, catalog: new Catalog());
-        var embedded = new CustomPropertiesPageViewModel(home, MenuPageEntry.Information) { Properties = model };
+        var embedded = CustomTcPropertiesMenuChecks(home);
+        embedded.Properties = model;
         var embeddedView = new CustomPropertiesPageView { DataContext = embedded };
         window = new Window { Width = 720, Height = 540, Content = embeddedView };
         window.Show();
@@ -134,5 +186,96 @@ static partial class Program
         model.CloseModalCommand.Execute(null);
         Check(embedded.TryLeave(), "embedded Properties can be left after the overlay closes");
         window.Close();
+        CustomTcTaskMenuChecks(output);
+    }
+
+    static CustomPropertiesPageViewModel CustomTcPropertiesMenuChecks(CustomHomeViewModel home)
+    {
+        var profile = JsonSerializer.Deserialize<CustomLauncherData>("""
+            {
+              "CustomMenuButtons": [
+                { "Type": "ModProperties", "Page": "Information" },
+                { "Type": "ModProperties", "Page": "Versions" },
+                { "Type": "ModProperties", "Page": "DLC" },
+                { "Type": "ModProperties", "Page": "LaunchOptions" },
+                { "Type": "ModProperties", "Page": "IngameSettings" },
+                { "Type": "ModProperties", "Page": "LocalFiles" }
+              ]
+            }
+            """)!;
+        var menu = profile.CustomMenuButtons!.Select(button => MainViewModel.CreateCustomMenuItem(button, home)).ToArray();
+        var pages = menu.Select(item => (item.vm as CustomPropertiesPageViewModel)?.Page);
+        Check(pages.SequenceEqual(new MenuPageEntry?[]
+            {
+                MenuPageEntry.Information, MenuPageEntry.Versions, MenuPageEntry.DLC,
+                MenuPageEntry.Options, MenuPageEntry.IngameSettings, MenuPageEntry.Files
+            }),
+            "all six ModProperties entries in launcher JSON create their embedded menu pages in order");
+        Check(menu.Select(item => item.label).SequenceEqual(new[]
+            {
+                "Information", "Versions & Packages", "DLC", "Launch Options", "Ingame Settings", "Local Files"
+            }) && menu.All(item => item.Icon != null && item.tooltip == item.label),
+            "ModProperties entries use their page labels and icons when the JSON omits overrides");
+
+        var customPage = MainViewModel.CreateCustomMenuItem(new CustomMenuButton
+        {
+            Type = "ModProperties", Page = "DLC", Name = "Mission packs", ToolTip = "Manage missions",
+            IconPath = "avares://Knossos.NET/Assets/general/menu_home.png"
+        }, home);
+        Check(customPage.vm is CustomPropertiesPageViewModel { Page: MenuPageEntry.DLC } &&
+            customPage.label == "Mission packs" && customPage.tooltip == "Manage missions" &&
+            customPage.iconRoute?.EndsWith("menu_home.png", StringComparison.Ordinal) == true && customPage.Icon == null,
+            "a Properties menu entry keeps its configured label, tooltip and icon");
+
+        return (CustomPropertiesPageViewModel)menu[0].vm;
+    }
+
+    static void CustomTcTaskMenuChecks(string output)
+    {
+        var originalView = MainView.instance;
+        var indicator = new TaskInfoButtonViewModel { TaskNumber = 2, Animate = false };
+        var taskEntry = new MainViewMenuItem(new TaskViewModel(), null, "Tasks", "Running tasks", TaskIndicator: indicator);
+        var homeEntry = new MainViewMenuItem(new CustomHomeViewModel(), "avares://Knossos.NET/Assets/general/menu_home.png", "Home", "Home");
+        var view = new MainView();
+        var menu = view.FindControl<ListBox>("ButtomList")!;
+        var host = new Window { Width = 680, Height = 480, Content = view };
+
+        try
+        {
+            view.Classes.Add("CustomTc");
+            host.Show();
+            foreach (var taskAtEnd in new[] { false, true })
+            {
+                menu.SelectedItem = null;
+                menu.ItemsSource = taskAtEnd ? new[] { homeEntry, taskEntry } : new[] { taskEntry, homeEntry };
+                Pump();
+                var row = (ListBoxItem)menu.ContainerFromItem(taskEntry)!;
+                var badge = row.GetVisualDescendants().OfType<TaskInfoButtonView>().Single();
+                var badgeImage = badge.GetVisualDescendants().OfType<AnimatedImage>().Single();
+                var count = badge.GetVisualDescendants().OfType<TextBlock>().Single();
+                var pointer = badge.TranslatePoint(new Point(badge.Bounds.Width / 2, badge.Bounds.Height / 2), host)!.Value;
+
+                host.MouseMove(pointer);
+                Pump();
+                Check(row.IsPointerOver && badgeImage.IsEffectivelyVisible && badgeImage.Source != null && badgeImage.Bounds.Width >= 40 && count.Text == "2",
+                    "the task icon and count stay visible over the sidebar hover highlight");
+
+                host.MouseDown(pointer, MouseButton.Left);
+                host.MouseUp(pointer, MouseButton.Left);
+                host.MouseMove(new Point(80, 16));
+                Pump();
+                Check(ReferenceEquals(menu.SelectedItem, taskEntry) && row.IsSelected &&
+                    badgeImage.IsEffectivelyVisible && badgeImage.Source != null && count.Text == "2",
+                    "the task icon and count stay visible when their row is selected");
+            }
+
+            using var frame = host.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(output, "custom-tc-task-menu.png"), PngBitmapEncoderOptions.Default);
+        }
+        finally
+        {
+            host.Close();
+            MainView.instance = originalView;
+        }
     }
 }

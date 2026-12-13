@@ -99,10 +99,7 @@ namespace Knossos.NET
             };
 
             if (CustomLauncher.IsCustomMode)
-            {
                 (desktop.MainWindow as MainWindow)?.ApplyCustomConfiguration(resize: true);
-                MainView.instance?.SetTaskPlacement(CustomLauncher.MenuTaskButtonAtTheEnd);
-            }
             desktop.MainWindow.Show();
         }
 

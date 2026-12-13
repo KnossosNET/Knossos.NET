@@ -40,55 +40,115 @@
                             IsVisible="{Binding ChangeBasePathButtonVisible}"/>
                 </StackPanel>
             </Border>
-            <Border Grid.Row="2" Classes="surface" Margin="16" Padding="12" IsVisible="{Binding !ShowBasePathSelector}">
-                <StackPanel Spacing="8">
-                    <ContentControl Content="{Binding TaskVM}" MaxHeight="112" VerticalContentAlignment="Stretch"/>
-                    <StackPanel IsVisible="{Binding Installed}" Spacing="4">
-                        <WrapPanel ItemSpacing="6" LineSpacing="6">
-                            <ComboBox ItemsSource="{Binding VersionItems}" SelectedIndex="{Binding ActiveVersionIndex}"
-                                      MinWidth="132" AutomationProperties.Name="Installed game version"/>
-                            <Button Classes="play" x:Name="ButtonLaunch" Content="Launch" Command="{Binding HardcodedButtonCommand}" CommandParameter="play"/>
-                            <Button x:Name="ButtonLaunchAdvanced" Content="Launch variants" ToolTip.Tip="Launch variants">
-                                <Button.Flyout>
-                                    <Flyout Placement="Left">
-                                        <StackPanel>
-                                            <Button Name="ButtonPlayVR" Command="{Binding HardcodedButtonCommand}" CommandParameter="playvr" Content="Play in VR" HorizontalAlignment="Stretch"/>
-                                            <Button Name="ButtonFred2" Command="{Binding HardcodedButtonCommand}" CommandParameter="fred2" Content="Fred2" HorizontalAlignment="Stretch"/>
-                                            <Button Name="ButtonQtFred" Command="{Binding HardcodedButtonCommand}" CommandParameter="qtfred" Content="QtFred" HorizontalAlignment="Stretch" IsVisible="{Binding IsQtFredAvailable}"/>
-                                            <Button Name="ButtonDebug" Command="{Binding HardcodedButtonCommand}" CommandParameter="debug" Content="FSO Debug" HorizontalAlignment="Stretch"/>
-                                            <Button Name="ButtonFred2Debug" Command="{Binding HardcodedButtonCommand}" CommandParameter="fred2debug" Content="Fred2 Debug" HorizontalAlignment="Stretch"/>
-                                            <Button Name="ButtonQtFredDebug" Command="{Binding HardcodedButtonCommand}" CommandParameter="qtfreddebug" Content="QtFred Debug" HorizontalAlignment="Stretch" IsVisible="{Binding IsQtFredDebugAvailable}"/>
-                                            <Button Name="ButtonLogFile" Command="{Binding HardcodedButtonCommand}" CommandParameter="logfile" Content="Open Logfile" HorizontalAlignment="Stretch"/>
-                                        </StackPanel>
-                                    </Flyout>
-                                </Button.Flyout>
-                            </Button>
-                            <Button x:Name="ButtonModify" Content="Versions &amp; Packages" Command="{Binding HardcodedButtonCommand}"
-                                    CommandParameter="modify" IsVisible="{Binding !IsUpdateReady}" IsEnabled="{Binding NebulaServices}"/>
-                            <Button Classes="accent" x:Name="ButtonUpdate" Content="Download Update" Command="{Binding HardcodedButtonCommand}"
-                                    CommandParameter="update" IsVisible="{Binding IsUpdateReady}" IsEnabled="{Binding NebulaServices}"/>
-                            <Button Classes="danger" Content="Delete version" Command="{Binding HardcodedButtonCommand}"
-                                    CommandParameter="delete" IsVisible="{Binding NebulaServices}"/>
-                        </WrapPanel>
-                        <WrapPanel ItemSpacing="6" LineSpacing="6">
-                            <Button x:Name="ButtonDetails" Content="Information" Command="{Binding HardcodedButtonCommand}" CommandParameter="details"/>
-                            <Button x:Name="ButtonSettings" Content="Launch Options" Command="{Binding HardcodedButtonCommand}" CommandParameter="settings"/>
-                            <Button x:Name="ButtonLocalFiles" Content="Local Files" Command="{Binding HardcodedButtonCommand}" CommandParameter="localfiles" IsVisible="False"/>
-                            <Button x:Name="ButtonIngameSettings" Content="Ingame Settings" Command="{Binding HardcodedButtonCommand}" CommandParameter="ingamesettings" IsVisible="False"/>
-                            <Button x:Name="ButtonDlc" Content="DLC" Command="{Binding HardcodedButtonCommand}" CommandParameter="dlc" IsVisible="False"/>
-                        </WrapPanel>
+            <Grid x:Name="HomeActions" Grid.Row="2" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto"
+                  IsVisible="{Binding !ShowBasePathSelector}">
+                <Grid.Styles>
+                    <Style Selector="Grid#HomeActions">
+                        <Setter Property="Margin" Value="24,0,24,16"/>
+                        <Setter Property="ColumnSpacing" Value="16"/>
+                    </Style>
+                    <Style Selector="Border#HomeTasks">
+                        <Setter Property="Grid.Column" Value="1"/>
+                    </Style>
+                    <Style Selector="StackPanel#LaunchActions">
+                        <Setter Property="Grid.Column" Value="2"/>
+                    </Style>
+                    <Style Selector="Grid.compact > Border#HomeTasks">
+                        <Setter Property="Grid.Row" Value="1"/>
+                        <Setter Property="Grid.Column" Value="0"/>
+                        <Setter Property="Grid.ColumnSpan" Value="3"/>
+                        <Setter Property="Margin" Value="0,12,0,0"/>
+                    </Style>
+                    <Style Selector="Grid#HomeActions.narrow">
+                        <Setter Property="Margin" Value="12,0,12,12"/>
+                        <Setter Property="ColumnSpacing" Value="0"/>
+                    </Style>
+                    <Style Selector="Grid.narrow > StackPanel#VersionActions">
+                        <Setter Property="Grid.ColumnSpan" Value="3"/>
+                    </Style>
+                    <Style Selector="Grid.narrow > StackPanel#LaunchActions">
+                        <Setter Property="Grid.Row" Value="1"/>
+                        <Setter Property="Grid.Column" Value="0"/>
+                        <Setter Property="Grid.ColumnSpan" Value="3"/>
+                        <Setter Property="Margin" Value="0,8,0,0"/>
+                    </Style>
+                    <Style Selector="Grid.narrow > Border#HomeTasks">
+                        <Setter Property="Grid.Row" Value="2"/>
+                    </Style>
+                </Grid.Styles>
+
+                <StackPanel x:Name="VersionActions" Width="208" Spacing="6" HorizontalAlignment="Left"
+                            VerticalAlignment="Center" IsVisible="{Binding Installed}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <Button x:Name="DeleteVersionButton" Classes="danger" Content="✕" Width="36" Margin="0,0,6,0"
+                                Padding="0" HorizontalContentAlignment="Center" Command="{Binding HardcodedButtonCommand}"
+                                CommandParameter="delete" IsVisible="{Binding NebulaServices}"
+                                ToolTip.Tip="Delete this version" AutomationProperties.Name="Delete this version"/>
+                        <ComboBox x:Name="VersionSelector" Grid.Column="1" ItemsSource="{Binding VersionItems}"
+                                  SelectedIndex="{Binding ActiveVersionIndex}" HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Center" AutomationProperties.Name="Installed game version"/>
+                    </Grid>
+                    <WrapPanel ItemSpacing="6" LineSpacing="6">
+                        <Button Classes="accent" x:Name="ButtonDetails" Content="About" Command="{Binding HardcodedButtonCommand}" CommandParameter="details"/>
+                        <Button x:Name="ButtonSettings" Content="Advanced" Command="{Binding HardcodedButtonCommand}" CommandParameter="settings"
+                                ToolTip.Tip="Launch Options"/>
+                        <Button x:Name="ButtonLocalFiles" Content="Local Files" Command="{Binding HardcodedButtonCommand}" CommandParameter="localfiles" IsVisible="False"/>
+                        <Button x:Name="ButtonIngameSettings" Content="Ingame Settings" Command="{Binding HardcodedButtonCommand}" CommandParameter="ingamesettings" IsVisible="False"/>
+                        <Button x:Name="ButtonDlc" Content="DLC" Command="{Binding HardcodedButtonCommand}" CommandParameter="dlc" IsVisible="False"/>
+                    </WrapPanel>
+                </StackPanel>
+
+                <Border x:Name="HomeTasks" Classes="surface" MaxHeight="120" VerticalAlignment="Center"
+                        IsVisible="{Binding TaskVM, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <ContentControl Content="{Binding TaskVM}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                        <ContentControl.DataTemplates>
+                            <DataTemplate DataType="vm:TaskViewModel"><v:TaskView/></DataTemplate>
+                        </ContentControl.DataTemplates>
+                    </ContentControl>
+                </Border>
+
+                <StackPanel x:Name="LaunchActions" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel MinWidth="168" Spacing="6" IsVisible="{Binding Installed}">
+                        <Button Classes="play" x:Name="ButtonLaunch" Content="Play" Height="52" FontSize="24"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Command="{Binding HardcodedButtonCommand}" CommandParameter="play"/>
+                        <Button x:Name="ButtonLaunchAdvanced" Content="Advanced Options" ToolTip.Tip="Advanced Options"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                            <Button.Flyout>
+                                <Flyout Placement="Left">
+                                    <StackPanel Classes="Futuristic" Spacing="4">
+                                        <Button Name="ButtonPlayVR" Command="{Binding HardcodedButtonCommand}" CommandParameter="playvr" Content="Play in VR" HorizontalAlignment="Stretch"/>
+                                        <Button Name="ButtonFred2" Command="{Binding HardcodedButtonCommand}" CommandParameter="fred2" Content="Fred2" HorizontalAlignment="Stretch"/>
+                                        <Button Name="ButtonQtFred" Command="{Binding HardcodedButtonCommand}" CommandParameter="qtfred" Content="QtFred" HorizontalAlignment="Stretch" IsVisible="{Binding IsQtFredAvailable}"/>
+                                        <Button Name="ButtonDebug" Command="{Binding HardcodedButtonCommand}" CommandParameter="debug" Content="FSO Debug" HorizontalAlignment="Stretch"/>
+                                        <Button Name="ButtonFred2Debug" Command="{Binding HardcodedButtonCommand}" CommandParameter="fred2debug" Content="Fred2 Debug" HorizontalAlignment="Stretch"/>
+                                        <Button Name="ButtonQtFredDebug" Command="{Binding HardcodedButtonCommand}" CommandParameter="qtfreddebug" Content="QtFred Debug" HorizontalAlignment="Stretch" IsVisible="{Binding IsQtFredDebugAvailable}"/>
+                                        <Button Name="ButtonLogFile" Command="{Binding HardcodedButtonCommand}" CommandParameter="logfile" Content="Open Logfile" HorizontalAlignment="Stretch"/>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button Classes="accent" x:Name="ButtonModify" Content="Modify"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding HardcodedButtonCommand}"
+                                CommandParameter="modify" IsVisible="{Binding !IsUpdateReady}" IsEnabled="{Binding NebulaServices}"/>
+                        <Button Classes="accent" x:Name="ButtonUpdate" Content="Update"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding HardcodedButtonCommand}"
+                                CommandParameter="update" IsVisible="{Binding IsUpdateReady}" IsEnabled="{Binding NebulaServices}"/>
                     </StackPanel>
                     <StackPanel IsVisible="{Binding NebulaServices}">
-                        <WrapPanel IsVisible="{Binding !Installed}" ItemSpacing="6" LineSpacing="6">
-                            <Button Classes="accent" x:Name="ButtonInstall" Content="Install" Command="{Binding HardcodedButtonCommand}" CommandParameter="install"
+                        <StackPanel MinWidth="168" Spacing="6" IsVisible="{Binding !Installed}">
+                            <Button Classes="accent" x:Name="ButtonInstall" Content="Install" Height="52" FontSize="24"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding HardcodedButtonCommand}" CommandParameter="install"
                                     IsVisible="{Binding !Installing}" IsEnabled="{Binding NebulaVersionsAvailable}"/>
-                            <Button x:Name="ButtonInfo" Content="Information" Command="{Binding HardcodedButtonCommand}" CommandParameter="details"
-                                IsVisible="{Binding !Installing}" IsEnabled="{Binding NebulaVersionsAvailable}"/>
-                        <Button Classes="danger" Content="Cancel" Command="{Binding HardcodedButtonCommand}" CommandParameter="cancel" IsVisible="{Binding Installing}"/>
-                        </WrapPanel>
+                            <Button x:Name="ButtonInfo" Content="More Info" Command="{Binding HardcodedButtonCommand}" CommandParameter="details"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    IsVisible="{Binding !Installing}" IsEnabled="{Binding NebulaVersionsAvailable}"/>
+                            <Button Classes="danger" Content="Cancel" Command="{Binding HardcodedButtonCommand}" CommandParameter="cancel"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="{Binding Installing}"/>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
-            </Border>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

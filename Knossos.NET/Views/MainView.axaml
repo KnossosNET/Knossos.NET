@@ -7,6 +7,7 @@
 			 xmlns:vm="using:Knossos.NET.ViewModels"
 			 x:DataType="vm:MainViewModel"
 			 xmlns:v="using:Knossos.NET.Views.Templates.Tasks"
+             xmlns:tasks="using:Knossos.NET.ViewModels.Templates.Tasks"
              xmlns:views="using:Knossos.NET.Views"
 			 Classes.CustomTc="{Binding IsCustomTc}"
 			 xmlns:cvt="clr-namespace:Knossos.NET.Converters;assembly=Knossos.NET">
@@ -49,27 +50,32 @@
 								</Button>
 							</WrapPanel>
 						</Grid>
-						<Grid RowDefinitions="Auto, Auto">
-							<v:TaskInfoButtonView Name="TaskButtom" ZIndex="0" Margin="9,0,0,0" Grid.Row="{Binding TaskButtomRow}" Width="40" Height="45" HorizontalAlignment="Left" Content="{Binding TaskInfoButton}"/>
-							<ListBox Classes="launcherNavigation" Name="ButtomList" ZIndex="1" Background="Transparent" Grid.Row="{Binding ButtomListRow}" Margin="2, -45, -100, 0" Padding="0" ItemsSource="{Binding MenuItems}" SelectedItem="{Binding SelectedMenuItem}">
-								<ListBox.Styles>
-									<Style Selector="ListBoxItem">
-										<Setter Property="Padding" Value="12 8"></Setter>
-									</Style>
-								</ListBox.Styles>
-								<ListBox.ItemTemplate>
-									<DataTemplate DataType="{x:Type vm:MainViewMenuItem}">
-										<StackPanel Height="29" Spacing="18" Orientation="Horizontal" ToolTip.Tip="{Binding tooltip}">
-											<Grid Width="30">
-                                                <Image Width="30" Source="{Binding iconRoute, Converter={StaticResource iconImageConverter}}"/>
-                                                <PathIcon Width="19" Height="19" Data="{Binding Icon}" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"/>
-                                            </Grid>
-											<TextBlock VerticalAlignment="Center" Text="{Binding label}"/>
-										</StackPanel>
-									</DataTemplate>
-								</ListBox.ItemTemplate>
-							</ListBox>
-						</Grid>
+                        <ListBox Classes="launcherNavigation" Name="ButtomList" Background="Transparent"
+                                 Margin="2,0,-100,0" Padding="0" ItemsSource="{Binding MenuItems}" SelectedItem="{Binding SelectedMenuItem}">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="Padding" Value="7,0,12,0"/>
+                                </Style>
+                            </ListBox.Styles>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="vm:MainViewMenuItem">
+                                    <StackPanel Height="45" Spacing="13" Orientation="Horizontal" ToolTip.Tip="{Binding tooltip}">
+                                        <Grid Width="40">
+                                            <Image Width="30" Height="29" Source="{Binding iconRoute, Converter={StaticResource iconImageConverter}}"/>
+                                            <PathIcon Width="19" Height="19" Data="{Binding Icon}" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                                            <ContentControl Content="{Binding TaskIndicator}" IsHitTestVisible="False"
+                                                            IsVisible="{Binding TaskIndicator, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                                                <ContentControl.ContentTemplate>
+                                                    <DataTemplate DataType="tasks:TaskInfoButtonViewModel"><v:TaskInfoButtonView/></DataTemplate>
+                                                </ContentControl.ContentTemplate>
+                                            </ContentControl>
+                                        </Grid>
+                                        <TextBlock VerticalAlignment="Center" Text="{Binding label}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
 					</StackPanel>
 				</ScrollViewer>
 			</SplitView.Pane>
