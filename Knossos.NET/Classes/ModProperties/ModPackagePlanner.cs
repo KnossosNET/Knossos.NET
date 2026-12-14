@@ -6,6 +6,7 @@ using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -141,7 +142,7 @@ namespace Knossos.NET.Classes.ModProperties
         }
     }
 
-    /// <summary>Preserves the legacy candidate/filter rules while following selected packages only.</summary>
+    /// <summary>Resolves one compatible release per mod ID while following selected packages.</summary>
     public sealed class ModPackagePlanner
     {
         private readonly ModPackageCatalog catalog;
@@ -150,47 +151,276 @@ namespace Knossos.NET.Classes.ModProperties
         private readonly bool developer;
         private readonly ModPackagePlanCache cache;
         private readonly Dictionary<string, ModPackagePlanNode> nodes = new();
-        private readonly Dictionary<string, string> processed = new();
         public List<string> Errors { get; } = new();
         public IReadOnlyCollection<ModPackagePlanNode> Nodes => nodes.Values;
         public ModPackagePlanner(ModPackageCatalog catalog, IReadOnlyDictionary<string, bool> preferences,
             bool developer, Action<ModPackageSelectionViewModel> changed, ModPackagePlanCache? cache = null)
         { this.catalog = catalog; this.preferences = preferences; this.developer = developer; this.changed = changed; this.cache = cache ?? new(); }
 
+        private sealed record Requirement(ModPackagePlanNode Parent, string Package, ModDependency Dependency)
+        {
+            public string Origin => "Required by " + Parent.Mod.title + " / " + Package;
+        }
+
+        private sealed record Decision(string Id, IAsyncEnumerator<Mod?> Candidates)
+        {
+            public HashSet<string> FailedAlongside { get; } = new(StringComparer.Ordinal);
+        }
+
+        private sealed record ResolutionFailure(string Message, HashSet<string> Contributors);
+
         public async Task<ModPackagePlanNode> BuildAsync(Mod source, CancellationToken token)
         {
-            var root = await CreateNodeAsync(source, true, token);
-            if (root.Engine)
+            var decisions = new List<Decision>();
+            Errors.Clear();
+            try
             {
-                if (root.Packages.Count == 0) Errors.Add("This build has no packages compatible with your operating system and processor.");
-                return root;
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    nodes.Clear();
+                    var root = await CreateNodeAsync(source, true, token);
+                    if (root.Engine)
+                    {
+                        if (root.Packages.Count == 0) Errors.Add("This build has no packages compatible with your operating system and processor.");
+                        return root;
+                    }
+
+                    var error = await ResolveAsync(root, decisions, token);
+                    if (error == null) return root;
+
+                    // Replay the selected prefix using cached metadata. Any packages and edges
+                    // introduced by a rejected release are rebuilt from the remaining choices.
+                    while (decisions.Count > 0)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var last = decisions[^1];
+                        if (error.Contributors.Contains(last.Id))
+                        {
+                            last.FailedAlongside.UnionWith(error.Contributors);
+                            if (await last.Candidates.MoveNextAsync()) break;
+                            error.Contributors.UnionWith(last.FailedAlongside);
+                        }
+                        decisions.RemoveAt(decisions.Count - 1);
+                        await last.Candidates.DisposeAsync();
+                    }
+                    if (decisions.Count == 0)
+                    {
+                        Errors.Add(error.Message);
+                        return root;
+                    }
+                }
             }
-            // A shared node may gain a forced package from a later branch. Revisit it until stable.
-            for (var pass = 0; pass < 256; pass++)
+            finally
+            {
+                foreach (var decision in decisions)
+                    await decision.Candidates.DisposeAsync();
+            }
+        }
+
+        private async Task<ResolutionFailure?> ResolveAsync(ModPackagePlanNode root, List<Decision> decisions, CancellationToken token)
+        {
+            var requirements = new Dictionary<string, List<Requirement>>(StringComparer.Ordinal);
+            var skipped = new HashSet<string>(StringComparer.Ordinal);
+            var expanded = new HashSet<(ModPackagePlanNode Node, ModPackageSelectionViewModel? Package)>();
+            var work = new Queue<ModPackagePlanNode>();
+            var pending = new Queue<string>();
+            var decisionIndex = 0;
+            work.Enqueue(root);
+
+            while (work.Count > 0 || pending.Count > 0)
             {
                 token.ThrowIfCancellationRequested();
-                var pending = nodes.Values.FirstOrDefault(n => !processed.TryGetValue(ModPackageCatalog.Key(n.Mod), out var previous) || previous != Signature(n));
-                if (pending == null) return root;
-                processed[ModPackageCatalog.Key(pending.Mod)] = Signature(pending);
-                await ExpandAsync(pending, token);
+                if (work.TryDequeue(out var node))
+                {
+                    if (node.Mod.modSettings.customDependencies is { } custom)
+                    {
+                        if (expanded.Add((node, null)))
+                            foreach (var dependency in custom)
+                                if (Register(new Requirement(node, "custom dependencies", dependency)) is { } error)
+                                    return error;
+                    }
+                    else
+                    {
+                        foreach (var package in node.Packages)
+                            if (package.IsSelected && package.Package.dependencies is { Length: > 0 } dependencies && expanded.Add((node, package)))
+                                foreach (var dependency in dependencies)
+                                    if (Register(new Requirement(node, package.Name, dependency)) is { } error)
+                                        return error;
+                    }
+                    continue;
+                }
+
+                var id = pending.Dequeue();
+                var required = requirements[id];
+                var combined = ModDependencyRequirements.Combine(required.Select(r => r.Dependency));
+                if (!ModVersionConstraint.Parse(combined.version).CanMatch) return Fail(id);
+
+                if (decisionIndex == decisions.Count)
+                {
+                    var candidates = GetCandidatesAsync(combined, token).GetAsyncEnumerator(token);
+                    decisions.Add(new Decision(id, candidates));
+                    if (!await candidates.MoveNextAsync())
+                    {
+                        decisions.RemoveAt(decisions.Count - 1);
+                        await candidates.DisposeAsync();
+                        return Fail(id);
+                    }
+                }
+
+                var chosen = decisions[decisionIndex++];
+                if (chosen.Candidates.Current is not { } candidate)
+                {
+                    skipped.Add(id);
+                    continue;
+                }
+
+                var child = await CreateNodeAsync(candidate, false, token);
+                foreach (var requirement in required)
+                    if (!Apply(child, requirement)) return Fail(id);
+                if (!child.Engine) work.Enqueue(child);
             }
-            throw new InvalidOperationException("The dependency tree is too large to resolve safely.");
+
+            PublishEdges();
+            return null;
+
+            void PublishEdges()
+            {
+                foreach (var (id, required) in requirements)
+                    if (nodes.TryGetValue(id, out var child))
+                        foreach (var branch in required.GroupBy(r => r.Parent))
+                            branch.Key.Dependencies.Add((child, "Required by " + branch.Key.Mod.title + " / " +
+                                string.Join(", ", branch.Select(r => r.Package).Distinct(StringComparer.Ordinal))));
+            }
+
+            ResolutionFailure Fail(string id)
+            {
+                PublishEdges();
+                return new ResolutionFailure(DescribeFailure(id, requirements[id]),
+                    ModDependencyRequirements.GetContributors(id, requirements, entry => entry.Parent.Mod.id));
+            }
+
+            ResolutionFailure? Register(Requirement requirement)
+            {
+                var id = requirement.Dependency.id;
+                if (!requirements.TryGetValue(id, out var demanded))
+                {
+                    requirements.Add(id, demanded = new List<Requirement>());
+                    if (!nodes.ContainsKey(id)) pending.Enqueue(id);
+                }
+                demanded.Add(requirement);
+                if (nodes.TryGetValue(id, out var child) && !Apply(child, requirement))
+                    return Fail(id);
+
+                if (skipped.Contains(id) && !ModVersionConstraint.Parse(
+                    ModDependencyRequirements.Combine(demanded.Select(r => r.Dependency)).version).CanMatch)
+                    return Fail(id);
+                return null;
+            }
+
+            bool Apply(ModPackagePlanNode child, Requirement requirement)
+            {
+                if (!SemanticVersion.SastifiesDependency(requirement.Dependency.version, child.Mod.version))
+                    return false;
+                if (child.Engine || requirement.Dependency.packages is not { } packages) return true;
+
+                foreach (var name in packages)
+                {
+                    var selected = child.Packages.FirstOrDefault(p => p.Name == name);
+                    if (selected == null) return false;
+                    var wasSelected = selected.IsSelected;
+                    selected.Require(requirement.Origin);
+                    if (!wasSelected) work.Enqueue(child);
+                }
+                return true;
+            }
         }
-        private static string Signature(ModPackagePlanNode node) => string.Join("|", node.Packages.Where(p => p.IsSelected).Select(p => p.Name));
+
+        private static string DescribeFailure(string id, List<Requirement> requirements)
+        {
+            var details = requirements.Select(r => r.Origin + " (" + (r.Dependency.version ?? "any version") +
+                (r.Dependency.packages is { Count: > 0 } packages ? ", packages " + string.Join(", ", packages) : "") + ")")
+                .Distinct(StringComparer.Ordinal);
+            return "No compatible version is available for " + id + ". " + string.Join("; ", details);
+        }
+
+        private async IAsyncEnumerable<Mod?> GetCandidatesAsync(ModDependency dependency, [EnumeratorCancellation] CancellationToken token)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var found = false;
+            if (!Knossos.inSingleTCMode)
+            {
+                foreach (var installed in dependency.MatchingMods(cache.GetInstalled(catalog, dependency.id)))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!dependency.HasRequiredPackages(installed) || !seen.Add(installed.version)) continue;
+                    found = true;
+                    yield return installed;
+                }
+
+                if (cache.GetInstalledBuild(catalog, dependency) is { } build && seen.Add(build.version))
+                {
+                    found = true;
+                    yield return build;
+                }
+                foreach (var installed in dependency.MatchingNebulaMods(cache.GetInstalled(catalog, dependency.id))
+                    .Where(mod => mod.type == ModType.engine))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!seen.Add(installed.version)) continue;
+                    found = true;
+                    yield return installed;
+                }
+            }
+
+            var published = await cache.GetVersionsAsync(catalog, dependency.id, token);
+            var engine = dependency.id == "FSO" || published.Any(mod => mod.type == ModType.engine);
+            foreach (var candidate in dependency.MatchingNebulaMods(published))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!seen.Add(candidate.version)) continue;
+                var metadata = await GetMetadataAsync(candidate, token);
+                if (candidate.type == ModType.engine)
+                {
+                    if (FsoBuild.SelectBestPackage(metadata.packages) == null) continue;
+                    found = true;
+                    yield return metadata;
+                }
+                else
+                {
+                    var installed = cache.GetInstalled(catalog, candidate.id).FirstOrDefault(mod => mod.version == candidate.version);
+                    if (dependency.packages?.Any(name =>
+                        !metadata.IsPackageInstalled(name) && installed?.IsPackageInstalled(name) != true) == true) continue;
+                    found = true;
+                    yield return candidate;
+                }
+            }
+
+            // Some platforms and custom launchers supply their engine outside this plan.
+            if (engine && !found)
+                yield return null;
+        }
+
         private async Task<ModPackagePlanNode> CreateNodeAsync(Mod source, bool root, CancellationToken token)
         {
             var key = ModPackageCatalog.Key(source);
-            if (nodes.TryGetValue(key, out var existing)) return existing;
             var installedVersions = cache.GetInstalled(catalog, source.id);
             var installed = installedVersions.FirstOrDefault(m => m.version == source.version);
             var metadata = await GetMetadataAsync(source, token);
             token.ThrowIfCancellationRequested();
             // Keep installed-only packages, including unpublished developer content.
             if (installed != null)
-                foreach (var pkg in installed.packages.Where(p => metadata.packages.All(x => x.name != p.name))) metadata.packages.Add(pkg);
+            {
+                var installedOnly = installed.packages.Where(p => metadata.packages.All(x => x.name != p.name)).ToList();
+                if (installedOnly.Count > 0)
+                {
+                    metadata = ModPackageCatalog.Copy(metadata);
+                    metadata.packages.AddRange(installedOnly);
+                }
+            }
             var node = new ModPackagePlanNode(metadata, installed);
-            nodes.Add(key, node);
-            var previous = installedVersions.OrderByDescending(m => new SemanticVersion(m.version)).FirstOrDefault();
+            nodes.Add(source.id, node);
+            var previous = installedVersions.MaxBy(m => new SemanticVersion(m.version));
             Mod? previousMetadata = null;
             if (installed == null && previous != null)
             {
@@ -235,52 +465,6 @@ namespace Knossos.NET.Classes.ModProperties
                 source.installed = false;
             }
             return await cache.GetDetailsAsync(catalog, source, token);
-        }
-        private async Task ExpandAsync(ModPackagePlanNode node, CancellationToken token)
-        {
-            if (node.Engine) return;
-            var selected = new Mod { modSettings = node.Mod.modSettings,
-                packages = node.Packages.Where(p => p.IsSelected).Select(p => p.Package).ToList() };
-            // Use the existing per-mod filter: global version reconciliation and duplicate package merging are separate work.
-            var dependencies = selected.GetModDependencyList(false, true) ?? new();
-            foreach (var dep in dependencies)
-            {
-                token.ThrowIfCancellationRequested();
-                var originPackages = selected.packages.Where(p => p.dependencies?.Any(d => d.id == dep.id) == true).Select(p => p.name);
-                var origin = "Required by " + node.Mod.title + " / " + string.Join(", ", originPackages);
-                var installed = cache.GetInstalled(catalog, dep.id).Where(m => SemanticVersion.SastifiesDependency(dep.version, m.version))
-                    .OrderByDescending(m => new SemanticVersion(m.version)).FirstOrDefault();
-                Mod? candidate = null;
-                if (!Knossos.inSingleTCMode && installed != null && (dep.packages == null || dep.packages.All(p => installed.packages.Any(x => x.name == p)))) candidate = installed;
-                if (candidate?.type == ModType.engine) candidate = null;
-                if (!Knossos.inSingleTCMode) candidate ??= cache.GetInstalledBuild(catalog, dep);
-                var candidates = candidate == null || Knossos.inSingleTCMode ? await cache.GetVersionsAsync(catalog, dep.id, token) : new List<Mod>();
-                candidate ??= await dep.SelectModNebula(candidates);
-                var engineDependency = candidate?.type == ModType.engine || dep.id == "FSO" || candidates.Any(m => m.type == ModType.engine);
-                if (candidate?.type == ModType.engine && !candidate.installed)
-                {
-                    var remaining = candidates.ToList();
-                    for (var attempt = 0; attempt < 10 && candidate != null; attempt++)
-                    {
-                        var full = await cache.GetDetailsAsync(catalog, candidate, token);
-                        if (FsoBuild.SelectBestPackage(full.packages) != null) { candidate = full; break; }
-                        remaining.RemoveAll(m => m.version == candidate.version);
-                        candidate = await dep.SelectModNebula(remaining);
-                    }
-                    if (candidate != null && FsoBuild.SelectBestPackage(candidate.packages) == null) candidate = null;
-                }
-                if (candidate == null && engineDependency) continue;
-                if (candidate == null) { Errors.Add("No compatible version is available for " + dep + ". " + origin + "."); continue; }
-                var child = await CreateNodeAsync(candidate, false, token);
-                if (child.Engine && child.Packages.Count == 0) continue;
-                foreach (var name in child.Engine ? new List<string>() : dep.packages ?? new())
-                {
-                    var required = child.Packages.FirstOrDefault(p => p.Name == name);
-                    if (required == null) Errors.Add(child.Mod.title + " does not contain required package " + name + ". " + origin + ".");
-                    else required.Require(origin);
-                }
-                if (!node.Dependencies.Any(e => e.Node == child && e.Origin == origin)) node.Dependencies.Add((child, origin));
-            }
         }
     }
 }

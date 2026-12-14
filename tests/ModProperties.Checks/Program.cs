@@ -146,7 +146,7 @@ static partial class Program
         var duplicates = Make("duplicates", "1.0.0", Pkg("core", "required", Dep("assets", "HD"), Dep("assets", "bonus")));
         catalog.Available.Add(duplicates);
         Resolve(catalog, duplicates, new(), false, out plan);
-        Check(!plan.Nodes.Single(n => n.Mod.id == "assets").Packages.Single(p => p.Name == "bonus").IsRequired, "legacy duplicate filtering is preserved without merging package lists");
+        Check(plan.Nodes.Single(n => n.Mod.id == "assets").Packages.Single(p => p.Name == "bonus").IsRequired, "duplicate version requirements merge their package lists");
         var a = Make("a", "1.0.0", Pkg("core", "required", Dep("b")));
         var b = Make("b", "1.0.0", Pkg("core", "required", Dep("a")));
         catalog.Available.AddRange(new[] { a, b });
@@ -891,6 +891,7 @@ static partial class Program
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
         else if (args.Contains("--installed-size")) InstalledSizeChecks(output);
         else if (args.Contains("--libraries")) LibraryChecks(output);
+        else if (args.Contains("--dependency-resolution")) DependencyResolutionChecks();
         else if (args.Contains("--missing-dependency")) MissingDependencyChecks(output);
         else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
         else if (args.Contains("--developer-editor")) DeveloperEditorChecks(output);
@@ -899,7 +900,7 @@ static partial class Program
         else if (args.Contains("--vulkan-drivers")) VulkanDriverStoreChecks(output);
         else if (args.Contains("--repo-v2")) NebulaCatalogChecks(output,
             args.FirstOrDefault(arg => arg.StartsWith("--catalog-file=", StringComparison.Ordinal))?.Substring("--catalog-file=".Length));
-        else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
+        else { LocalFilesChecks(output); PlannerChecks(); DependencyResolutionChecks(); EnginePackageChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

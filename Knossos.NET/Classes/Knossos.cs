@@ -1204,7 +1204,9 @@ namespace Knossos.NET
             Log.Add(Log.LogSeverity.Information, "Knossos.PlayMod()", "Launching Mod: " + mod.folderName);
 
             /* Check the dependencies and stop if there are unresolved ones */
-            var missingDeps = mod.GetMissingDependenciesList(false,true);
+            var installedDependencies = InstalledDependencyGraph.Resolve(mod,
+                mod.modSettings.customBuildId != null || developerDlc?.modSettings.customBuildId != null);
+            var missingDeps = installedDependencies == null ? mod.GetMissingDependenciesList(false, true) : [];
             var errorMsg = string.Empty;
 
             foreach (var dependency in missingDeps.ToList())
@@ -1273,7 +1275,8 @@ namespace Knossos.NET
             {
                 foreach (var dep in dependencyList)
                 {
-                    var selectedMod = dep.SelectMod();
+                    var resolved = installedDependencies?.GetValueOrDefault(dep.id);
+                    var selectedMod = installedDependencies == null ? dep.SelectMod() : resolved?.Mod;
                     if (selectedMod != null)
                     {
                         modList.Add(selectedMod);
@@ -1287,7 +1290,7 @@ namespace Knossos.NET
                         if (fsoBuild == null && mod.modSettings.customBuildId == null)
                         {
                             hasBuildDependency = true;
-                            fsoBuild = dep.SelectBuild(true);
+                            fsoBuild = installedDependencies == null ? dep.SelectBuild(true) : resolved?.Build;
                         }
                     }
                 }
@@ -1301,8 +1304,10 @@ namespace Knossos.NET
                     {
                         foreach (var conflictDep in conflictGroup)
                         {
-                            var pkg = mod.packages.FirstOrDefault(pkg => pkg.dependencies != null && pkg.dependencies.Contains(conflictDep));
-                            outputString += "\n\nPackage: "+ (pkg != null? pkg.name : "") +"\nDependency Id: " + conflictDep.id + " Version: " + conflictDep.version; 
+                            var declarations = conflictDep.Declarations ?? [conflictDep];
+                            var packages = mod.packages.Where(pkg => pkg.dependencies?.Any(declarations.Contains) == true);
+                            outputString += "\n\nPackage: " + string.Join(", ", packages.Select(pkg => pkg.name)) +
+                                "\nDependency Id: " + conflictDep.id + " Version: " + conflictDep.version;
                         }
                     }
                     Log.Add(Log.LogSeverity.Warning, "Knossos.PlayMod()", outputString);
@@ -1311,6 +1316,9 @@ namespace Knossos.NET
                         return;
                 }
             }
+
+            if (installedDependencies != null)
+                InstalledDependencyGraph.AddFlaggedMods(mod, installedDependencies, modList);
 
             /* Search for the user-especified FSO build */
             if (fsoBuild == null && mod.modSettings.customBuildId != null && mod.modSettings.customBuildVersion != null)
@@ -1388,17 +1396,10 @@ namespace Knossos.NET
                                     compressedMods += fs2 + ", ";
                                 }
                             }
-                            var depMods = mod.GetModDependencyList();
-                            if (depMods != null)
+                            foreach (var dependency in modList)
                             {
-                                foreach (var depMod in depMods)
-                                {
-                                    var m = depMod.SelectMod();
-                                    if (m != null && m.modSettings.isCompressed)
-                                    {
-                                        compressedMods += m + ", ";
-                                    }
-                                }
+                                if (dependency.modSettings.isCompressed)
+                                    compressedMods += dependency + ", ";
                             }
                             if (compressedMods != string.Empty)
                             {

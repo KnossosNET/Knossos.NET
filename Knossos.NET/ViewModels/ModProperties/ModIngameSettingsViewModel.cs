@@ -51,8 +51,12 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var dependencies = mod.GetModDependencyList(false, true)?.Select(dep => dep.SelectMod()).OfType<Mod>().ToList()
-                ?? new List<Mod>();
+            var resolved = InstalledDependencyGraph.Resolve(mod, mod.modSettings.customBuildId != null);
+            var dependencies = mod.GetModDependencyList(false, true)?
+                .Select(dep => resolved == null ? dep.SelectMod() : resolved.GetValueOrDefault(dep.id)?.Mod)
+                .OfType<Mod>().ToList() ?? new List<Mod>();
+            if (resolved != null)
+                InstalledDependencyGraph.AddFlaggedMods(mod, resolved, dependencies);
             var launch = FsoModLaunch.Create(mod, dependencies, standaloneServer: false);
             if (launch == null || !Directory.Exists(launch.WorkingFolder))
             {

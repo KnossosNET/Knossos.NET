@@ -6,7 +6,9 @@ Run from the repository root:
 dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj
 ~~~
 
-The headless runner checks selected-package dependency traversal, shared requirements, legacy duplicate filtering, developer activation, normal package removal, clean reinstall commit/rollback, cancellation, initial version selection, stale responses, internal confirmations, compression restrictions, and desktop/phone layouts. It also covers version deletion, cancellation of its confirmation, protection of development and retail installations, and closing/reopening Properties during install or verify. Running-session checks cover live progress after reopening and automatic cleanup after completion, cancellation, and failure while the window is closed.
+Pass `-- --dependency-resolution` to run the focused version and dependency checks.
+
+The headless runner checks selected-package dependency traversal, shared requirements, version range intersections, duplicate package merging, dependency backtracking, developer activation, normal package removal, clean reinstall commit/rollback, cancellation, initial version selection, stale responses, internal confirmations, compression restrictions, and desktop/phone layouts. It also covers version deletion, cancellation of its confirmation, protection of development and retail installations, and closing/reopening Properties during install or verify. Running-session checks cover live progress after reopening and automatic cleanup after completion, cancellation, and failure while the window is closed.
 
 It uses an in-memory catalog and a disposable library under artifacts/mod-versions-checks/<run-id>. No Nebula requests, downloads, or installed user mods are involved. Each run also saves desktop and phone preview images there.
 

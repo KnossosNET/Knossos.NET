@@ -139,7 +139,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             {
                 if (activeVersion.installed && !activeVersion.devMode && !UpdateAvailable)
                 {
-                    var missingDeps = activeVersion.GetMissingDependenciesList();
+                    var missingDeps = activeVersion.GetMissingDependenciesList(filterdeps: true);
                     foreach (var dependency in missingDeps.ToList())
                     {
                         //If we are missing the FSO dep and the user selected a custom build, ignore it

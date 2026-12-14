@@ -1,526 +1,153 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text.RegularExpressions;
+using System;
+using System.Globalization;
 
 namespace Knossos.NET.Classes.Helpers
 {
-    /// <summary>
-    /// Helper class to handle semantic versions used by FSO and Knossos.
-    /// Just the basics needed to do comparisons without having to include
-    /// a 3rd party library for this.
-    /// Implements the IComparable interface to use with LINQ .MaxBy();
-    /// This is a basic implementation of SemanticVersion intended to be tailored for the needs of FSO mods
-    /// </summary>
-    public class SemanticVersion : IComparable
+    /// <summary>Version precedence for FSO builds and Knossos mods.</summary>
+    public sealed class SemanticVersion : IComparable<SemanticVersion>, IComparable
     {
-        int major;
-        int minor;
-        int revision;
-        string? prerelease;
+        internal int Major { get; }
+        internal int Minor { get; }
+        internal int Patch { get; }
+        private readonly string? prerelease;
+        internal static readonly SemanticVersion Zero = new(0, 0, 0, null);
 
-        /// <summary>
-        /// Creates a new Semantic Version class from a version string
-        /// If parsing fails it sets, major, minor and revision to "0"
-        /// </summary>
-        /// <param name='version'></param>
         public SemanticVersion(string version)
         {
-            try
+            if (TryParse(version, out var parsed))
             {
-                if (version == null)
-                {
-                    throw new ArgumentNullException("version can not be null");
-                }
-                if (version.Trim().Length == 0)
-                {
-                    major = 0;
-                    minor = 0;
-                    revision = 0;
-                    prerelease = null;
-                }
-                else
-                {
-                    if(version.Contains("+"))
-                        version = version.Replace("+", "-");
-
-                    string[] parts = version.Replace(" ", "").Split('-')[0].Split('.');
-
-                    if (parts.Length == 3)
-                    {
-                        try
-                        {
-                            major = int.Parse(parts[0]);
-                            minor = int.Parse(parts[1]);
-                            revision = int.Parse(parts[2]);
-                        }
-                        catch
-                        {
-                            throw new Exception("version has a invalid semantic format: " + version);
-                        }
-                    }
-                    else
-                    {
-                        throw new Exception("version has a invalid semantic format: " + version);
-                    }
-
-                    if (version.Contains("-"))
-                    {
-                        // 0.0.0-RC1 -> RC1
-                        // 0.0.0-RC1-Alpha -> RC1.Alpha
-                        prerelease = string.Join(".",version.Replace(" ", "").Split('-').Skip(1)).Trim().ToLower();
-                    }
-                    else
-                    {
-                        prerelease = null;
-                    }
-                }
-            }catch(Exception e) 
+                Major = parsed.Major;
+                Minor = parsed.Minor;
+                Patch = parsed.Patch;
+                prerelease = parsed.prerelease;
+            }
+            else if (!string.IsNullOrWhiteSpace(version))
             {
-                major=0;
-                minor = 0;
-                revision = 0;
-                prerelease = null;
-                Log.Add(Log.LogSeverity.Error, "SemanticVersion(string version)",e);
+                Log.Add(Log.LogSeverity.Error, nameof(SemanticVersion), "Invalid version: " + version);
             }
         }
 
-        /// <summary>
-        /// Compare two semantic versions.
-        /// </summary>
-        /// <param name='versionA'></param>
-        /// <param name='versionB'></param>
-        /// <returns>Retuns &gt;=1 if A is superior, 0 if equal or &lt;=-1 if A is inferior.</returns>    
-        public static int Compare(string versionA, string versionB)
+        private SemanticVersion(int major, int minor, int patch, string? prerelease)
         {
-            return Compare(new SemanticVersion(versionA), new SemanticVersion(versionB));
+            Major = major;
+            Minor = minor;
+            Patch = patch;
+            this.prerelease = prerelease;
         }
 
-        /// <summary>
-        /// Compare two semantic versions.
-        /// </summary>
-        /// <param name='versionA'></param>
-        /// <param name='versionB'></param>
-        /// <returns>Retuns >=1 if A is superior, 0 if equal or &lt;=-1 if A is inferior.</returns>        
-        public static int Compare(SemanticVersion versionA, SemanticVersion versionB)
+        internal static bool TryParse(ReadOnlySpan<char> text, out SemanticVersion version)
         {
-            if(versionA.major != versionB.major)
-            {
-                return versionA.major - versionB.major;
-            }
-            else
-            {
-                if(versionA.minor != versionB.minor)
-                {
-                    return versionA.minor - versionB.minor;
-                }
-                else
-                {
-                    if(versionA.revision != versionB.revision)
-                    {
-                        return versionA.revision - versionB.revision;
-                    }
-                    else
-                    {
-                        if(versionA.prerelease == null && versionB.prerelease != null)
-                        {
-                            return 1;
-                        }
+            version = null!;
+            text = text.Trim();
+            if (text.Contains(' '))
+                text = text.ToString().Replace(" ", "", StringComparison.Ordinal);
 
-                        if(versionA.prerelease != null && versionB.prerelease == null)
-                        {
-                            return -1;
-                        }
-
-                        /*
-                            Pre-Release Comparison
-                            -Identifiers consisting of only digits are compared numerically.
-                            -Identifiers with letters or hyphens are compared lexically in ASCII sort order.
-                            -Numeric identifiers always have lower precedence than non-numeric identifiers.
-                            -A larger set of pre-release fields has a higher precedence than a smaller set, if all of the preceding identifiers are equal.
-                            -Example: 1.0.0-alpha &lt; 1.0.0-alpha.1 &lt; 1.0.0-alpha.beta &lt; 1.0.0-beta &lt; 1.0.0-beta.2 &lt; 1.0.0-beta.11 &lt; 1.0.0-rc.1 &lt; 1.0.0
-                        */
-
-                        if (versionA.prerelease != null && versionB.prerelease != null)
-                        {
-                            //add "." sepators to numbers if they dont have a preceding number or "."
-                            var preReleaseA = PreReleaseSeparateNumbers(versionA.prerelease);
-                            var preReleaseB = PreReleaseSeparateNumbers(versionB.prerelease);
-
-                            var arrayA = preReleaseA.Split(".");
-                            var arrayB = preReleaseB.Split(".");
-
-                            //We use arrayA as a base
-                            for(int i = 0; i < arrayA.Length; i++)
-                            {
-                                //compare segment to segment
-                                if(i < arrayB.Length)
-                                {
-                                    //This should be enough to resolve equal on all cases
-                                    var cmpRes = string.CompareOrdinal(arrayA[i], arrayB[i]);
-                                    if (cmpRes != 0)
-                                    {
-                                        //all digits? 
-                                        if (arrayA[i].All(char.IsDigit) && arrayB[i].All(char.IsDigit))
-                                        {
-                                            return int.Parse(arrayA[i]) - int.Parse(arrayB[i]);
-                                        }
-                                        else
-                                        {
-                                            //Same length?
-                                            if (arrayA[i].Length == arrayB[i].Length)
-                                            {
-                                                return cmpRes;
-                                            }
-                                            else
-                                            {
-                                                //Make a substring of the larger segment matching the shorter and compare
-                                                //if it matches compare array length, otherwise return the comparison
-                                                if (arrayA[i].Length > arrayB[i].Length)
-                                                {
-                                                    cmpRes = string.CompareOrdinal(arrayA[i].Substring(0, arrayB[i].Length), arrayB[i]);
-                                                    if (cmpRes == 0)
-                                                    {
-                                                        return arrayA[i].Length - arrayB[i].Length;
-                                                    }
-                                                    else
-                                                    {
-                                                        return cmpRes;
-                                                    }
-                                                }
-                                                else
-                                                {
-                                                    cmpRes = string.CompareOrdinal(arrayB[i].Substring(0, arrayA[i].Length), arrayA[i]);
-                                                    if (cmpRes == 0)
-                                                    {
-                                                        return arrayA[i].Length - arrayB[i].Length;
-                                                    }
-                                                    else
-                                                    {
-                                                        //invert the result because we are comparing b to a
-                                                        return cmpRes * -1;
-                                                    }
-                                                }
-                                                
-                                            }
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    //arrayB is shorter, so end the comparison
-                                    break;
-                                }
-                            }
-
-                            //If we are still here that means all compared segments were equal. So return the length difference
-                            return arrayA.Length - arrayB.Length;
-                        }
-                        else
-                        {
-                            return string.Compare(versionA.prerelease, versionB.prerelease);
-                        }
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// Inserts separators to numbers within a Pre-Release string so they can be properly compared
-        /// Example:
-        /// -RC10 -&gt; -RC.10
-        /// -Beta5Version4 -&gt; -Beta.5.Version.4
-        /// </summary>
-        /// <param name='preReleaseString'></param>
-        private static string PreReleaseSeparateNumbers(string preReleaseString)
-        {
-            var pos = 1;
-            while (pos < preReleaseString.Length)
-            {
-                if (char.IsDigit(preReleaseString[pos]) && preReleaseString[pos - 1] != '.' && !char.IsDigit(preReleaseString[pos - 1]))
-                {
-                    preReleaseString = preReleaseString.Insert(pos, ".");
-                    pos += 2;
-                }
-                else
-                {
-                    if (preReleaseString[pos] != '.' && !char.IsDigit(preReleaseString[pos]) && char.IsDigit(preReleaseString[pos - 1]))
-                    {
-                        preReleaseString = preReleaseString.Insert(pos, ".");
-                        pos += 2;
-                    }
-                    else
-                    {
-                        pos++; 
-                    }
-                }
-            }
-            return preReleaseString;
-        }
-
-        /// <summary>
-        /// Compares a semantic version string to the version string in the mod dependency to see if it sastifies the requirement.
-        /// Version : null -&gt; Any, Version: "4.6.1" -&gt; Only that version, Version: "~4.6.1" -&gt; &gt;=4.6.1 "&lt; 4.7.0, Version: "&gt;=4.6.1" -&gt; equal or newer, Version: "&lt;=4.6.1" -&gt; equal or older, Version: "&gt;4.6.1" -&gt; newer, Version: "&lt;4.6.1" -&gt; older
-        /// </summary>
-        /// <param name='dependencyVersion'></param>
-        /// <param name='version'></param>
-        /// <returns>true or false</returns>
-        public static bool SastifiesDependency(string? dependencyVersion, string? version)
-        {
-            if (version == null)
+            var suffix = text.IndexOfAny('-', '+');
+            var core = suffix < 0 ? text : text[..suffix];
+            Span<Range> fields = stackalloc Range[3];
+            var count = core.Split(fields, '.');
+            if (count == 0 || !TryParseNumber(core[fields[0]], out var major))
                 return false;
 
-            return SastifiesDependency(dependencyVersion, new SemanticVersion(version));
-        }
-
-        /*
-
-        */
-        /// <summary>
-        /// Compares a semantic version to the version string in the mod dependency to see if it sastifies the requirement.
-        /// Version : null -&gt; Any, Version: "4.6.1" -&gt; Only that version, Version: "~4.6.1" -&gt; &gt;=4.6.1 &lt; 4.7.0, Version: "&gt;=4.6.1" -&gt; equal or newer, Version: "&lt;=4.6.1" -&gt; equal or older, Version: "&gt;4.6.1" -&gt; newer, Version: "&lt;4.6.1" -&gt; older
-        /// </summary>
-        /// <param name='dependencyVersion'></param>
-        /// <param name='version'></param>
-        /// <returns>returns true or false</returns>
-        public static bool SastifiesDependency(string? dependencyVersion, SemanticVersion version)
-        {
-            try
-            {
-                /* If dependencyversion is null it means any version will do and the mod will use the newest installed version available */
-                if (dependencyVersion == null)
-                {
-                    return true;
-                }
-
-                var parts = NormalizeToSingleOps(dependencyVersion.Trim());
-                return parts.Count > 0 && parts.All(p => SatisfiesSingleOp(p, version));
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "SemanticVersion.SastifiesDependency()", ex);
+            var minor = 0;
+            var patch = 0;
+            if (count > 1 && !TryParseNumber(core[fields[1]], out minor) ||
+                count > 2 && !TryParseNumber(core[fields[2]], out patch))
                 return false;
-            }
+
+            // Older releases use hyphens and plus signs interchangeably in FSO build suffixes.
+            var label = suffix < 0 ? null : text[(suffix + 1)..].ToString()
+                .Replace('-', '.').Replace('+', '.').ToLowerInvariant();
+            if (label != null && (label.Length == 0 || label.AsSpan().ContainsAnyExcept(VersionLabelCharacters)))
+                return false;
+            version = new SemanticVersion(major, minor, patch, label);
+            return true;
         }
 
-        /// <summary>
-        /// True if the constraint cannot be represented as a single-operator + version (e.g. NuGet interval
-        /// "[1.0,2.0)" or space-separated AND "&gt;=1.0 &lt;2.0"). Used by callers that strip operators or by UI
-        /// pickers that can only display a single operator.
-        /// </summary>
+        private static readonly System.Buffers.SearchValues<char> VersionLabelCharacters =
+            System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._");
+
+        private static bool TryParseNumber(ReadOnlySpan<char> value, out int number) =>
+            int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+
+        public static int Compare(string versionA, string versionB) =>
+            new SemanticVersion(versionA).CompareTo(new SemanticVersion(versionB));
+
+        public static int Compare(SemanticVersion versionA, SemanticVersion versionB) => versionA.CompareTo(versionB);
+
+        public int CompareTo(SemanticVersion? other)
+        {
+            if (other == null) return 1;
+            var comparison = Major.CompareTo(other.Major);
+            if (comparison != 0) return comparison;
+            comparison = Minor.CompareTo(other.Minor);
+            if (comparison != 0) return comparison;
+            comparison = Patch.CompareTo(other.Patch);
+            if (comparison != 0) return comparison;
+            if (prerelease == null) return other.prerelease == null ? 0 : 1;
+            if (other.prerelease == null) return -1;
+
+            var left = prerelease.AsSpan();
+            var right = other.prerelease.AsSpan();
+            while (!left.IsEmpty && !right.IsEmpty)
+            {
+                var first = NextIdentifier(ref left);
+                var second = NextIdentifier(ref right);
+                var firstNumeric = !first.IsEmpty && !first.ContainsAnyExceptInRange('0', '9');
+                var secondNumeric = !second.IsEmpty && !second.ContainsAnyExceptInRange('0', '9');
+                if (firstNumeric != secondNumeric)
+                    return firstNumeric ? -1 : 1;
+
+                if (firstNumeric)
+                {
+                    first = first.TrimStart('0');
+                    second = second.TrimStart('0');
+                    comparison = first.Length.CompareTo(second.Length);
+                    if (comparison != 0) return comparison;
+                }
+                comparison = first.SequenceCompareTo(second);
+                if (comparison != 0) return comparison;
+            }
+            return left.Length.CompareTo(right.Length);
+        }
+
+        // FSO uses labels such as RC2 and RC10. Compare the number as its own identifier.
+        private static ReadOnlySpan<char> NextIdentifier(ref ReadOnlySpan<char> version)
+        {
+            var numeric = char.IsAsciiDigit(version[0]);
+            var end = 0;
+            while (end < version.Length && version[end] != '.' && char.IsAsciiDigit(version[end]) == numeric)
+                end++;
+
+            var identifier = version[..end];
+            version = end < version.Length && version[end] == '.' ? version[(end + 1)..] : version[end..];
+            return identifier;
+        }
+
+        public int CompareTo(object? other) => other == null ? 1 : CompareTo((SemanticVersion)other);
+
+        public static bool SastifiesDependency(string? dependencyVersion, string? version) =>
+            ModVersionConstraint.Parse(dependencyVersion).Matches(version);
+
+        public static bool SastifiesDependency(string? dependencyVersion, SemanticVersion version) =>
+            ModVersionConstraint.Parse(dependencyVersion).Matches(version);
+
         public static bool IsComplexConstraint(string? constraint)
         {
-            if (string.IsNullOrWhiteSpace(constraint))
-                return false;
-            var s = constraint.Trim();
-            if (s.Length == 0)
-                return false;
-            if (s[0] == '[' || s[0] == '(')
-                return true;
-            if (s.Any(char.IsWhiteSpace))
-                return true;
-            return false;
+            var text = constraint.AsSpan().Trim();
+            return !text.IsEmpty && (text[0] is '[' or '(' || text.IndexOfAny(" \t\r\n,&") >= 0);
         }
 
-        /// <summary>
-        /// Returns the bare lower-bound version string from any supported constraint form, or null when the
-        /// constraint has no lower bound (e.g. "&lt;2.0.0" or "(,2.0]"). Null-safe and exception-safe.
-        /// </summary>
-        public static string? GetLowerBound(string? constraint)
-        {
-            if (string.IsNullOrWhiteSpace(constraint))
-                return null;
-            try
-            {
-                var parts = NormalizeToSingleOps(constraint.Trim());
-                foreach (var p in parts)
-                {
-                    if (p.StartsWith(">="))
-                        return p.Substring(2).Trim();
-                    if (p.StartsWith("~"))
-                        return p.Substring(1).Trim();
-                    if (p.StartsWith(">"))
-                        return p.Substring(1).Trim();
-                    if (p.StartsWith("<"))
-                        continue;
-                    return p.Trim();
-                }
-                return null;
-            }
-            catch
-            {
-                return null;
-            }
-        }
+        public static string? GetLowerBound(string? constraint) =>
+            ModVersionConstraint.Parse(constraint).LowerVersion?.ToString();
 
-        /// <summary>
-        /// Splits a dependency version string into a list of single-operator constraints to be ANDed together.
-        /// Recognizes NuGet interval notation, npm hyphen ranges, and npm space-separated ranges; otherwise
-        /// returns the input unchanged as a one-element list (the existing single-operator path).
-        /// </summary>
-        private static List<string> NormalizeToSingleOps(string input)
-        {
-            var result = new List<string>();
+        public static bool operator >(SemanticVersion a, SemanticVersion b) => a.CompareTo(b) > 0;
+        public static bool operator >=(SemanticVersion a, SemanticVersion b) => a.CompareTo(b) >= 0;
+        public static bool operator <(SemanticVersion a, SemanticVersion b) => a.CompareTo(b) < 0;
+        public static bool operator <=(SemanticVersion a, SemanticVersion b) => a.CompareTo(b) <= 0;
 
-            if (string.IsNullOrWhiteSpace(input))
-                return result;
-
-            //NuGet interval notation: [X,Y], (X,Y), [X,Y), (X,Y], [X,), (X,], (,Y], (,Y), [X]
-            if (input[0] == '[' || input[0] == '(')
-            {
-                var openBracket = input[0];
-                var closeBracket = input[input.Length - 1];
-                if (closeBracket != ']' && closeBracket != ')')
-                    throw new Exception("Invalid NuGet interval, missing closing bracket: " + input);
-
-                var inner = input.Substring(1, input.Length - 2);
-                var commaIdx = inner.IndexOf(',');
-
-                if (commaIdx < 0)
-                {
-                    //No comma -> [X] form (exact match). Both brackets must be square.
-                    if (openBracket != '[' || closeBracket != ']')
-                        throw new Exception("NuGet exact form requires square brackets: " + input);
-                    var v = inner.Trim();
-                    if (v.Length == 0)
-                        throw new Exception("NuGet exact form requires a version: " + input);
-                    result.Add(v);
-                    return result;
-                }
-
-                var lowStr = inner.Substring(0, commaIdx).Trim();
-                var highStr = inner.Substring(commaIdx + 1).Trim();
-
-                if (lowStr.Length > 0)
-                    result.Add((openBracket == '[' ? ">=" : ">") + lowStr);
-                if (highStr.Length > 0)
-                    result.Add((closeBracket == ']' ? "<=" : "<") + highStr);
-
-                return result;
-            }
-
-            //npm space-separated AND. Also catches single-op-with-internal-space like ">= 4.6.1".
-            if (input.Any(char.IsWhiteSpace))
-            {
-                var matches = Regex.Matches(input, @"(>=|<=|>|<|~)?\s*\d+(?:\.\d+){0,2}(?:-\S+)?");
-                if (matches.Count == 0)
-                    throw new Exception("Could not parse range: " + input);
-                foreach (Match m in matches)
-                    result.Add(Regex.Replace(m.Value, @"\s+", ""));
-                return result;
-            }
-
-            //Single-operator form, no parsing needed.
-            result.Add(input);
-            return result;
-        }
-
-        /// <summary>
-        /// Evaluates a single-operator constraint string (e.g. ">=4.6.1", "~4.6.1", "4.6.1") against a candidate
-        /// version. This is the original per-operator logic, extracted unchanged from SastifiesDependency.
-        /// </summary>
-        private static bool SatisfiesSingleOp(string singleOp, SemanticVersion version)
-        {
-            if (singleOp.Contains("~"))
-            {
-                var versionDep = new SemanticVersion(singleOp.Replace("~", ""));
-                /* major and minor has to math, revision needs to be equal or superior*/
-                if (version.major == versionDep.major && version.minor == versionDep.minor && version.revision >= versionDep.revision)
-                {
-                    if (Compare(version, versionDep) >= 0)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
-
-            if (singleOp.Contains(">="))
-            {
-                var versionDep = new SemanticVersion(singleOp.Replace(">=", ""));
-                /* major minor and revision needs to be equal or superior*/
-                if (version.major >= versionDep.major || version.major == versionDep.major && version.minor >= versionDep.minor || version.major == versionDep.major && version.minor == versionDep.minor && version.revision >= versionDep.revision)
-                {
-                    if (Compare(version, versionDep) >= 0)
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            }
-
-            if (singleOp.Contains("<="))
-            {
-                var versionDep = new SemanticVersion(singleOp.Replace("<=", ""));
-                /* major minor and revision needs to be equal or inferior*/
-                if (version.major <= versionDep.major || version.major == versionDep.major && version.minor <= versionDep.minor || version.major == versionDep.major && version.minor == versionDep.minor && version.revision <= versionDep.revision)
-                {
-                    if (Compare(version, versionDep) <= 0)
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            }
-
-            if (singleOp.Contains(">"))
-            {
-                var versionDep = new SemanticVersion(singleOp.Replace(">", ""));
-                return Compare(version, versionDep) > 0;
-            }
-
-            if (singleOp.Contains("<"))
-            {
-                var versionDep = new SemanticVersion(singleOp.Replace("<", ""));
-                return Compare(version, versionDep) < 0;
-            }
-
-            return Compare(version, new SemanticVersion(singleOp)) == 0;
-        }
-
-        public static bool operator >(SemanticVersion a, SemanticVersion b)
-        {
-            return Compare(a, b) > 0;
-        }
-
-        public static bool operator >=(SemanticVersion a, SemanticVersion b)
-        {
-            return Compare(a, b) >= 0;
-        }
-
-        public static bool operator <(SemanticVersion a, SemanticVersion b)
-        {
-            return Compare(a, b) < 0;
-        }
-
-        public static bool operator <=(SemanticVersion a, SemanticVersion b)
-        {
-            return Compare(a, b) <= 0;
-        }
-
-        /// <summary>
-        /// major . minor . revision - prerelease (if it has one)
-        /// </summary>
-        public override string ToString()
-        {
-            if(prerelease != null)
-            {
-                return major + "." + minor + "." + revision + "-" + prerelease;
-            }
-            else
-            {
-                return major + "." + minor + "." + revision;
-            }
-        }
-
-        public int CompareTo(object? other)
-        {
-            if (other == null)
-                return 1;
-
-            return Compare(this, (SemanticVersion)other);
-        }
+        public override string ToString() => prerelease == null
+            ? FormattableString.Invariant($"{Major}.{Minor}.{Patch}")
+            : FormattableString.Invariant($"{Major}.{Minor}.{Patch}-{prerelease}");
     }
 }
