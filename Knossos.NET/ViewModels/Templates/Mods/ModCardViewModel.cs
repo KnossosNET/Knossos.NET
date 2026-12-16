@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.Generic;
 using Knossos.NET.Views;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 using Avalonia.Threading;
@@ -76,6 +77,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         [ObservableProperty]
         internal bool isQtFredDebugAvailable = false;
         private Bitmap? tileModBitmap;
+        private int dependencyCheck;
 
         public bool androidButtonsEnabled = false;
 
@@ -131,43 +133,33 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             UpdateActiveVersion();
         }
 
-        public async void CheckDependencyActiveVersion()
+        public async Task CheckDependencyActiveVersion()
         {
+            var check = Interlocked.Increment(ref dependencyCheck);
             if (ActiveVersion is not { } activeVersion) return;
+            var checkMissing = activeVersion.installed && !activeVersion.devMode && !UpdateAvailable;
 
-            await Task.Run(() =>
+            try
             {
-                if (activeVersion.installed && !activeVersion.devMode && !UpdateAvailable)
+                var (missing, editors) = await Task.Run(() =>
                 {
-                    var missingDeps = activeVersion.GetMissingDependenciesList(filterdeps: true);
-                    foreach (var dependency in missingDeps.ToList())
-                    {
-                        //If we are missing the FSO dep and the user selected a custom build, ignore it
-                        if (activeVersion.modSettings.customBuildId != null && dependency.id == "FSO")
-                        {
-                            missingDeps.Remove(dependency);
-                        }
-                    }
-                    if (missingDeps.Any())
-                    {
-                        Dispatcher.UIThread.InvokeAsync(() =>
-                        {
-                            if (ActiveVersion == activeVersion && !UpdateAvailable)
-                                BorderColor = KnUtils.GetResourceColor("ModCardBorderError");
-                        });
-                    }
-                    else
-                    {
-                        Dispatcher.UIThread.InvokeAsync(() =>
-                        {
-                            if (ActiveVersion == activeVersion && !UpdateAvailable)
-                                BorderColor = KnUtils.GetResourceColor("ModCardBorderNormal");
-                        });
-                    }
-                }
-
-                RefreshQtFredAvailability();
-            });
+                    var missing = checkMissing && activeVersion.GetMissingDependenciesList(filterdeps: true)
+                        .Any(dependency => dependency.id != "FSO" || activeVersion.modSettings.customBuildId == null);
+                    return (missing, activeVersion.IsQtFredAvailable());
+                });
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (check != Volatile.Read(ref dependencyCheck) || ActiveVersion != activeVersion) return;
+                    if (checkMissing && !UpdateAvailable)
+                        BorderColor = KnUtils.GetResourceColor(missing ? "ModCardBorderError" : "ModCardBorderNormal");
+                    IsQtFredAvailable = editors[0];
+                    IsQtFredDebugAvailable = editors[1];
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Error, "ModCardViewModel.CheckDependencyActiveVersion()", ex);
+            }
         }
 
         public void SwitchModVersion(int newIndex, bool force = false)
@@ -201,9 +193,8 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             if (!UpdateAvailable)
                 BorderColor = KnUtils.GetResourceColor(selected.devMode && ID != "FS2" ? "ModCardBorderDevMode" : "ModCardBorderNormal");
             LoadImage();
-            CheckDependencyActiveVersion();
+            _ = CheckDependencyActiveVersion();
             RefreshSpecialIcons();
-            RefreshQtFredAvailability();
             return true;
         }
 
@@ -253,21 +244,6 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         public void RefreshSpecialIcons()
         {
             IsCustomConfig = ActiveVersion?.modSettings.IsDefaultConfig() == false;
-        }
-
-        public void RefreshQtFredAvailability()
-        {
-            var bools = ActiveVersion?.IsQtFredAvailable();
-
-            if (bools == null || bools.Length < 2)
-            {
-                IsQtFredAvailable = false;
-                IsQtFredDebugAvailable = false;
-                return;
-            }
-
-            IsQtFredAvailable = bools[0];
-            IsQtFredDebugAvailable = bools[1];
         }
 
         /* Button Commands */

@@ -250,7 +250,7 @@ namespace Knossos.NET.ViewModels
         public void RunModStatusChecks()
         {
             Mods.ForEach(m => m.RefreshSpecialIcons());
-            Mods.ForEach(m => m.CheckDependencyActiveVersion());
+            Mods.ForEach(m => _ = m.CheckDependencyActiveVersion());
         }
 
         /// <summary>

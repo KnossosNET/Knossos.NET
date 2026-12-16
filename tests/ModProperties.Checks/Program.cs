@@ -34,8 +34,8 @@ sealed class Catalog : ModPackageCatalog
 {
     public bool CanDevelop { get; set; } = true;
     public bool UseActualInstalled { get; set; }
-    public int InstalledReads, DetailReads, VersionReads, BuildReads;
-    public (int, int, int, int) Reads => (InstalledReads, DetailReads, VersionReads, BuildReads);
+    public int InstalledReads, DetailReads, VersionReads;
+    public (int, int, int) Reads => (InstalledReads, DetailReads, VersionReads);
     public List<Mod> Available { get; } = new();
     public TaskCompletionSource<List<Mod>>? PendingVersions { get; set; }
     public List<Mod> Installed { get; } = new();
@@ -43,7 +43,6 @@ sealed class Catalog : ModPackageCatalog
     public override Task<List<Mod>> GetVersionsAsync(string id) { VersionReads++; return PendingVersions?.Task ?? Task.FromResult(Available.Where(m => m.id == id).Select(Copy).ToList()); }
     public override Task<Mod> GetDetailsAsync(Mod mod) { DetailReads++; return Pending.TryGetValue(Key(mod), out var pending) ? pending.Task : Task.FromResult(Copy(mod.installed ? mod : Available.FirstOrDefault(m => Key(m) == Key(mod)) ?? mod)); }
     public override List<Mod> GetInstalled(string id) { InstalledReads++; return UseActualInstalled ? base.GetInstalled(id) : Installed.Where(m => m.id == id).Select(Copy).ToList(); }
-    public override Mod? GetInstalledBuild(ModDependency dependency) { BuildReads++; return null; }
     public override Task<bool> CanDevelopAsync(string id) => Task.FromResult(CanDevelop);
 }
 

@@ -37,14 +37,16 @@ namespace Knossos.NET.Classes.Helpers
         public bool TryMatch(string? text, out SemanticVersion version)
         {
             if (text != null && SemanticVersion.TryParse(text, out version)) return Matches(version);
+            // An any-version requirement can rank legacy labels using zero precedence.
             version = SemanticVersion.Zero;
             return text != null && IsAny;
         }
 
-        public bool Matches(SemanticVersion version) => !invalid &&
-            (revisionLine == null || revisionLine == (version.Major, version.Minor)) &&
-            (lower is not { } minimum || version > minimum.Version || minimum.Inclusive && version.CompareTo(minimum.Version) == 0) &&
-            (upper is not { } maximum || version < maximum.Version || maximum.Inclusive && version.CompareTo(maximum.Version) == 0);
+        public bool Matches(SemanticVersion version) => IsAny ||
+            (!invalid && version.IsValid &&
+                (revisionLine == null || revisionLine == (version.Major, version.Minor)) &&
+                (lower is not { } minimum || version > minimum.Version || minimum.Inclusive && version.CompareTo(minimum.Version) == 0) &&
+                (upper is not { } maximum || version < maximum.Version || maximum.Inclusive && version.CompareTo(maximum.Version) == 0));
 
         public ModVersionConstraint Intersect(ModVersionConstraint other)
         {

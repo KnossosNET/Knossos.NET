@@ -9,6 +9,7 @@ namespace Knossos.NET.Classes.Helpers
         internal int Major { get; }
         internal int Minor { get; }
         internal int Patch { get; }
+        internal bool IsValid { get; }
         private readonly string? prerelease;
         internal static readonly SemanticVersion Zero = new(0, 0, 0, null);
 
@@ -19,6 +20,7 @@ namespace Knossos.NET.Classes.Helpers
                 Major = parsed.Major;
                 Minor = parsed.Minor;
                 Patch = parsed.Patch;
+                IsValid = true;
                 prerelease = parsed.prerelease;
             }
             else if (!string.IsNullOrWhiteSpace(version))
@@ -32,6 +34,7 @@ namespace Knossos.NET.Classes.Helpers
             Major = major;
             Minor = minor;
             Patch = patch;
+            IsValid = true;
             this.prerelease = prerelease;
         }
 
@@ -91,10 +94,8 @@ namespace Knossos.NET.Classes.Helpers
             var right = other.prerelease.AsSpan();
             while (!left.IsEmpty && !right.IsEmpty)
             {
-                var first = NextIdentifier(ref left);
-                var second = NextIdentifier(ref right);
-                var firstNumeric = !first.IsEmpty && !first.ContainsAnyExceptInRange('0', '9');
-                var secondNumeric = !second.IsEmpty && !second.ContainsAnyExceptInRange('0', '9');
+                var first = NextPrereleasePart(ref left, out var firstNumeric);
+                var second = NextPrereleasePart(ref right, out var secondNumeric);
                 if (firstNumeric != secondNumeric)
                     return firstNumeric ? -1 : 1;
 
@@ -111,10 +112,10 @@ namespace Knossos.NET.Classes.Helpers
             return left.Length.CompareTo(right.Length);
         }
 
-        // FSO uses labels such as RC2 and RC10. Compare the number as its own identifier.
-        private static ReadOnlySpan<char> NextIdentifier(ref ReadOnlySpan<char> version)
+        // Split at dots and at digit/non-digit transitions so RC10 becomes "rc" and "10".
+        private static ReadOnlySpan<char> NextPrereleasePart(ref ReadOnlySpan<char> version, out bool numeric)
         {
-            var numeric = char.IsAsciiDigit(version[0]);
+            numeric = char.IsAsciiDigit(version[0]);
             var end = 0;
             while (end < version.Length && version[end] != '.' && char.IsAsciiDigit(version[end]) == numeric)
                 end++;
@@ -124,13 +125,24 @@ namespace Knossos.NET.Classes.Helpers
             return identifier;
         }
 
-        public int CompareTo(object? other) => other == null ? 1 : CompareTo((SemanticVersion)other);
+        public int CompareTo(object? other) => other switch
+        {
+            null => 1,
+            SemanticVersion version => CompareTo(version),
+            _ => throw new ArgumentException("Value must be a semantic version.", nameof(other))
+        };
+
+        public static bool SatisfiesDependency(string? dependencyVersion, string? version) =>
+            ModVersionConstraint.Parse(dependencyVersion).Matches(version);
+
+        public static bool SatisfiesDependency(string? dependencyVersion, SemanticVersion version) =>
+            ModVersionConstraint.Parse(dependencyVersion).Matches(version);
 
         public static bool SastifiesDependency(string? dependencyVersion, string? version) =>
-            ModVersionConstraint.Parse(dependencyVersion).Matches(version);
+            SatisfiesDependency(dependencyVersion, version);
 
         public static bool SastifiesDependency(string? dependencyVersion, SemanticVersion version) =>
-            ModVersionConstraint.Parse(dependencyVersion).Matches(version);
+            SatisfiesDependency(dependencyVersion, version);
 
         public static bool IsComplexConstraint(string? constraint)
         {

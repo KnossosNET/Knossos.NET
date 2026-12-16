@@ -932,30 +932,39 @@ namespace Knossos.NET.Classes.Mods
         /// </summary>
         internal FsoBuild? ResolveInstalledBuild()
         {
-            FsoBuild? fsoBuild = null;
-            var dependencyList = GetModDependencyList(false, true);
-            if (dependencyList != null && modSettings.customBuildId == null)
+            if (modSettings.customBuildId is { } customId)
             {
-                var installedDependencies = InstalledDependencyGraph.Resolve(this, false);
-                foreach (var dep in dependencyList)
+                if (modSettings.customBuildVersion is not { } customVersion) return null;
+                return modSettings.customBuildExec is { } customExec
+                    ? new FsoBuild(customExec)
+                    : Knossos.GetInstalledBuild(customId, customVersion);
+            }
+
+            if (GetModDependencyList(false, true) is not { } dependencies) return null;
+            FsoBuild? fallback = null;
+            var graphCanChangeBuild = false;
+            foreach (var dependency in dependencies)
+            {
+                using var builds = dependency.MatchingBuilds(Knossos.GetInstalledBuildsList(dependency.id), true).GetEnumerator();
+                if (!builds.MoveNext()) continue;
+                if (dependency.SelectMod() != null)
                 {
-                    if (installedDependencies != null)
-                        fsoBuild = installedDependencies.GetValueOrDefault(dep.id)?.Build;
-                    else if (dep.SelectMod() == null)
-                        fsoBuild = dep.SelectBuild(true);
-                    if (fsoBuild != null) break;
+                    graphCanChangeBuild = true;
+                    continue;
                 }
+
+                fallback = builds.Current;
+                graphCanChangeBuild |= dependency.id == id || builds.MoveNext();
+                break;
             }
 
-            if (fsoBuild == null && modSettings.customBuildId != null && modSettings.customBuildVersion != null)
-            {
-                fsoBuild = modSettings.customBuildExec == null
-                    ? Knossos.GetInstalledBuildsList().FirstOrDefault(build =>
-                        build.id == modSettings.customBuildId && build.version == modSettings.customBuildVersion)
-                    : new FsoBuild(modSettings.customBuildExec);
-            }
+            // A sole direct build is also the legacy fallback if the transitive graph fails.
+            if (!graphCanChangeBuild) return fallback;
 
-            return fsoBuild;
+            var resolved = InstalledDependencyGraph.Resolve(this, false);
+            return resolved == null ? fallback : dependencies
+                .Select(dependency => resolved.GetValueOrDefault(dependency.id)?.Build)
+                .FirstOrDefault(build => build != null);
         }
 
         public HashSet<FsoExecType> GetAvailableExecutables()

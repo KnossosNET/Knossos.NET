@@ -91,7 +91,7 @@ namespace Knossos.NET.Classes.Mods
                             entries.Add(new Requirement(mod.id, dependency));
 
                             if (selected.TryGetValue(dependency.id, out var candidate) &&
-                                (!SemanticVersion.SastifiesDependency(dependency.version, candidate.Version) ||
+                                (!SemanticVersion.SatisfiesDependency(dependency.version, candidate.Version) ||
                                 candidate.Mod != null && !dependency.HasRequiredPackages(candidate.Mod)))
                             {
                                 contributors = ModDependencyRequirements.GetContributors(dependency.id, requirements, entry => entry.ParentId);

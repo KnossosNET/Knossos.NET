@@ -62,15 +62,6 @@ namespace Knossos.NET.Classes.ModProperties
             }
             return result.Select(Copy).ToList();
         }
-        public virtual Mod? GetInstalledBuild(ModDependency dependency)
-        {
-            var build = dependency.SelectBuild(true);
-            if (build?.modData == null) return null;
-            var mod = Copy(build.modData);
-            mod.installed = true;
-            mod.fullPath = build.folderPath;
-            return mod;
-        }
         public virtual async Task<bool> CanDevelopAsync(string id) => Nebula.userIsLoggedIn &&
             (!Knossos.inSingleTCMode || CustomLauncher.MenuDisplayNebulaLoginEntry) &&
             (await Nebula.GetEditableModIDs())?.Contains(id) == true;
@@ -110,17 +101,10 @@ namespace Knossos.NET.Classes.ModProperties
         private readonly Dictionary<string, Task<Mod>> details = new();
         private readonly Dictionary<string, Mod> localDetails = new();
         private readonly Dictionary<string, Task<List<Mod>>> versions = new();
-        private readonly Dictionary<string, Mod?> builds = new();
         public List<Mod> GetInstalled(ModPackageCatalog catalog, string id)
         {
             if (!installed.TryGetValue(id, out var mods)) installed[id] = mods = catalog.GetInstalled(id);
             return mods;
-        }
-        public Mod? GetInstalledBuild(ModPackageCatalog catalog, ModDependency dependency)
-        {
-            var key = dependency.id + "@" + dependency.version;
-            if (!builds.TryGetValue(key, out var build)) builds[key] = build = catalog.GetInstalledBuild(dependency);
-            return build;
         }
         public Task<List<Mod>> GetVersionsAsync(ModPackageCatalog catalog, string id, CancellationToken token)
         {
@@ -320,7 +304,7 @@ namespace Knossos.NET.Classes.ModProperties
 
             bool Apply(ModPackagePlanNode child, Requirement requirement)
             {
-                if (!SemanticVersion.SastifiesDependency(requirement.Dependency.version, child.Mod.version))
+                if (!SemanticVersion.SatisfiesDependency(requirement.Dependency.version, child.Mod.version))
                     return false;
                 if (child.Engine || requirement.Dependency.packages is not { } packages) return true;
 
@@ -358,11 +342,6 @@ namespace Knossos.NET.Classes.ModProperties
                     yield return installed;
                 }
 
-                if (cache.GetInstalledBuild(catalog, dependency) is { } build && seen.Add(build.version))
-                {
-                    found = true;
-                    yield return build;
-                }
                 foreach (var installed in dependency.MatchingNebulaMods(cache.GetInstalled(catalog, dependency.id))
                     .Where(mod => mod.type == ModType.engine))
                 {

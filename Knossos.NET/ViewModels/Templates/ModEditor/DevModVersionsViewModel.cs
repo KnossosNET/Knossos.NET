@@ -404,7 +404,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                                         bool found = false;
                                         foreach(var m in modlist)
                                         {
-                                            if ((!m.isPrivate || m.isPrivate && mod.isPrivate) && SemanticVersion.SastifiesDependency(dep.version, m.version))
+                                            if ((!m.isPrivate || m.isPrivate && mod.isPrivate) && SemanticVersion.SatisfiesDependency(dep.version, m.version))
                                             {
                                                 found = true;
                                                 break;
