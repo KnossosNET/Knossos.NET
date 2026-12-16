@@ -191,6 +191,7 @@ static partial class Program
             "close writes the edited JSON values and preserves inherited legacy bytes and line endings");
         window.Close();
         CheckFailedIngameSave(mod, settings);
+        CheckFailedEmbeddedIngameSave(mod, settings);
         CheckIngameSaveBeforeLaunch(root, mod, settings);
         CheckReportedIngameProfile(root, mod, inherited: true);
         CheckReportedIngameProfile(root, mod, inherited: false);
@@ -299,6 +300,49 @@ static partial class Program
 
         Check(File.ReadAllText(settings) == original, "discarding the draft leaves the profile untouched");
         owner.Close();
+    }
+
+    static void CheckFailedEmbeddedIngameSave(Mod mod, string settings)
+    {
+        var original = File.ReadAllText(settings);
+        var previousWindow = MainWindow.instance;
+        var previousView = MainView.instance;
+        const ModPropertiesViewModel.MenuPageEntry ingame = ModPropertiesViewModel.MenuPageEntry.IngameSettings;
+        using var model = new ModPropertiesViewModel(mod, menuPageEntry: ingame);
+        var embedded = new CustomPropertiesPageViewModel(new CustomHomeViewModel(), ingame) { Properties = model };
+        var view = new CustomPropertiesPageView { DataContext = embedded };
+        var window = new MainWindow { Width = 960, Height = 600, Content = view };
+        try
+        {
+            window.Show();
+            var page = (ModIngameSettingsViewModel)model.CurrentPage!;
+            WaitForIngameSettings(page);
+            var option = page.Groups.Single().Options.Single(item => item.Title == "Joystick Dead Zone");
+            option.Number = 21;
+
+            using (File.Open(settings, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Check(model.TryClose(systemShutdown: true) && !model.IsModalOpen && option.Number == 21,
+                    "an OS shutdown can proceed after a failed save without opening a recovery dialog");
+                Check(!model.TryClose() && model.IsIngameSettingsSaveError && window.IsVisible,
+                    "a failed embedded save blocks an interactive close and offers recovery");
+                model.CloseModalCommand.Execute(null);
+                Check(!model.IsModalOpen && option.Number == 21, "Keep Editing preserves the embedded settings draft");
+
+                Check(!model.TryClose(), "a second failed save can still be discarded");
+                model.DiscardIngameSettingsAndCloseCommand.Execute(null);
+                Pump();
+                Check(!window.IsVisible, "discarding the embedded draft closes its main window");
+            }
+
+            Check(File.ReadAllText(settings) == original, "discarding the embedded draft leaves the profile untouched");
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            MainWindow.instance = previousWindow;
+            MainView.instance = previousView;
+        }
     }
 
     static void CheckReportedIngameProfile(string root, Mod mod, bool inherited)

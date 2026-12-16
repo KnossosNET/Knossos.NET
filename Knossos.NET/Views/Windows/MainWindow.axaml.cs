@@ -35,19 +35,19 @@ namespace Knossos.NET.Views
 
         protected override void OnClosing(WindowClosingEventArgs e)
         {
-            // Everything that has to happen before the window goes away is synchronous and
-            // already runs on the UI thread, so do it here and let the close proceed.
-            // Do NOT cancel the close and re-call Close() later: on Linux the X11 session
-            // manager asks the app to close during logout/reboot, and a cancelled first
-            // close is reported back as "the app refused", which cancels the whole logout.
+            // Save synchronously. X11 session managers can abort logout if the window
+            // cancels an OS shutdown while waiting for an interactive response.
+            if (MainViewModel.Instance?.CurrentViewModel is CustomPropertiesPageViewModel { Properties: { } properties } &&
+                !properties.TryClose(systemShutdown: e.CloseReason == WindowCloseReason.OSShutdown))
+            {
+                e.Cancel = true;
+                base.OnClosing(e);
+                return;
+            }
+
             Knossos.Tts(string.Empty);
             DeveloperModsViewModel.Instance?.ModEditor?.FlushEdits();
             MainViewModel.Instance?.GlobalSettingsView?.CommitPendingChanges();
-            if (MainViewModel.Instance?.CurrentViewModel is CustomPropertiesPageViewModel { Properties: { } properties })
-            {
-                properties.SaveOptions();
-                properties.SaveIngameSettings(closing: false);
-            }
             Knossos.globalSettings.SaveSettingsOnAppClose();
             base.OnClosing(e);
         }

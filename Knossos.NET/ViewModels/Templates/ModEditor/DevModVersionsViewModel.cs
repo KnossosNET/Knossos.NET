@@ -619,7 +619,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         internal void ChangeVisibility()
         {
-            if (editor != null)
+            if (CanPublish && editor != null)
             {
                 ButtonsEnabled = false;
                 editor.ActiveVersion.isPrivate = !editor.ActiveVersion.isPrivate;

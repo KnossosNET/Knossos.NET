@@ -284,7 +284,24 @@ namespace Knossos.NET.ViewModels
             if (options != null && ReferenceEquals(CurrentPage, options)) options.SaveSettings();
         }
 
-        internal bool SaveIngameSettings(bool closing)
+        internal bool TryClose(bool systemShutdown = false)
+        {
+            if (!systemShutdown)
+            {
+                if (IsSubmitting) return false;
+                if (IsModalOpen)
+                {
+                    CloseModal();
+                    return false;
+                }
+            }
+
+            SaveOptions();
+            var saved = SaveIngameSettings(closing: true, showError: !systemShutdown);
+            return saved || systemShutdown;
+        }
+
+        internal bool SaveIngameSettings(bool closing, bool showError = true)
         {
             try
             {
@@ -294,8 +311,11 @@ namespace Knossos.NET.ViewModels
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "ModProperties.SaveIngameSettings", ex);
-                ShowMessage("Unable to save in-game settings", ex.Message);
-                IsIngameSettingsSaveError = closing;
+                if (showError)
+                {
+                    ShowMessage("Unable to save in-game settings", ex.Message);
+                    IsIngameSettingsSaveError = closing;
+                }
                 return false;
             }
         }
@@ -304,9 +324,13 @@ namespace Knossos.NET.ViewModels
         private void DiscardIngameSettingsAndClose()
         {
             if (!IsIngameSettingsSaveError || view == null) return;
+            var dialog = view as ModPropertiesView;
+            var mainWindow = dialog == null ? TopLevel.GetTopLevel(view) as MainWindow : null;
+            if (dialog == null && mainWindow == null) return;
             ingameSettings.DiscardEdits();
             CloseModal();
-            (view as ModPropertiesView)?.Close();
+            if (dialog != null) dialog.Close();
+            else mainWindow?.Close();
         }
 
         public void InstalledVersionChanged(Mod installed)

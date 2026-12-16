@@ -37,7 +37,7 @@
       <WrapPanel>
         <Button Command="{Binding UploadMod}" Classes="accent" IsVisible="{Binding CanPublish}" Margin="0,0,6,4" Content="{Binding UploadLabel}"/>
         <Button Command="{Binding UploadModAdvanced}" IsVisible="{Binding CanUseAdvancedUpload}" Margin="0,0,6,4" Content="Advanced upload"/>
-        <Button Command="{Binding ChangeVisibility}" IsVisible="{Binding !IsDevEnvVersion}" Margin="0,0,6,4" Content="{Binding VisibilityButtonText}"/>
+        <Button Command="{Binding ChangeVisibility}" IsVisible="{Binding CanPublish}" Margin="0,0,6,4" Content="{Binding VisibilityButtonText}"/>
         <Button Command="{Binding DeleteNebula}" Classes="danger" IsVisible="{Binding CanPublish}" Margin="0,0,6,4" Content="Delete from Nebula"/>
         <Button Command="{Binding DeleteLocally}" Classes="danger" Margin="0,0,6,4" Content="Delete locally"/>
       </WrapPanel>

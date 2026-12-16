@@ -204,6 +204,7 @@ namespace Knossos.NET.ViewModels
         internal void ReloadCustomConfiguration()
         {
             CustomHomeVM?.ApplyConfiguration();
+            EnsureCustomViews(fromLibrary: true);
             if (CurrentViewModel is CustomPropertiesPageViewModel page)
             {
                 if (page.Properties is { } model && (model.IsModalOpen || model.IsSubmitting))
@@ -225,7 +226,6 @@ namespace Knossos.NET.ViewModels
             customReloadPending = false;
             var previous = SelectedMenuItem;
             SelectedMenuItem = null;
-            EnsureCustomViews(fromLibrary: true);
             FillMenuItemsCustomMode(CustomLauncher.MenuTaskButtonAtTheEnd ? 0 : 1, previous);
             CustomHomeVM?.CheckBasePath();
             if (CustomHomeVM?.ShowBasePathSelector == true) ShowCustomHomeMenuItem();
@@ -393,7 +393,6 @@ namespace Knossos.NET.ViewModels
         /// <summary>
         /// When the user clicks a sidebar menu item this code is called
         /// </summary>
-        /// <param name="value"></param>
         partial void OnSelectedMenuItemChanged(MainViewMenuItem? oldValue, MainViewMenuItem? newValue)
         {
             if (restoringMenuSelection) return;
@@ -595,14 +594,12 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        /// <summary>
-        /// Relay cancel order to the nebula modcard
-        /// </summary>
-        /// <param name="id"></param>
         private void RefreshCustomProperties(string? modId, bool installedChange = false)
         {
             if (modId == null || modId != CustomLauncher.ModID ||
                 CurrentViewModel is not CustomPropertiesPageViewModel page) return;
+            // Reopening after an install or removal changes the version list and can change the
+            // active version. Use the same save and error handling as leaving the page by hand.
             if (page.Properties == null || installedChange && !page.Properties.Versions.IsApplying && page.TryLeave())
                 page.Open();
         }

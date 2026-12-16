@@ -89,9 +89,9 @@ namespace Knossos.NET
                 };
             }
 
-            desktop.MainWindow.Closing += (_, __) =>
+            desktop.MainWindow.Closing += (_, e) =>
             {
-                if (Knossos.globalSettings.closeToTray || trayMode)
+                if (!e.Cancel && (Knossos.globalSettings.closeToTray || trayMode))
                 {
                     desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                     StartTrayIcon();

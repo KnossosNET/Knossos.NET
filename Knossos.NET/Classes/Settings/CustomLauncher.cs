@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Knossos.NET.Classes.Mods;
 
 namespace Knossos.NET.Classes.Settings
@@ -54,8 +55,8 @@ namespace Knossos.NET.Classes.Settings
     public static class CustomLauncher
     {
         private static readonly object gate = new();
+        private static readonly HashSet<(string Path, string Version)> reportedUpdateFailures = new();
         private static volatile bool loaded;
-        private static bool loading;
         private static volatile CustomLauncherData data = new();
         private static CustomLauncherUpdate? updates;
         private static readonly string? bootstrapModId = null; // Set this in a custom build to enable one TC without a bootstrap file.
@@ -105,28 +106,26 @@ namespace Knossos.NET.Classes.Settings
         public static string NebulaTextToolTip => data.NebulaTextToolTip ?? "The repo_v2.json file contains info on all the mods available in Nebula, without this you will not be able to install new mods or engine builds";
 
         /// <summary>
-        /// Starting width size of the launcher window
-        /// null for auto
+        /// Starting width of the launcher window in logical pixels.
         /// </summary>
-        public static int? WindowWidth => data.WindowWidth is > 0 ? data.WindowWidth : null;
+        public static int? WindowWidth => WindowDimension(data.WindowWidth, CustomLauncherData.DefaultWindowWidth);
 
         /// <summary>
-        /// Starting height size of the launcher window
-        /// null for auto
+        /// Starting height of the launcher window in logical pixels.
         /// </summary>
-        public static int? WindowHeight => data.WindowHeight is > 0 ? data.WindowHeight : null;
+        public static int? WindowHeight => WindowDimension(data.WindowHeight, CustomLauncherData.DefaultWindowHeight);
 
         /// <summary>
-        /// This is the min width for the launcher
-        /// null for auto
+        /// Minimum width of the launcher window in logical pixels.
         /// </summary>
-        public static int? MinWindowWidth => data.MinWindowWidth is >= 0 ? data.MinWindowWidth : null;
+        public static int? MinWindowWidth => WindowDimension(data.MinWindowWidth, CustomLauncherData.DefaultMinWindowWidth);
 
         /// <summary>
-        /// This is the min height for the launcher
-        /// null for auto
+        /// Minimum height of the launcher window in logical pixels.
         /// </summary>
-        public static int? MinWindowHeight => data.MinWindowHeight is >= 0 ? data.MinWindowHeight : null;
+        public static int? MinWindowHeight => WindowDimension(data.MinWindowHeight, CustomLauncherData.DefaultMinWindowHeight);
+
+        private static int WindowDimension(int? value, int fallback) => value is >= 0 ? value.Value : fallback;
 
         /// <summary>
         /// Configurable option to show the task buttom at the end of the menu buttom list
@@ -287,7 +286,7 @@ namespace Knossos.NET.Classes.Settings
                 {
                     lock (gate)
                     {
-                        if (!loaded && !loading) LoadBootstrap();
+                        if (!loaded) LoadBootstrap();
                     }
                 }
                 return ModID != null;
@@ -296,7 +295,7 @@ namespace Knossos.NET.Classes.Settings
 
         private static void LoadBootstrap()
         {
-            loading = true;
+            Exception? error = null;
             try
             {
                 var installDirectory = KnUtils.KnetFolderPath;
@@ -313,13 +312,14 @@ namespace Knossos.NET.Classes.Settings
             }
             catch (Exception ex)
             {
-                Log.Add(Log.LogSeverity.Error, nameof(CustomLauncher), ex);
+                error = ex;
             }
             finally
             {
                 loaded = true;
-                loading = false;
             }
+            // The logger can resolve the launcher data folder and re-enter IsCustomMode.
+            if (error != null) Log.Add(Log.LogSeverity.Error, nameof(CustomLauncher), error);
         }
 
         internal static bool ApplyInstalledUpdate(Mod? mod)
@@ -336,7 +336,10 @@ namespace Knossos.NET.Classes.Settings
                 }
                 catch (Exception ex)
                 {
-                    Log.Add(Log.LogSeverity.Warning, "CustomLauncher.ApplyInstalledUpdate", ex);
+                    // Keep retrying so a repaired installation can apply without restarting.
+                    if (reportedUpdateFailures.Add((mod.fullPath, mod.version)))
+                        Log.Add(Log.LogSeverity.Warning, "CustomLauncher.ApplyInstalledUpdate",
+                            $"Could not apply launcher configuration from {mod.id} {mod.version} at '{mod.fullPath}'. {ex.Message}");
                     return false;
                 }
             }
@@ -348,6 +351,11 @@ namespace Knossos.NET.Classes.Settings
 
     internal sealed record CustomLauncherData
     {
+        internal const int DefaultWindowWidth = 1024;
+        internal const int DefaultWindowHeight = 540;
+        internal const int DefaultMinWindowWidth = 900;
+        internal const int DefaultMinWindowHeight = 500;
+
         public string? ModID { get; init; }
         public bool? UseCustomFSODataFolder { get; init; }
         public bool? AllowLauncherUpdates { get; init; }
@@ -355,10 +363,10 @@ namespace Knossos.NET.Classes.Settings
         public string? NebulaTextDownloading { get; init; }
         public string? NebulaTextUpToDate { get; init; }
         public string? NebulaTextToolTip { get; init; }
-        public int? WindowWidth { get; init; } = 1024;
-        public int? WindowHeight { get; init; } = 540;
-        public int? MinWindowWidth { get; init; } = 900;
-        public int? MinWindowHeight { get; init; } = 500;
+        public int? WindowWidth { get; init; } = DefaultWindowWidth;
+        public int? WindowHeight { get; init; } = DefaultWindowHeight;
+        public int? MinWindowWidth { get; init; } = DefaultMinWindowWidth;
+        public int? MinWindowHeight { get; init; } = DefaultMinWindowHeight;
         public bool? MenuTaskButtonAtTheEnd { get; init; }
         public bool? MenuOpenFirstTime { get; init; }
         public bool? MenuDisplayHomeEntry { get; init; }

@@ -13,9 +13,7 @@ internal sealed partial class CustomPropertiesPageViewModel(CustomHomeViewModel 
     internal void Open()
     {
         Properties = home.GetProperties(Page);
-        UnavailableMessage = Properties == null
-            ? "The game is unavailable for this page. Install it first or open Information to check availability."
-            : null;
+        UnavailableMessage = Properties == null ? home.GetPropertiesUnavailableMessage(Page) : null;
     }
 
     internal bool TryLeave()

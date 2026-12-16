@@ -189,7 +189,7 @@ static partial class Program
         Check(embedded.TryLeave(), "embedded Properties can be left after the overlay closes");
         window.Close();
         CustomTcTaskMenuChecks(output);
-        CustomTcDlcNamingChecks(tc);
+        CustomTcProfileChecks(tc);
     }
 
     static CustomPropertiesPageViewModel CustomTcPropertiesMenuChecks(CustomHomeViewModel home)
@@ -233,17 +233,28 @@ static partial class Program
         return (CustomPropertiesPageViewModel)menu[0].vm;
     }
 
-    static void CustomTcDlcNamingChecks(Mod tc)
+    static void CustomTcProfileChecks(Mod tc)
     {
         _ = CustomLauncher.IsCustomMode;
         var launcherData = typeof(CustomLauncher).GetField("data", BindingFlags.NonPublic | BindingFlags.Static)!;
         var original = launcherData.GetValue(null);
         var profile = JsonSerializer.Deserialize<CustomLauncherData>("""
-            {"ModID": "test-tc", "DlcDisplayName": "  Community Mods  "}
+            {
+              "ModID": "test-tc",
+              "DlcDisplayName": "  Community Mods  ",
+              "WindowWidth": null,
+              "MinWindowWidth": null,
+              "WindowHeight": null,
+              "MinWindowHeight": null
+            }
             """)!;
         launcherData.SetValue(null, profile);
         try
         {
+            Check(CustomLauncher.WindowWidth == 1024 && CustomLauncher.WindowHeight == 540 &&
+                CustomLauncher.MinWindowWidth == 900 && CustomLauncher.MinWindowHeight == 500,
+                "explicit null dimensions keep the historical defaults");
+
             var home = new CustomHomeViewModel();
             var menuEntry = MainViewModel.CreateCustomMenuItem(new CustomMenuButton { Type = "ModProperties", Page = "DLC" }, home);
             using var properties = new ModPropertiesViewModel(tc, menuPageEntry: MenuPageEntry.DLC, catalog: new Catalog());
@@ -258,7 +269,21 @@ static partial class Program
             Check(properties.Title == tc.title + " Properties",
                 "the window uses the standard Properties title on other pages");
 
-            launcherData.SetValue(null, profile with { DlcDisplayName = "  " });
+            launcherData.SetValue(null, profile with
+            {
+                DlcDisplayName = "  ", UseNebulaServices = false, WindowWidth = -1, WindowHeight = 725,
+                MinWindowWidth = 0, MinWindowHeight = -1
+            });
+            Check(CustomLauncher.WindowWidth == 1024 && CustomLauncher.WindowHeight == 725 &&
+                CustomLauncher.MinWindowWidth == 0 && CustomLauncher.MinWindowHeight == 500,
+                "invalid dimensions fall back while overrides and a zero minimum are honored");
+
+            var offlineHome = new CustomHomeViewModel();
+            var versions = new CustomPropertiesPageViewModel(offlineHome, MenuPageEntry.Versions);
+            versions.Open();
+            Check(versions.Properties == null && versions.UnavailableMessage == "Nebula services are disabled for this launcher.",
+                "an offline launcher explains why Versions and Packages is unavailable");
+
             properties.NavigateCommand.Execute(MenuPageEntry.DLC);
             Check(properties.DlcDisplayName == "DLC" && properties.Title == tc.title + " Properties",
                 "a blank custom name restores the standard DLC labels");

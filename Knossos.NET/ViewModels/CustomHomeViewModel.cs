@@ -195,11 +195,28 @@ namespace Knossos.NET.ViewModels
             return null;
         }
 
+        internal string GetPropertiesUnavailableMessage(MenuPageEntry page)
+        {
+            if (page == MenuPageEntry.Versions)
+            {
+                if (!NebulaServices) return "Nebula services are disabled for this launcher.";
+                if (GetActiveInstalledModVersion is { modSource: ModSource.local, devMode: false })
+                    return "This version was installed locally. Its versions and packages cannot be managed through Nebula.";
+                return "No version of the game is available from Nebula right now.";
+            }
+
+            return "The game is unavailable for this page. Install it first or open Information to check availability.";
+        }
+
         private async Task OpenPropertiesAsync(MenuPageEntry page)
         {
             var dialog = new ModPropertiesView();
             var properties = GetProperties(page, dialog);
-            if (properties == null) return;
+            if (properties == null)
+            {
+                MessageBox.Notify(MainWindow.instance, GetPropertiesUnavailableMessage(page), "Game unavailable");
+                return;
+            }
             dialog.DataContext = properties;
             await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
         }

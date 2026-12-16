@@ -140,7 +140,7 @@ namespace Knossos.NET
 
         internal static string GetCustomLauncherDataPath(string modId) => Knossos.inPortableMode
             ? Path.Combine(KnetFolderPath!, "kn_portable", "KnossosNET")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KnossosNET", modId);
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "KnossosNET", modId);
 
         /// <summary>
         /// The full path to KNET data folder

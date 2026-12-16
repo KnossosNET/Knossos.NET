@@ -988,19 +988,21 @@ namespace Knossos.NET
                     .MaxBy(mod => new SemanticVersion(mod.version));
                 var previousServices = CustomLauncher.UseNebulaServices;
                 var previousLogin = CustomLauncher.CanUsePrivateCatalog;
-                var previousEngine = CustomLauncher.MenuDisplayEngineEntry;
                 if (!await Task.Run(() => CustomLauncher.ApplyInstalledUpdate(newest)).ConfigureAwait(false)) return;
 
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                var engineViewAdded = await Dispatcher.UIThread.InvokeAsync(() =>
                 {
+                    var main = MainViewModel.Instance;
+                    var hadEngineView = main?.FsoBuildsView != null;
                     globalSettings.SetCustomModeValues();
                     MainWindow.instance?.ApplyCustomConfiguration(resize: false);
-                    MainViewModel.Instance?.ReloadCustomConfiguration();
+                    main?.ReloadCustomConfiguration();
+                    return !hadEngineView && main?.FsoBuildsView != null;
                 });
                 if (!refreshCatalog) return;
                 if (!CustomLauncher.UseNebulaServices) Nebula.CancelOperations();
-                else if (!previousServices || previousLogin != CustomLauncher.CanUsePrivateCatalog
-                    || (!previousEngine && CustomLauncher.MenuDisplayEngineEntry))
+                // A newly created Engine view knows the installed builds. Trinity supplies the catalog builds.
+                else if (!previousServices || previousLogin != CustomLauncher.CanUsePrivateCatalog || engineViewAdded)
                     _ = Task.Run(Nebula.Trinity);
             }
             catch (Exception ex)
