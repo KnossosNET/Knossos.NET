@@ -14,27 +14,16 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
+using static Knossos.NET.ViewModels.ModPropertiesViewModel;
 
 namespace Knossos.NET.ViewModels
 {
     public partial class CustomHomeViewModel : ViewModelBase
     {
         private List<Mod> modVersions = new List<Mod>();
-        private Mod? GetActiveInstalledModVersion
-        {
-            get
-            {
-                if(ActiveVersionIndex >= 0 && ActiveVersionIndex < modVersions.Count())
-                {
-                    return modVersions[ActiveVersionIndex];
-                }
-                else
-                {
-                    Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.GetActiveInstalledModVersion()", "ActiveVersionIndex was " + ActiveVersionIndex + " and modVersions.Count() was " + modVersions.Count());
-                    return null;
-                }
-            }
-        }
+        private Mod? GetActiveInstalledModVersion => ActiveVersionIndex >= 0 && ActiveVersionIndex < modVersions.Count
+            ? modVersions[ActiveVersionIndex] : null;
 
         private List<Mod> nebulaModVersions = new List<Mod>();
         private CancellationTokenSource? cancellationTokenSource = null;
@@ -43,6 +32,9 @@ namespace Knossos.NET.ViewModels
         internal int activeVersionIndex = 0;
 
         internal ObservableCollection<string> VersionItems { get; set; } = new ObservableCollection<string>();
+
+        [ObservableProperty]
+        internal string dlcDisplayName = CustomLauncher.DlcDisplayName;
 
         [ObservableProperty]
         internal bool installed = false;
@@ -94,18 +86,23 @@ namespace Knossos.NET.ViewModels
         internal bool isQtFredDebugAvailable = false;
 
 
-        public CustomHomeViewModel()
+        public CustomHomeViewModel() => ApplyConfiguration();
+
+        internal void ApplyConfiguration()
         {
-            if (CustomLauncher.HomeWelcomeMargin != null)
+            BackgroundImage = CustomLauncher.ResolveAsset(CustomLauncher.HomeBackgroundImage);
+            StretchMode = CustomLauncher.HomeBackgroundStretchMode;
+            WelcomeHtml = CustomLauncher.ResolveAsset(CustomLauncher.HomeWelcomeHtml);
+            NebulaServices = CustomLauncher.UseNebulaServices;
+            DlcDisplayName = CustomLauncher.DlcDisplayName;
+            try
             {
-                try
-                {
-                    WelcomeMargin = Thickness.Parse(CustomLauncher.HomeWelcomeMargin);
-                }
-                catch (Exception ex)
-                {
-                    Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.Constructor()", ex);
-                }
+                WelcomeMargin = Thickness.Parse(CustomLauncher.HomeWelcomeMargin ?? "50,50,50,0");
+            }
+            catch (FormatException ex)
+            {
+                WelcomeMargin = new Thickness(50, 50, 50, 0);
+                Log.Add(Log.LogSeverity.Warning, nameof(ApplyConfiguration), ex);
             }
         }
 
@@ -147,9 +144,15 @@ namespace Knossos.NET.ViewModels
         /// Handler for the hardcoded UI buttons
         /// </summary>
         /// <param name="cmd"></param>
-        internal void HardcodedButtonCommand(object cmd)
+        internal async void HardcodedButtonCommand(string cmd)
         {
-            switch ((string)cmd)
+            var propertiesPage = CustomPropertiesNavigation.Parse(cmd);
+            if (propertiesPage.HasValue)
+            {
+                await OpenPropertiesAsync(propertiesPage.Value);
+                return;
+            }
+            switch (cmd)
             {
                 case "play": if(GetActiveInstalledModVersion != null) Knossos.PlayMod(GetActiveInstalledModVersion, FsoExecType.Release); break;
                 case "playvr": if (GetActiveInstalledModVersion != null) Knossos.PlayMod(GetActiveInstalledModVersion, FsoExecType.Release, false, 0, true); break;
@@ -158,13 +161,8 @@ namespace Knossos.NET.ViewModels
                 case "debug": if (GetActiveInstalledModVersion != null) Knossos.PlayMod(GetActiveInstalledModVersion, FsoExecType.Debug); break;
                 case "qtfred": if (GetActiveInstalledModVersion != null) Knossos.PlayMod(GetActiveInstalledModVersion, FsoExecType.QtFred); break;
                 case "qtfreddebug": if (GetActiveInstalledModVersion != null) Knossos.PlayMod(GetActiveInstalledModVersion, FsoExecType.QtFredDebug); break;
-                case "install": Install(); break;
                 case "cancel": Cancel(); break;
-                case "update": Update(); break;
-                case "modify": Modify(); break;
                 case "delete": if (GetActiveInstalledModVersion != null) RemoveInstalledModVersion(GetActiveInstalledModVersion);  break;
-                case "details": Details();  break;
-                case "settings": Settings(); break;
                 case "logfile": OpenFS2Log(); break;
             }
         }
@@ -184,90 +182,43 @@ namespace Knossos.NET.ViewModels
             TaskViewModel.Instance?.CancelAllInstallTaskWithID(CustomLauncher.ModID!, null);
         }
 
-        /// <summary>
-        /// Opens Versions &amp; Packages to install this mod.
-        /// </summary>
-        private async void Install()
+        internal ModPropertiesViewModel? GetProperties(MenuPageEntry page, ModPropertiesView? dialog = null)
         {
-            if (nebulaModVersions.Any() && CustomLauncher.UseNebulaServices)
+            if (GetActiveInstalledModVersion is { } active)
             {
-                var dialog = new ModPropertiesView();
-                dialog.DataContext = ModPropertiesViewModel.GetOrCreate(nebulaModVersions.First(), dialog, ModPropertiesViewModel.MenuPageEntry.Versions);
-                await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
+                if (page == MenuPageEntry.Versions && active.modSource == ModSource.local && !active.devMode) return null;
+                return ModPropertiesViewModel.GetOrCreate(modVersions, ActiveVersionIndex, null, dialog, page);
             }
-            else
-            {
-                Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.Install()", "Tried to install but no nebula versions were loaded.");
-            }
+            if (NebulaServices && nebulaModVersions.FirstOrDefault() is { } available
+                && page is MenuPageEntry.Information or MenuPageEntry.Versions or MenuPageEntry.DLC)
+                return ModPropertiesViewModel.GetOrCreate(available, dialog, page);
+            return null;
         }
 
-        /// <summary>
-        /// Opens Versions &amp; Packages to modify the active version.
-        /// </summary>
-        private async void Modify()
+        internal string GetPropertiesUnavailableMessage(MenuPageEntry page)
         {
-            if (GetActiveInstalledModVersion != null && CustomLauncher.UseNebulaServices)
+            if (page == MenuPageEntry.Versions)
             {
-                var dialog = new ModPropertiesView();
-                dialog.DataContext = ModPropertiesViewModel.GetOrCreate(GetActiveInstalledModVersion, dialog, ModPropertiesViewModel.MenuPageEntry.Versions);
-                await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
+                if (!NebulaServices) return "Nebula services are disabled for this launcher.";
+                if (GetActiveInstalledModVersion is { modSource: ModSource.local, devMode: false })
+                    return "This version was installed locally. Its versions and packages cannot be managed through Nebula.";
+                return "No version of the game is available from Nebula right now.";
             }
-            else
-            {
-                Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.Modify()", "GetActiveInstalledModVersion was null. ActiveVersionIndex: " + ActiveVersionIndex + " modVerions.count()" + modVersions.Count());
-            }
+
+            return "The game is unavailable for this page. Install it first or open Information to check availability.";
         }
 
-        /// <summary>
-        /// Opens Versions &amp; Packages to update this mod.
-        /// </summary>
-        private async void Update()
-        {
-            if (GetActiveInstalledModVersion != null && CustomLauncher.UseNebulaServices)
-            {
-                var dialog = new ModPropertiesView();
-                dialog.DataContext = ModPropertiesViewModel.GetOrCreate(GetActiveInstalledModVersion, dialog, ModPropertiesViewModel.MenuPageEntry.Versions);
-                await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
-            }
-            else
-            {
-                Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.Update()", "GetActiveInstalledModVersion was null. ActiveVersionIndex: " + ActiveVersionIndex + " modVerions.count()" + modVersions.Count());
-            }
-        }
-
-        /// <summary>
-        /// Opens Information in Mod Properties.
-        /// </summary>
-        private async void Details()
+        private async Task OpenPropertiesAsync(MenuPageEntry page)
         {
             var dialog = new ModPropertiesView();
-            var mod = GetActiveInstalledModVersion != null ? GetActiveInstalledModVersion : nebulaModVersions.FirstOrDefault();
-            if (mod != null)
+            var properties = GetProperties(page, dialog);
+            if (properties == null)
             {
-                dialog.DataContext = ModPropertiesViewModel.GetOrCreate(mod, dialog);
-                await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
+                MessageBox.Notify(MainWindow.instance, GetPropertiesUnavailableMessage(page), "Game unavailable");
+                return;
             }
-            else
-            {
-                Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.Details()", "Mod was null, not installed or nebulas versions of this modid were found.");
-            }
-        }
-
-        /// <summary>
-        /// Opens Launch Options in Mod Properties.
-        /// </summary>
-        internal async void Settings()
-        {
-            if (GetActiveInstalledModVersion != null)
-            {
-                var dialog = new ModPropertiesView();
-                dialog.DataContext = ModPropertiesViewModel.GetOrCreate(GetActiveInstalledModVersion, dialog, ModPropertiesViewModel.MenuPageEntry.Options);
-                await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
-            }
-            else
-            {
-                Log.Add(Log.LogSeverity.Error, "CustomHomeViewModel.Settings()", "Mod was null, not installed versions of this modid were found.");
-            }
+            dialog.DataContext = properties;
+            await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
         }
 
         /// <summary>
@@ -418,32 +369,17 @@ namespace Knossos.NET.ViewModels
             if (modJson.id == CustomLauncher.ModID)
             {
                 Log.Add(Log.LogSeverity.Information, "CustomHomeViewModel.AddModVersion()", "Adding additional version for mod id: " + CustomLauncher.ModID + " -> " + modJson.folderName);
-                if (modVersions.Any())
-                {
-                    string currentVersion = modVersions[ActiveVersionIndex].version;
-                    modVersions.Add(modJson);
-                    modVersions.Sort((o1, o2) => -SemanticVersion.Compare(o1.version, o2.version));
-                    if (SemanticVersion.Compare(modJson.version, currentVersion) > 0)
-                    {
-                        Log.Add(Log.LogSeverity.Information, "CustomHomeViewModel.AddModVersion()", "Changing active version for " + modJson.title + " from " + modVersions[ActiveVersionIndex].version + " to " + modJson.version);
-                        VersionItems.Clear();
-                        modVersions.ForEach(x => VersionItems.Add(x.version));
-                        ActiveVersionIndex = -1;
-                        ActiveVersionIndex = modVersions.FindIndex((m) => m.version.Equals(modJson.version));
-                    }
-                    else
-                    {
-                        VersionItems.Add(modJson.version);
-                    }
-                }
-                else
-                {
-                    ActiveVersionIndex = -1;
-                    modVersions.Add(modJson);
-                    VersionItems.Add(modJson.version);
-                    ActiveVersionIndex = 0;
-                }
-                Installed = modVersions.Any();
+                var active = GetActiveInstalledModVersion;
+                modVersions.RemoveAll(version => version.version == modJson.version);
+                modVersions.Add(modJson);
+                modVersions.Sort((a, b) => -SemanticVersion.Compare(a.version, b.version));
+                var selected = active == null || SemanticVersion.Compare(modJson.version, active.version) > 0
+                    ? modJson.version : active.version;
+                ActiveVersionIndex = -1;
+                VersionItems.Clear();
+                foreach (var version in modVersions) VersionItems.Add(version.version);
+                ActiveVersionIndex = modVersions.FindIndex(version => version.version == selected);
+                Installed = true;
             }
         }
 
@@ -457,6 +393,7 @@ namespace Knossos.NET.ViewModels
             if (modJson.id == CustomLauncher.ModID)
             {
                 Log.Add(Log.LogSeverity.Information, "CustomHomeViewModel.AddNebulaModVersion()", "Adding additional nebula version for mod id: " + CustomLauncher.ModID + " -> " + modJson.version);
+                nebulaModVersions.RemoveAll(version => version.version == modJson.version);
                 nebulaModVersions.Add(modJson);
                 nebulaModVersions.Sort((o1, o2) => -SemanticVersion.Compare(o1.version, o2.version));
                 NebulaVersionsAvailable = true;

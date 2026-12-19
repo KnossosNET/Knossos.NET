@@ -71,7 +71,7 @@ namespace Knossos.NET.Classes.ModProperties
             return mod;
         }
         public virtual async Task<bool> CanDevelopAsync(string id) => Nebula.userIsLoggedIn &&
-            (!Knossos.inSingleTCMode || CustomLauncher.MenuDisplayNebulaLoginEntry) &&
+            CustomLauncher.CanUsePrivateCatalog && !CustomLauncher.IsDlcDeveloperMode &&
             (await Nebula.GetEditableModIDs())?.Contains(id) == true;
     }
 

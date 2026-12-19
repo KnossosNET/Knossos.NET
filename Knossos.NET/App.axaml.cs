@@ -67,8 +67,6 @@ namespace Knossos.NET
             {
                 DataContext = singleViewModel ??= new MainViewModel()
             };
-            if (CustomLauncher.IsCustomMode && CustomLauncher.MenuTaskButtonAtTheEnd)
-                view.FixMarginButtomTasks();
             return view;
         }
 
@@ -91,15 +89,17 @@ namespace Knossos.NET
                 };
             }
 
-            desktop.MainWindow.Closing += (_, __) =>
+            desktop.MainWindow.Closing += (_, e) =>
             {
-                if (Knossos.globalSettings.closeToTray || trayMode)
+                if (!e.Cancel && (Knossos.globalSettings.closeToTray || trayMode))
                 {
                     desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                     StartTrayIcon();
                 }
             };
 
+            if (CustomLauncher.IsCustomMode)
+                (desktop.MainWindow as MainWindow)?.ApplyCustomConfiguration(resize: true);
             desktop.MainWindow.Show();
         }
 
@@ -109,11 +109,6 @@ namespace Knossos.NET
             {
                 CreateMainWindow(desktop);
                 desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
-                if (CustomLauncher.IsCustomMode && CustomLauncher.MenuTaskButtonAtTheEnd)
-                {
-                    MainView.instance?.FixMarginButtomTasks();
-                }
-                MainWindow.instance?.SetSize(mainVM?.WindowWidth, mainVM?.WindowHeight);
                 trayIcon.Dispose();
                 trayIcon = null;
                 GC.Collect();

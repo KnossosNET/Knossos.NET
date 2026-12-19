@@ -237,4 +237,17 @@
   <Style Selector=".EditorWorkspace TextBlock.heading">
     <Setter Property="FontSize" Value="18"/>
   </Style>
+  <Style Selector=".CustomTc ListBox.launcherNavigation ListBoxItem">
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+  </Style>
+  <Style Selector=".CustomTc ListBox.launcherNavigation ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBorder}"/>
+  </Style>
+  <Style Selector=".CustomTc ListBox.launcherNavigation ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSelection}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+    <Setter Property="BorderThickness" Value="2,0,0,0"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
 </Styles>

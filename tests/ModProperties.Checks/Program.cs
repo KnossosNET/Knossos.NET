@@ -895,11 +895,12 @@ static partial class Program
         else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
         else if (args.Contains("--developer-editor")) DeveloperEditorChecks(output);
         else if (args.Contains("--developer-dlc")) DeveloperDlcChecks(output);
+        else if (args.Contains("--custom-tc")) CustomTcChecks(output);
         else if (args.Contains("--dlc-manager")) DlcManagerChecks(output);
         else if (args.Contains("--vulkan-drivers")) VulkanDriverStoreChecks(output);
         else if (args.Contains("--repo-v2")) NebulaCatalogChecks(output,
             args.FirstOrDefault(arg => arg.StartsWith("--catalog-file=", StringComparison.Ordinal))?.Substring("--catalog-file=".Length));
-        else { LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
+        else { CustomTcChecks(output); LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

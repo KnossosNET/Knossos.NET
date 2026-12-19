@@ -2,5 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModProperties.Checks" />
+  </ItemGroup>
   <Import Project="Knossos.NET.Shared.props" />
 </Project>

@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -18,6 +19,11 @@ public partial class CustomHomeView : UserControl
     public CustomHomeView()
     {
         InitializeComponent();
+        SizeChanged += (_, _) =>
+        {
+            HomeActions.Classes.Set("compact", Bounds.Width < 640);
+            HomeActions.Classes.Set("narrow", Bounds.Width < 440);
+        };
 
         //Generate Link Buttons
         try
@@ -30,11 +36,11 @@ public partial class CustomHomeView : UserControl
                     int index = 0;
                     foreach (var b in CustomLauncher.HomeLinkButtons)
                     {
-                        var linkButton = new Button { Tag = index, Name = b.ToolTip };
+                        var linkButton = new Button { Tag = index, Content = b.ToolTip, Margin = new Avalonia.Thickness(4) };
                         if (b.IconPath != null)
                         {
                             var converter = new BitmapAssetValueConverter();
-                            var bitmap = converter.Convert(b.IconPath, typeof(Bitmap), null, null);
+                            var bitmap = converter.Convert(CustomLauncher.ResolveAsset(b.IconPath), typeof(Bitmap), null, null);
                             if(bitmap != null)
                             {
                                 linkButton.Content = new Image { Source = (Bitmap)bitmap, Width = 30, Height = 30 };
@@ -62,6 +68,7 @@ public partial class CustomHomeView : UserControl
                         index++;
                         buttonUrls.Add(b.LinkURL);
                         ToolTip.SetTip(linkButton, b.ToolTip);
+                        AutomationProperties.SetName(linkButton, b.ToolTip);
                     }
                 }
                 else
@@ -87,7 +94,9 @@ public partial class CustomHomeView : UserControl
                     var button = this.FindControl<Button>(config.ButtonID!);
                     if (button != null)
                     {
-                        if (config.DisplayText != null && config.ButtonID != "ButtonLaunchAdvanced")
+                        if (config.IsVisible == false) button.IsVisible = false;
+                        else if (config.ButtonID is "ButtonLocalFiles" or "ButtonIngameSettings" or "ButtonDlc") button.IsVisible = true;
+                        if (config.DisplayText != null)
                             button.Content = config.DisplayText;
                         if (config.ToolTip != null)
                             ToolTip.SetTip(button, config.ToolTip);

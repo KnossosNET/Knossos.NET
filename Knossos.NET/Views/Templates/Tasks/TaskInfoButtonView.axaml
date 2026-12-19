@@ -11,8 +11,8 @@
 	
 
 		<Grid>
-			<c:AnimatedImage Width="45" ZIndex="0" VerticalAlignment="Center" HorizontalAlignment="Center" Stretch="Uniform" Extension="apng" Playing="{Binding Animate}" Path="avares://Knossos.NET/Assets/general/knossos.apng"/>
-			<Label HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="12" Content="{Binding TaskNumber}"/>
+			<c:AnimatedImage ZIndex="0" VerticalAlignment="Center" HorizontalAlignment="Center" Stretch="Uniform" Extension="apng" Playing="{Binding Animate}" Path="avares://Knossos.NET/Assets/general/knossos.apng"/>
+			<TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding TaskNumber}"/>
 		</Grid>
 
 </UserControl>

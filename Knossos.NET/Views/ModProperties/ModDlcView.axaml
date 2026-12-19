@@ -39,12 +39,12 @@
       <StackPanel Spacing="4">
         <TextBlock Text="{Binding Title}" FontSize="28" FontWeight="Bold" TextWrapping="Wrap"/>
         <TextBlock Text="{Binding VersionLabel}" Classes="muted" TextWrapping="Wrap"/>
-        <TextBlock Text="Install this version of the mod to enable its DLC." Classes="muted"
+        <TextBlock Text="{Binding InstallPrompt}" Classes="muted"
                    IsVisible="{Binding NeedsBaseInstall}" TextWrapping="Wrap"/>
       </StackPanel>
       <StackPanel Spacing="6">
-        <TextBox x:Name="DlcSearch" Text="{Binding Search, Mode=TwoWay}" PlaceholderText="Search DLC by name or tag"
-                 AutomationProperties.Name="Search DLC by name or tag" HorizontalAlignment="Stretch"/>
+        <TextBox x:Name="DlcSearch" Text="{Binding Search, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}"
+                 AutomationProperties.Name="{Binding SearchPlaceholder}" HorizontalAlignment="Stretch"/>
         <ItemsControl ItemsSource="{Binding Filters}">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
@@ -104,6 +104,7 @@
                 </Grid>
                 <StackPanel IsVisible="{Binding ShowDetails}" Spacing="6">
                   <TextBlock Text="{Binding DetailStatus}" Classes="muted" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding CreatedBy}" IsVisible="{Binding HasCreators}" Classes="muted" TextWrapping="Wrap"/>
                   <WrapPanel>
                     <TextBlock Text="Download size" Classes="muted" Margin="0,0,8,0"/>
                     <TextBlock Text="{Binding DownloadSize}"/>

@@ -828,6 +828,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     // The queue slot is released in finally after all cleanup has finished.
 
                     reinstallBackup?.Commit();
+                    if (Knossos.inSingleTCMode && mod.id == CustomLauncher.ModID && mod.type == ModType.tc)
+                        await Knossos.RefreshCustomLauncherAsync(refreshCatalog: true).ConfigureAwait(false);
                     Info = string.Empty;
                     IsCompleted = true;
                     CancelButtonVisible = false;
