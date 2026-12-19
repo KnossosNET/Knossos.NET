@@ -134,6 +134,10 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
         return "android_main";
     }
 
+    protected boolean usesTouchOverlay() {
+        return true;
+    }
+
     private void hideSystemUI() {
         Window window = getWindow();
         View decorView = window.getDecorView();
@@ -206,11 +210,13 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
 
         super.onCreate(savedInstanceState);
 
-        _activityRef = new WeakReference<>(this);
-        if (_forceOverlayOn) HudStyle.ensureVisible();
+        if (usesTouchOverlay()) {
+            _activityRef = new WeakReference<>(this);
+            if (_forceOverlayOn) HudStyle.ensureVisible();
 
-        // SDL's content view is created by super.onCreate().
-        getWindow().getDecorView().post(this::setupOverlayFromXml);
+            // SDL's content view is created by super.onCreate().
+            getWindow().getDecorView().post(this::setupOverlayFromXml);
+        }
     }
 
     private static final String[] PREFERRED_ORDER = new String[] {
@@ -317,7 +323,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
             // Kill the isolated game process if it is still running.
             // Note: this may break pilot files.
             String process = android.app.Application.getProcessName();
-            if (process != null && process.endsWith(":game")) {
+            if (process != null && (process.endsWith(":game") || process.endsWith(":gamevr"))) {
                 android.os.Process.killProcess(android.os.Process.myPid());
             }
         } catch (Throwable ignored) {
