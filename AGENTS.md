@@ -27,6 +27,6 @@ dotnet build Knossos.NET.Android/Knossos.NET.Android.csproj -c Release
 ```
 
 - Keep builds free of new warnings. Investigate new diagnostics at the source, including the Java input or binding metadata for generated Android code.
-- Register new tests in a suite that runs on pull requests. If the tests need a separate command, add it to the [PR regression workflow](.github/workflows/custom_tc_checks.yml) in the same change.
+- Register new tests in a suite that runs on pull requests. If the tests need a separate command, add it to the [PR regression workflow](.github/workflows/headless_regression_checks.yml) in the same change.
 - Run the [headless regression suite](tests/ModProperties.Checks/README.md) for changes to mod workflows. The library and move checks run separately. Append `-- --libraries` to the test command for those changes. Build Android for changes to platform code, native dependencies, or shared UI. For changes to rendering or native packages, also install and launch the APK on an emulator or test device.
 - Ask the maintainer when a change could alter an ambiguous user-facing workflow or the interpretation of stored data.
