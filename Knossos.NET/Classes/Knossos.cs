@@ -26,7 +26,11 @@ namespace Knossos.NET
 {
     public static partial class Knossos
     {
-        public static readonly string AppVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
+        private static readonly string informationalVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        private static readonly string releaseVersion = informationalVersion.Split('+')[0];
+        public static readonly string AppVersion = informationalVersion.StartsWith(releaseVersion + "+pr.", StringComparison.Ordinal)
+            ? informationalVersion
+            : releaseVersion;
         public readonly static string ToolRepoURL = "https://raw.githubusercontent.com/KnossosNET/Knet-Tool-Repo/main/knet_tools.json";
         public readonly static string GitHubUpdateRepoURL = "https://api.github.com/repos/KnossosNET/Knossos.NET";
         public readonly static string FAQURL = "https://raw.githubusercontent.com/KnossosNET/KNet-General-Resources-Repo/main/communityfaq.json";
@@ -574,7 +578,7 @@ namespace Knossos.NET
                 var latest = await GitHubApi.GetLastRelease().ConfigureAwait(false);
                 if (latest != null && latest.tag_name != null)
                 {
-                    if (forceUpdateDownload || SemanticVersion.Compare(AppVersion, latest.tag_name.ToLower().Replace("v", "").Trim()) <= -1)
+                    if (forceUpdateDownload || SemanticVersion.Compare(releaseVersion, latest.tag_name.ToLower().Replace("v", "").Trim()) <= -1)
                     {
                         if (latest.assets != null)
                         {
