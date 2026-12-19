@@ -256,15 +256,18 @@ public static class AndroidHelper
         try
         {
             var ctx = Application.Context;
-            string dstAbiDir = System.IO.Path.Combine(ctx.FilesDir!.AbsolutePath, "natives");
+            var (args, useVrActivity) = GetLaunchArguments(cmdline, bootstrapPath);
+            var dstAbiDir = Path.Combine(ctx.FilesDir!.AbsolutePath, useVrActivity ? "vr-natives" : "natives");
             var fi = new FileInfo(engineLibPath);
             var folderPath = fi.Directory!.FullName;
             if (!folderPath.EndsWith("/"))
                 folderPath += "/";
             StageAllToInternal(folderPath, dstAbiDir);
             var libName = fi.Name;
-            var intent = new Intent();
-            intent.SetClassName(ctx, "com.knossosnet.knossosnet.GameActivity");
+            using var intent = new Intent(Intent.ActionMain);
+            intent.SetClassName(ctx, useVrActivity
+                ? "com.knossosnet.knossosnet.GameActivityVR"
+                : "com.knossosnet.knossosnet.GameActivity");
             intent.AddFlags(ActivityFlags.NewTask);
             intent.PutExtra("engineLibName", Path.Combine(dstAbiDir, libName));
             if (workingFolder != null)
@@ -272,7 +275,6 @@ public static class AndroidHelper
                 intent.PutExtra("workingFolder", workingFolder);
             }
             
-            var args = GetLaunchArguments(cmdline, bootstrapPath);
             if (args.Count > 0)
                 intent.PutStringArrayListExtra("fsoArgs", args);
 
@@ -385,16 +387,17 @@ public static class AndroidHelper
     public static void LaunchFSO(string engineLibPath, string? workingFolder, string cmdline, string? bootstrapPath = null) {  }
 #endif
 
-    internal static List<string> GetLaunchArguments(string cmdline, string? bootstrapPath)
+    internal static (List<string> Arguments, bool UseVrActivity) GetLaunchArguments(string cmdline, string? bootstrapPath)
     {
         var args = new List<string>(LaunchCommandLine.SplitArguments(cmdline));
+        var useVrActivity = args.Exists(arg => string.Equals(arg, "-vr", StringComparison.OrdinalIgnoreCase));
         if (bootstrapPath != null)
         {
             // SDL receives an argv array. Keep the whole path in one entry, including any spaces.
             args.Add(FsoBootstrap.CommandLineOption);
             args.Add(bootstrapPath);
         }
-        return args;
+        return (args, useVrActivity);
     }
 }
 

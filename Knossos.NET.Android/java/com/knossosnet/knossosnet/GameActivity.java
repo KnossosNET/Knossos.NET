@@ -107,7 +107,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
     @Override
     protected String[] getArguments() {
         Intent intent = getIntent();
-        VulkanDriverLoader.prepare(this, intent, new File(getFilesDir(), "natives/libSDL3.so"));
+        VulkanDriverLoader.prepare(this, intent, new File(getNativeLibraryDirectory(), "libSDL3.so"));
         ArrayList<String> args = intent != null
                 ? intent.getStringArrayListExtra("fsoArgs")
                 : null;
@@ -125,13 +125,23 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
 
     @Override
     protected String getMainSharedObject() {
-        String path = getIntent().getStringExtra("engineLibName");
+        Intent intent = getIntent();
+        String path = intent != null ? intent.getStringExtra("engineLibName") : null;
         return path == null || path.isEmpty() ? null : path;
+    }
+
+    private File getNativeLibraryDirectory() {
+        String enginePath = getMainSharedObject();
+        return enginePath != null ? new File(enginePath).getParentFile() : new File(getFilesDir(), "natives");
     }
 
     @Override
     protected String getMainFunction() {
         return "android_main";
+    }
+
+    protected boolean usesTouchOverlay() {
+        return true;
     }
 
     private void hideSystemUI() {
@@ -166,7 +176,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Load .so files from internal private storage in order (FSO last).
-        File dir = new File(getFilesDir(), "natives/");
+        File dir = getNativeLibraryDirectory();
         List<File> loadList = orderForLoad(dir);
 
         List<File> failed = new ArrayList<>();
@@ -206,11 +216,13 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
 
         super.onCreate(savedInstanceState);
 
-        _activityRef = new WeakReference<>(this);
-        if (_forceOverlayOn) HudStyle.ensureVisible();
+        if (usesTouchOverlay()) {
+            _activityRef = new WeakReference<>(this);
+            if (_forceOverlayOn) HudStyle.ensureVisible();
 
-        // SDL's content view is created by super.onCreate().
-        getWindow().getDecorView().post(this::setupOverlayFromXml);
+            // SDL's content view is created by super.onCreate().
+            getWindow().getDecorView().post(this::setupOverlayFromXml);
+        }
     }
 
     private static final String[] PREFERRED_ORDER = new String[] {
@@ -317,7 +329,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
             // Kill the isolated game process if it is still running.
             // Note: this may break pilot files.
             String process = android.app.Application.getProcessName();
-            if (process != null && process.endsWith(":game")) {
+            if (process != null && (process.endsWith(":game") || process.endsWith(":gamevr"))) {
                 android.os.Process.killProcess(android.os.Process.myPid());
             }
         } catch (Throwable ignored) {
