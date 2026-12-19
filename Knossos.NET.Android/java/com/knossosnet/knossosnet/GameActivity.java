@@ -107,7 +107,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
     @Override
     protected String[] getArguments() {
         Intent intent = getIntent();
-        VulkanDriverLoader.prepare(this, intent, new File(getNativeLibraryDirectory(), "libSDL3.so"));
+        VulkanDriverLoader.prepare(this, intent, new File(getFilesDir(), "natives/libSDL3.so"));
         ArrayList<String> args = intent != null
                 ? intent.getStringArrayListExtra("fsoArgs")
                 : null;
@@ -125,14 +125,8 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
 
     @Override
     protected String getMainSharedObject() {
-        Intent intent = getIntent();
-        String path = intent != null ? intent.getStringExtra("engineLibName") : null;
+        String path = getIntent().getStringExtra("engineLibName");
         return path == null || path.isEmpty() ? null : path;
-    }
-
-    private File getNativeLibraryDirectory() {
-        String enginePath = getMainSharedObject();
-        return enginePath != null ? new File(enginePath).getParentFile() : new File(getFilesDir(), "natives");
     }
 
     @Override
@@ -176,7 +170,7 @@ public class GameActivity extends org.libsdl.app.SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Load .so files from internal private storage in order (FSO last).
-        File dir = getNativeLibraryDirectory();
+        File dir = new File(getFilesDir(), "natives/");
         List<File> loadList = orderForLoad(dir);
 
         List<File> failed = new ArrayList<>();

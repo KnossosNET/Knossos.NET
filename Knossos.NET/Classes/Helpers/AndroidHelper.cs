@@ -256,14 +256,14 @@ public static class AndroidHelper
         try
         {
             var ctx = Application.Context;
-            var (args, useVrActivity) = GetLaunchArguments(cmdline, bootstrapPath);
-            var dstAbiDir = Path.Combine(ctx.FilesDir!.AbsolutePath, useVrActivity ? "vr-natives" : "natives");
+            string dstAbiDir = Path.Combine(ctx.FilesDir!.AbsolutePath, "natives");
             var fi = new FileInfo(engineLibPath);
             var folderPath = fi.Directory!.FullName;
             if (!folderPath.EndsWith("/"))
                 folderPath += "/";
             StageAllToInternal(folderPath, dstAbiDir);
             var libName = fi.Name;
+            var (args, useVrActivity) = GetLaunchArguments(cmdline, bootstrapPath);
             using var intent = new Intent(Intent.ActionMain);
             intent.SetClassName(ctx, useVrActivity
                 ? "com.knossosnet.knossosnet.GameActivityVR"
