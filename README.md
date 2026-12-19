@@ -23,6 +23,20 @@ Many mods require the retail FreeSpace 2 files. Standalone total conversions bun
 - Load legacy mod folders with a supported `mod.ini` when they are in the expected library location. [Supported mod.ini keys](https://wiki.hard-light.net/index.php/Mod.ini#KnossosNET_Support)
 - Package a Desktop launcher for one total conversion with [Custom TC Mode](https://github.com/KnossosNET/Knet-CustomTc-Mode-Example). The Futuristic launcher supports Properties shortcuts, embedded sidebar pages, a DLC-only Develop workspace, and configuration and artwork shipped with TC releases. Set `DlcDisplayName` in `custom_launcher.json` to rename the DLC section across the launcher.
 
+### Mod dependency versions
+
+Dependencies that name the same mod ID must agree on one release. Knossos.NET combines the packages requested by all active declarations. When the version requirements overlap, the installed mod card expects one release to supply every requested package. Packages spread across releases can trigger the missing-dependency indicator. For disjoint direct constraints, the card checks each declaration. A launch conflict can still require a decision even when each declaration is satisfied by a different installed release.
+
+| Metadata | What it accepts |
+| --- | --- |
+| `null` or `*` | Any release, including installed releases with legacy labels |
+| `1.2.3`, `=1.2.3`, or `==1.2.3` | An exact version. Short forms such as `1.2` use a zero patch. |
+| `>=1.0.2 <=1.1.0` or `[1.0.2,1.1.0]` | A version that satisfies both bounds |
+| `~1.0.2` | Version `1.0.2` or later on the `1.0` minor line. Adding `>=1.5.0` makes the requirement unsatisfiable. |
+| `1.0 - 2.0` | An inclusive range. Use spaces around the hyphen. A compact string such as `1.0.0-2.0.0` is an exact release label. |
+
+**Compatibility note for mod authors.** A versioned dependency requires a release with a parseable version. Malformed constraints and legacy labels that cannot be parsed now surface as unsatisfied requirements. Use a valid version and constraint for pinned dependencies. An any-version declaration is appropriate when the dependency intentionally accepts every release. FSO labels such as `RC2` and `RC10` use numeric suffix ordering, and `4.6.1-rc1` precedes the stable lower bound in `~4.6.1`.
+
 ### Launching across libraries
 
 Knossos.NET resolves the selected mod, its dependencies, and enabled developer packages before launching FreeSpace Open. It queries the selected executable with `-get_flags json_v2`. When a compatible `bootstrap_version` is available, it passes a separate JSON manifest for each launch with `-bootstrap`. Older builds use `-mod` for single-library launches.

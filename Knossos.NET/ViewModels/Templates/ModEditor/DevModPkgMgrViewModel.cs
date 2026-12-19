@@ -315,20 +315,17 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             //(0 == exact, 1 >=, 2 ~, 3 <=, 4 >, 5 <).
             private static int OperatorTypeIndexFromVersion(string? version)
             {
-                if (version == null) return 0;
-                if (version.Contains("~")) return 2;
-                if (version.Contains(">=")) return 1;
-                if (version.Contains("<=")) return 3;
-                if (version.Contains(">")) return 4;
-                if (version.Contains("<")) return 5;
+                var text = version.AsSpan().Trim();
+                if (text.StartsWith("~", StringComparison.Ordinal)) return 2;
+                if (text.StartsWith(">=", StringComparison.Ordinal)) return 1;
+                if (text.StartsWith("<=", StringComparison.Ordinal)) return 3;
+                if (text.StartsWith(">", StringComparison.Ordinal)) return 4;
+                if (text.StartsWith("<", StringComparison.Ordinal)) return 5;
                 return 0;
             }
 
-            private static string StripVersionOperators(string version)
-            {
-                return version.Trim().Replace(">=", "").Replace("<=", "")
-                                     .Replace(">", "").Replace("<", "").Replace("~", "");
-            }
+            private static string StripVersionOperators(string version) =>
+                version.Trim().TrimStart('>', '<', '~', '=').TrimStart();
 
             internal void DeleteDependency()
             {

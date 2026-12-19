@@ -34,8 +34,8 @@ sealed class Catalog : ModPackageCatalog
 {
     public bool CanDevelop { get; set; } = true;
     public bool UseActualInstalled { get; set; }
-    public int InstalledReads, DetailReads, VersionReads, BuildReads;
-    public (int, int, int, int) Reads => (InstalledReads, DetailReads, VersionReads, BuildReads);
+    public int InstalledReads, DetailReads, VersionReads;
+    public (int, int, int) Reads => (InstalledReads, DetailReads, VersionReads);
     public List<Mod> Available { get; } = new();
     public TaskCompletionSource<List<Mod>>? PendingVersions { get; set; }
     public List<Mod> Installed { get; } = new();
@@ -43,7 +43,6 @@ sealed class Catalog : ModPackageCatalog
     public override Task<List<Mod>> GetVersionsAsync(string id) { VersionReads++; return PendingVersions?.Task ?? Task.FromResult(Available.Where(m => m.id == id).Select(Copy).ToList()); }
     public override Task<Mod> GetDetailsAsync(Mod mod) { DetailReads++; return Pending.TryGetValue(Key(mod), out var pending) ? pending.Task : Task.FromResult(Copy(mod.installed ? mod : Available.FirstOrDefault(m => Key(m) == Key(mod)) ?? mod)); }
     public override List<Mod> GetInstalled(string id) { InstalledReads++; return UseActualInstalled ? base.GetInstalled(id) : Installed.Where(m => m.id == id).Select(Copy).ToList(); }
-    public override Mod? GetInstalledBuild(ModDependency dependency) { BuildReads++; return null; }
     public override Task<bool> CanDevelopAsync(string id) => Task.FromResult(CanDevelop);
 }
 
@@ -146,7 +145,7 @@ static partial class Program
         var duplicates = Make("duplicates", "1.0.0", Pkg("core", "required", Dep("assets", "HD"), Dep("assets", "bonus")));
         catalog.Available.Add(duplicates);
         Resolve(catalog, duplicates, new(), false, out plan);
-        Check(!plan.Nodes.Single(n => n.Mod.id == "assets").Packages.Single(p => p.Name == "bonus").IsRequired, "legacy duplicate filtering is preserved without merging package lists");
+        Check(plan.Nodes.Single(n => n.Mod.id == "assets").Packages.Single(p => p.Name == "bonus").IsRequired, "duplicate version requirements merge their package lists");
         var a = Make("a", "1.0.0", Pkg("core", "required", Dep("b")));
         var b = Make("b", "1.0.0", Pkg("core", "required", Dep("a")));
         catalog.Available.AddRange(new[] { a, b });
@@ -891,6 +890,7 @@ static partial class Program
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
         else if (args.Contains("--installed-size")) InstalledSizeChecks(output);
         else if (args.Contains("--libraries")) LibraryChecks(output);
+        else if (args.Contains("--dependency-resolution")) DependencyResolutionChecks();
         else if (args.Contains("--missing-dependency")) MissingDependencyChecks(output);
         else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
         else if (args.Contains("--developer-editor")) DeveloperEditorChecks(output);

@@ -328,7 +328,8 @@ namespace Knossos.NET.ViewModels
             mod.modSettings.customDependencies = CustomDependencies ? Dependencies.Select(d => d.ToDependency()).Where(d => d != null).Cast<ModDependency>().ToList() : null;
             mod.modSettings.customModFlags = CustomDependencies ? Dependencies.Select(d => d.SelectedId).Where(id => !string.IsNullOrWhiteSpace(id) && !installedBuilds.Any(b => b.id == id)).Distinct().ToList() : null;
             mod.modSettings.SetInitialFilePath(mod.fullPath); mod.modSettings.Save();
-            card?.CheckDependencyActiveVersion(); card?.RefreshSpecialIcons();
+            _ = card?.CheckDependencyActiveVersion();
+            card?.RefreshSpecialIcons();
         }
         public void Dispose()
         {

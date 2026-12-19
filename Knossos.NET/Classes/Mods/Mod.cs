@@ -308,7 +308,7 @@ namespace Knossos.NET.Classes.Mods
         }
 
         /// <summary>
-        /// Searchs all packages and returns a ModDependency by id.
+        /// Combines the requirements for a dependency ID across the active packages.
         /// Null if not found.
         /// Takes into account user settings, if any.
         /// </summary>
@@ -317,13 +317,8 @@ namespace Knossos.NET.Classes.Mods
         /// <returns>ModDependency or null if not found</returns>
         public ModDependency? GetDependency(string id, bool overrideSettings = false)
         {
-            var deps = GetModDependencyList(overrideSettings);
-            if (deps != null)
-            {
-                return deps.FirstOrDefault(d => d.id == id);
-            }
-
-            return null;
+            var deps = GetModDependencyList(overrideSettings)?.Where(dep => dep.id == id).ToArray();
+            return deps?.Length > 0 ? ModDependencyRequirements.Combine(deps) : null;
         }
 
         /// <summary>
@@ -343,7 +338,7 @@ namespace Knossos.NET.Classes.Mods
             if(modSettings.customDependencies != null && overrideSettings == false)
             {
                 if (filterDependencies)
-                    return FilterDependencies(modSettings.customDependencies);
+                    return ModDependencyRequirements.ForLaunch(modSettings.customDependencies);
 
                 return modSettings.customDependencies;
             }
@@ -364,7 +359,7 @@ namespace Knossos.NET.Classes.Mods
                     if (dependencies.Count > 0)
                     {
                         if(filterDependencies)
-                            return FilterDependencies(dependencies);
+                            return ModDependencyRequirements.ForLaunch(dependencies);
 
                         return dependencies;
                     }
@@ -372,141 +367,6 @@ namespace Knossos.NET.Classes.Mods
             }
 
             return null;
-        }
-
-        /// <summary>
-        /// Filter the dependencies
-        /// Only pass each mod ID one time
-        /// if an ID repeats multiple times it must be resolved into one, except in case of conflict
-        /// in case of conflict both are passed as this is not a critical stop in knet
-        /// Version=null means "any" so others must decide if a version is specified
-        /// </summary>
-        /// <param name="unFilteredDepList"></param>
-        /// <returns>List ModDependency</returns>
-        /// TODO: Can can be done a lot better and clearer using LINQ groups.
-        private List<ModDependency> FilterDependencies(List<ModDependency> unFilteredDepList)
-        {
-            try
-            {
-                List<ModDependency> temp = new List<ModDependency>();
-                //Stage 1 Eliminate duplicates
-                foreach (var dep in unFilteredDepList)
-                {
-                    if (temp.FirstOrDefault(d => d.id == dep.id && d.version == dep.version) == null)
-                    {
-                        temp.Add(dep);
-                    }
-                }
-                //Stage 2 
-                //if multiple ids remains resolve them into one, in case of conflict pass both
-                var processedIds = new List<string>();
-                foreach (var dep in temp.ToList())
-                {
-                    if (processedIds.IndexOf(dep.id) == -1)
-                    {
-                        processedIds.Add(dep.id);
-                        var sameid = temp.Where(d => d.id == dep.id);
-                        if (sameid != null && sameid.Count() > 1)
-                        {
-                            List<ModDependency> equal = new List<ModDependency>();
-                            List<ModDependency> equalOrHigher = new List<ModDependency>();
-                            List<ModDependency> revisions = new List<ModDependency>();
-                            //Version posibilities are:
-                            //  null      -> any is fine, this does not decides anything
-                            //  "4.6.7"   -> equal to version, they must be compared to the other two types
-                            //  ">=4.6.7" -> all versions over this are fine
-                            //  "~4.6.1"  -> A revision equal or higher inside this minor version
-                            foreach (var d in sameid.ToList())
-                            {
-                                //Null dosent matter and we have one that is not null so remove it
-                                if (d.version == null)
-                                {
-                                    temp.Remove(d);
-                                }
-                                else if (SemanticVersion.IsComplexConstraint(d.version))
-                                {
-                                    //Range syntax (e.g. "[1.0,2.0)" or ">=1.0 <2.0") cannot be safely stripped
-                                    //to a bare version for the dedup comparisons below; leave in temp as-is.
-                                }
-                                else
-                                {
-                                    if (d.version.Contains(">="))
-                                    {
-                                        equalOrHigher.Add(d);
-                                    }
-                                    else
-                                    {
-                                        if (d.version.Contains("~"))
-                                        {
-                                            revisions.Add(d);
-                                        }
-                                        else if (d.version.Contains("<=") || d.version.Contains(">") || d.version.Contains("<"))
-                                        {
-                                            //<=, >, < are not yet handled by the dedup logic below; leave them in temp as-is
-                                        }
-                                        else
-                                        {
-                                            equal.Add(d);
-                                        }
-                                    }
-                                }
-                            }
-                            //Equal determine if equalOrhigher or revisions are included here, if so remove them
-                            foreach (var eq in equal)
-                            {
-                                equalOrHigher.ForEach(eqOrHigh =>
-                                {
-                                    if (SemanticVersion.SastifiesDependency(eqOrHigh.version, eq.version))
-                                    {
-                                        temp.Remove(eqOrHigh);
-                                    }
-                                });
-                                revisions.ForEach(revs =>
-                                {
-                                    if (SemanticVersion.SastifiesDependency(revs.version, eq.version))
-                                    {
-                                        temp.Remove(revs);
-                                    }
-                                });
-                            }
-                            //Revisions determine if >= or other revisions are included in them, if so remove them
-                            foreach (var revs in revisions)
-                            {
-                                equalOrHigher.ForEach(eqOrHigh =>
-                                {
-                                    if (SemanticVersion.SastifiesDependency(eqOrHigh.version, revs.version!.Replace("~", "")))
-                                    {
-                                        temp.Remove(eqOrHigh);
-                                    }
-                                });
-                                revisions.ForEach(otherrev =>
-                                {
-                                    if (otherrev != revs && SemanticVersion.SastifiesDependency(revs.version, otherrev.version!.Replace("~", "")))
-                                    {
-                                        temp.Remove(otherrev);
-                                    }
-                                });
-                            }
-                            //Equal or Higher at this point if anything left it can only be other equal or higher, remove the ones that are not incluided on others
-                            foreach (var eqOrHigher in equalOrHigher)
-                            {
-                                equalOrHigher.ForEach(otherEqOrHigher =>
-                                {
-                                    if (otherEqOrHigher != eqOrHigher && SemanticVersion.SastifiesDependency(eqOrHigher.version, otherEqOrHigher.version!.Replace(">=", "")))
-                                    {
-                                        temp.Remove(eqOrHigher);
-                                    }
-                                });
-                            }
-                        }
-                    }
-                }
-                return temp;
-            }catch(Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error,"Mod.FilterDependencies()",ex);
-                return unFilteredDepList;
-            }
         }
 
         /// <summary>
@@ -1072,26 +932,39 @@ namespace Knossos.NET.Classes.Mods
         /// </summary>
         internal FsoBuild? ResolveInstalledBuild()
         {
-            FsoBuild? fsoBuild = null;
-            var dependencyList = GetModDependencyList(false, true);
-            if (dependencyList != null && modSettings.customBuildId == null)
+            if (modSettings.customBuildId is { } customId)
             {
-                foreach (var dep in dependencyList)
+                if (modSettings.customBuildVersion is not { } customVersion) return null;
+                return modSettings.customBuildExec is { } customExec
+                    ? new FsoBuild(customExec)
+                    : Knossos.GetInstalledBuild(customId, customVersion);
+            }
+
+            if (GetModDependencyList(false, true) is not { } dependencies) return null;
+            FsoBuild? fallback = null;
+            var graphCanChangeBuild = false;
+            foreach (var dependency in dependencies)
+            {
+                using var builds = dependency.MatchingBuilds(Knossos.GetInstalledBuildsList(dependency.id), true).GetEnumerator();
+                if (!builds.MoveNext()) continue;
+                if (dependency.SelectMod() != null)
                 {
-                    if (fsoBuild == null && dep.SelectMod() == null)
-                        fsoBuild = dep.SelectBuild(true);
+                    graphCanChangeBuild = true;
+                    continue;
                 }
+
+                fallback = builds.Current;
+                graphCanChangeBuild |= dependency.id == id || builds.MoveNext();
+                break;
             }
 
-            if (fsoBuild == null && modSettings.customBuildId != null && modSettings.customBuildVersion != null)
-            {
-                fsoBuild = modSettings.customBuildExec == null
-                    ? Knossos.GetInstalledBuildsList().FirstOrDefault(build =>
-                        build.id == modSettings.customBuildId && build.version == modSettings.customBuildVersion)
-                    : new FsoBuild(modSettings.customBuildExec);
-            }
+            // A sole direct build is also the legacy fallback if the transitive graph fails.
+            if (!graphCanChangeBuild) return fallback;
 
-            return fsoBuild;
+            var resolved = InstalledDependencyGraph.Resolve(this, false);
+            return resolved == null ? fallback : dependencies
+                .Select(dependency => resolved.GetValueOrDefault(dependency.id)?.Build)
+                .FirstOrDefault(build => build != null);
         }
 
         public HashSet<FsoExecType> GetAvailableExecutables()
