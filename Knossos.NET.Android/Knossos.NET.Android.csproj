@@ -1,10 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">	
   <PropertyGroup>
-	<ApplicationDisplayVersion>$(AppVersion)</ApplicationDisplayVersion>
+	<ApplicationDisplayVersion>$(InformationalVersion)</ApplicationDisplayVersion>
 	<ApplicationVersion>$(AndroidVersionCode)</ApplicationVersion>
 	<AndroidVersionCode>$(AndroidVersionCode)</AndroidVersionCode>
 	<ApplicationId>com.knossosnet.knossosnet</ApplicationId>
 	<RuntimeIdentifiers>android-arm64;android-x64;android-arm;android-x86</RuntimeIdentifiers>
+	<RuntimeIdentifiers Condition="'$(PullRequestVersion)' != ''">android-arm64;android-x64</RuntimeIdentifiers>
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
 	<OutputType>Exe</OutputType>

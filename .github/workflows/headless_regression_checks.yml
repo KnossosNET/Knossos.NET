@@ -2,40 +2,46 @@ name: Headless regression checks
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  custom-tc:
+  regression-tests:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Build the headless check runner
         id: build
         run: dotnet build tests/ModProperties.Checks/ModProperties.Checks.csproj
+      - name: Run dependency regression checks
+        run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --dependency-resolution
       - name: Run the default regression suite
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build
       - name: Check libraries and moves
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --libraries
       - name: Check developer DLC workflows
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --developer-dlc
       - name: Check the DLC manager
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --dlc-manager
       - name: Check the Vulkan driver store
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --vulkan-drivers
       - name: Check the Nebula catalog
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --repo-v2
       # Run last because the editor creates a portable settings directory next to the runner.
       - name: Check the developer editor
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --developer-editor

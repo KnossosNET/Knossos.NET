@@ -1,0 +1,107 @@
+name: PR builds
+run-name: 'Preview PR #${{ github.event.pull_request.number }}'
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-builds-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            target: win-x64
+            runner: windows-latest
+          - name: Linux x64
+            target: linux-x64
+            runner: ubuntu-latest
+          - name: Android ARM64 / x64
+            target: android
+            runner: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish desktop build
+        if: matrix.target != 'android'
+        shell: bash
+        env:
+          RID: ${{ matrix.target }}
+        run: |
+          dotnet publish Knossos.NET.Desktop/Knossos.NET.Desktop.csproj -c Release \
+            -r "$RID" --self-contained -o build/publish \
+            "-p:PullRequestVersion=$PR_NUMBER.g${PR_HEAD_SHA:0:7}"
+      - name: Archive Linux build
+        if: matrix.target == 'linux-x64'
+        run: |
+          mkdir -p build/packages
+          tar -czf build/packages/Knossos.NET-linux-x64.tar.gz --exclude='*.pdb' -C build/publish .
+
+      - uses: actions/setup-java@v5
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android workload
+        if: matrix.target == 'android'
+        run: dotnet workload install android
+      - name: Checkout libadrenotools
+        if: matrix.target == 'android'
+        uses: actions/checkout@v5
+        with:
+          repository: bylaws/libadrenotools
+          ref: 8fae8ce254dfc1344527e05301e43f37dea2df80
+          path: Knossos.NET.Android/natives/3rdparty/libadrenotools
+          submodules: recursive
+          persist-credentials: false
+      - name: Install Android Vulkan build tools
+        if: matrix.target == 'android'
+        run: >-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME"
+          --install "cmake;3.22.1" "ndk;28.2.13676358"
+      - name: Publish Android APK
+        if: matrix.target == 'android'
+        run: |
+          dotnet publish Knossos.NET.Android/Knossos.NET.Android.csproj -c Release -o build/publish \
+            "-p:PullRequestVersion=$PR_NUMBER.g${PR_HEAD_SHA:0:7}"
+          mkdir -p build/packages
+          cp build/publish/*-Signed.apk build/packages/Knossos.NET-android-arm64-x64.apk
+
+      - name: Upload Windows ZIP
+        if: matrix.target == 'win-x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Knossos.NET-windows-x64
+          path: |
+            build/publish/
+            !build/publish/**/*.pdb
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error
+      - name: Upload Linux archive or Android APK
+        if: matrix.target != 'win-x64'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/packages/*
+          archive: false
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error

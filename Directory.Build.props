@@ -10,5 +10,7 @@
     <Version>$(AppVersion)</Version>
     <AssemblyVersion>$(AppVersion)</AssemblyVersion>
     <InformationalVersion>$(AppVersion)</InformationalVersion>
+    <InformationalVersion Condition="'$(PullRequestVersion)' != ''">$(AppVersion)+pr.$(PullRequestVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion Condition="'$(PullRequestVersion)' != ''">false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>
