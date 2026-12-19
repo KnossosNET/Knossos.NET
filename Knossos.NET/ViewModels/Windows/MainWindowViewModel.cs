@@ -1,5 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using Knossos.NET.Views;
+using Knossos.NET.Classes.Settings;
 
 namespace Knossos.NET.ViewModels
 {
@@ -14,8 +14,8 @@ namespace Knossos.NET.ViewModels
         internal int minWindowWidth = 900;
         [ObservableProperty]
         internal int minWindowHeight = 500;
-        public int? WindowWidth { get; private set; } = null;
-        public int? WindowHeight { get; private set; } = null;
+        public int? WindowWidth => CustomLauncher.IsCustomMode ? CustomLauncher.WindowWidth : null;
+        public int? WindowHeight => CustomLauncher.IsCustomMode ? CustomLauncher.WindowHeight : null;
 
         [ObservableProperty]
         internal static MainViewModel? mainViewModel;
@@ -24,7 +24,14 @@ namespace Knossos.NET.ViewModels
         {
             if (mainViewModel == null)
                 mainViewModel = new MainViewModel();
-            MainWindow.instance?.SetSize(WindowWidth, WindowHeight);
+            if (CustomLauncher.IsCustomMode) ApplyCustomConfiguration();
+        }
+
+        internal void ApplyCustomConfiguration()
+        {
+            AppTitle = CustomLauncher.WindowTitle + " v" + Knossos.AppVersion;
+            MinWindowWidth = CustomLauncher.MinWindowWidth ?? 0;
+            MinWindowHeight = CustomLauncher.MinWindowHeight ?? 0;
         }
     }
 }

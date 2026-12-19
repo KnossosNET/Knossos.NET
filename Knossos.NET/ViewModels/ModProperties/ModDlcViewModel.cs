@@ -4,6 +4,7 @@ using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.Tasks;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using System;
@@ -34,11 +35,13 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty] private TaskItemViewModel? activeTask;
         public IReadOnlyList<DlcTagFilter> Filters { get; }
         public string Title => target?.title ?? string.Empty;
-        public string VersionLabel => "DLC for version " + target?.version;
+        public string VersionLabel => $"{owner.DlcDisplayName} for version {target?.version}";
+        public string SearchPlaceholder => $"Search {owner.DlcDisplayName} by name or tag";
+        public string InstallPrompt => $"Install this version of the mod to enable its {owner.DlcDisplayName}.";
         public bool NeedsBaseInstall => target?.installed == false;
         public bool HasNotice => Notice.Length > 0;
-        public string EmptyMessage => entries.Length > 0 ? "No DLC matches your search and filters."
-            : Nebula.IsCatalogAvailable ? "No compatible DLC for this version." : "The Nebula catalog is unavailable.";
+        public string EmptyMessage => entries.Length > 0 ? $"No results for {owner.DlcDisplayName} with these filters."
+            : Nebula.IsCatalogAvailable ? $"No compatible {owner.DlcDisplayName} for this version." : "The Nebula catalog is unavailable.";
 
         internal ModDlcViewModel(ModPropertiesViewModel owner, ModPackageCatalog catalog)
         {
@@ -57,9 +60,11 @@ namespace Knossos.NET.ViewModels
                 Knossos.DlcsChanged += Refresh;
                 Notice = string.Empty;
                 OnPropertyChanged(nameof(Title));
-                OnPropertyChanged(nameof(VersionLabel));
                 OnPropertyChanged(nameof(NeedsBaseInstall));
             }
+            OnPropertyChanged(nameof(VersionLabel));
+            OnPropertyChanged(nameof(SearchPlaceholder));
+            OnPropertyChanged(nameof(InstallPrompt));
             Refresh();
         }
 
@@ -141,7 +146,7 @@ namespace Knossos.NET.ViewModels
             mod.modSettings.SetInitialFilePath(mod.fullPath);
             if (!mod.modSettings.TrySetEnabledDlc(id, version))
             {
-                Notice = "Could not save DLC settings for " + mod.title + " " + mod.version + ".";
+                Notice = "Could not save activation settings for " + mod.title + " " + mod.version + ".";
                 return false;
             }
             Knossos.NotifyDlcsChanged();
@@ -154,7 +159,7 @@ namespace Knossos.NET.ViewModels
             if (release == null || !row.CanDownload || target != row.Target || IsBusy || owner.Versions.IsApplying) return;
             if (ModInstallOperation.IsVersionPending(release.id, release.version))
             {
-                Notice = "This DLC version is already downloading.";
+                Notice = "This version is already downloading.";
                 return;
             }
 
@@ -172,7 +177,7 @@ namespace Knossos.NET.ViewModels
                         DeveloperDlc.GetCore(manifest) is not { status: "required", files: not null } ||
                         TaskViewModel.Instance is not { } tasks)
                     {
-                        Notice = "The compatible DLC release could not be loaded from Nebula.";
+                        Notice = "The compatible release could not be loaded from Nebula.";
                         return;
                     }
 
@@ -187,7 +192,7 @@ namespace Knossos.NET.ViewModels
                     if (!success)
                     {
                         Notice = operation.Token.IsCancellationRequested ? "Download cancelled." :
-                            error.Length > 0 ? error : "The DLC download did not complete.";
+                            error.Length > 0 ? error : "The download did not complete.";
                         return;
                     }
                     installed = Knossos.GetInstalledDlc(release.id, release.version);
@@ -210,7 +215,7 @@ namespace Knossos.NET.ViewModels
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, nameof(DownloadAsync), ex);
-                Notice = "The DLC download did not complete. " + ex.Message;
+                Notice = "The download did not complete. " + ex.Message;
             }
             finally
             {
@@ -234,15 +239,15 @@ namespace Knossos.NET.ViewModels
                     && DeveloperDlc.MatchesTarget(installed, mod));
             if (InUseByAnotherVersion())
             {
-                Notice = "Another installed mod version has this DLC version enabled. Disable it there before deleting the download.";
+                Notice = "Another installed mod version has this download enabled. Disable it there before deleting it.";
                 return;
             }
-            if (!await owner.ConfirmAsync("Delete DLC?", $"Delete the shared download of {row.Title} {installed.version} from the library?", "Delete")) return;
+            if (!await owner.ConfirmAsync("Delete download?", $"Delete the shared download of {row.Title} {installed.version} from the library?", "Delete")) return;
             if (target != row.Target || IsBusy || owner.Versions.IsApplying || !row.CanDelete ||
                 Knossos.GetInstalledDlc(row.Id, installed.version) != installed) return;
             if (InUseByAnotherVersion() || ModInstallOperation.IsVersionPending(row.Id, installed.version))
             {
-                Notice = "This DLC version is in use.";
+                Notice = "This version is in use.";
                 return;
             }
             var library = Knossos.GetLibraryForPath(installed.fullPath);
@@ -250,7 +255,7 @@ namespace Knossos.NET.ViewModels
                 !Knossos.LibraryPathComparer.Equals(Path.TrimEndingDirectorySeparator(installed.fullPath),
                     DeveloperDlc.GetProjectPath(library, installed.id, installed.version)))
             {
-                Notice = "The installed DLC is outside its library download folder.";
+                Notice = "The installed files are outside their library download folder.";
                 return;
             }
 
@@ -260,7 +265,7 @@ namespace Knossos.NET.ViewModels
             if (Knossos.GetInstalledDlc(row.Id, installed.version) != null)
             {
                 if (!wasEnabled || SaveSelection(row.Target, row.Id, installed.version))
-                    Notice = "Could not delete this DLC version.";
+                    Notice = "Could not delete this version.";
             }
             else Notice = row.Title + " " + installed.version + " was deleted.";
             Refresh();
@@ -287,6 +292,9 @@ namespace Knossos.NET.ViewModels
         private bool tileRequested;
         [ObservableProperty] private string? tilePath;
         [ObservableProperty] private string description = string.Empty;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasCreators))]
+        private string createdBy = string.Empty;
         [ObservableProperty] private string downloadSize = "—";
         [ObservableProperty] private bool showDetails;
         [ObservableProperty] private string detailStatus = string.Empty;
@@ -298,6 +306,7 @@ namespace Knossos.NET.ViewModels
         public string Title => (Release ?? Installed!).title;
         public string TagText { get; }
         public bool HasTags => Tags.Length > 0;
+        public bool HasCreators => CreatedBy.Length > 0;
         public string Version => (CanDownload ? Release! : Installed!).version;
         public string InstalledVersion => Installed == null ? string.Empty : "Installed " + Installed.version;
         public bool ShowInstalledVersion => Installed != null && Version != Installed.version;
@@ -334,10 +343,11 @@ namespace Knossos.NET.ViewModels
                 TilePath = await ModInformationViewModel.ResolveImageAsync(source.fullPath, source.tile, token);
         }
 
-        internal async Task<Mod?> GetDetailsAsync()
+        internal Task<Mod?> GetDetailsAsync() => CanDownload ? GetPublishedDetailsAsync() : Task.FromResult(Installed);
+
+        private async Task<Mod?> GetPublishedDetailsAsync()
         {
             if (details != null) return details;
-            if (!CanDownload) return Installed;
             if (Release == null) return null;
             if (!KnUtils.IsSafePathComponent(Id) || !KnUtils.IsSafePathComponent(Release.version)) return null;
             var data = await Nebula.GetModData(Id, Release.version);
@@ -352,15 +362,26 @@ namespace Knossos.NET.ViewModels
                 DownloadSize = KnUtils.FormatBytes(archives.Sum(file => file.filesize));
         }
 
+        private static string FormatCreatorCredit(Mod? mod)
+        {
+            var names = mod?.owners?
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            var owners = names == null ? string.Empty : string.Join(", ", names);
+            return owners.Length > 0 ? "Created by " + owners : string.Empty;
+        }
+
         [RelayCommand]
         private async Task InfoAsync()
         {
             ShowDetails = !ShowDetails;
             if (!ShowDetails || Description.Length > 0) return;
-            DetailStatus = "Loading DLC information…";
+            DetailStatus = "Loading information…";
             var data = await GetDetailsAsync() ?? Installed;
             if (token.IsCancellationRequested) return;
-            DetailStatus = data == null ? "Could not load DLC information. Try again."
+            CreatedBy = FormatCreatorCredit(data);
+            DetailStatus = data == null ? "Could not load information. Try again."
                 : data.version != Version ? "Showing information for the installed version " + data.version + "." : string.Empty;
             if (data == null) return;
             Description = ModInformationViewModel.FormatDescription(data.description);
@@ -379,6 +400,13 @@ namespace Knossos.NET.ViewModels
                     selected => page.ShowMedia(selected, Media.ToArray()));
                 Media.Add(item);
                 _ = ModInformationViewModel.LoadMediaAsync(item, string.Empty, "https://img.youtube.com/vi/" + id + "/hqdefault.jpg", token);
+            }
+
+            if (CreatedBy.Length == 0 && ReferenceEquals(data, Installed) &&
+                Release?.version == data.version && CustomLauncher.CanUseNebula)
+            {
+                var published = await GetPublishedDetailsAsync();
+                if (!token.IsCancellationRequested) CreatedBy = FormatCreatorCredit(published);
             }
         }
 

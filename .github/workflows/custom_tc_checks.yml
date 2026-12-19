@@ -1,0 +1,20 @@
+name: Custom TC checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  custom-tc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check Custom TC mode
+        run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj -- --custom-tc
+      - name: Check Ingame Settings
+        run: dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj --no-build -- --ingame-settings

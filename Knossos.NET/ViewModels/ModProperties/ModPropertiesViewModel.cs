@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Views;
 using Knossos.NET.ViewModels.Templates.Mods;
@@ -19,11 +20,11 @@ namespace Knossos.NET.ViewModels
     {
         public enum MenuPageEntry { Information, Versions, DLC, Options, Files, IngameSettings, Settings = Options }
 
-        private ModPropertiesView? view;
+        private Control? view;
         private ModCardViewModel? modCard;
         // Accessed on the UI thread; only unfinished operations are retained.
         private static readonly Dictionary<string, ModPropertiesViewModel> runningSessions = new();
-        private readonly HashSet<ModPropertiesView> attachedViews = new();
+        private readonly HashSet<Control> attachedViews = new();
         private bool releaseWhenIdle;
         private readonly List<Mod> versions;
         private ModLaunchOptionsViewModel? options;
@@ -65,6 +66,7 @@ namespace Knossos.NET.ViewModels
         public bool IsFilesSelected => SelectedPage == MenuPageEntry.Files;
         public bool IsVersionsSelected => SelectedPage == MenuPageEntry.Versions;
         public bool IsDlcSelected => SelectedPage == MenuPageEntry.DLC;
+        public string DlcDisplayName => CustomLauncher.DlcDisplayName;
         public bool CanManageDlc => ActiveVersion.type is ModType.mod or ModType.tc;
         public bool CanDownload => !IsInstalled && CanManageVersions;
         public bool CanChangeInformationVersion => IsInstalled && !Versions.IsApplying;
@@ -97,14 +99,14 @@ namespace Knossos.NET.ViewModels
             return new ModPropertiesViewModel(modVersions, selectedIndex, card, propertiesView, menuPageEntry, forceDeveloper, catalog);
         }
 
-        public void AttachView(ModPropertiesView propertiesView)
+        public void AttachView(Control propertiesView)
         {
             attachedViews.Add(propertiesView);
             view = propertiesView;
             releaseWhenIdle = false;
         }
 
-        public void DetachView(ModPropertiesView propertiesView)
+        public void DetachView(Control propertiesView)
         {
             attachedViews.Remove(propertiesView);
             if (ReferenceEquals(view, propertiesView)) view = attachedViews.LastOrDefault();
@@ -188,9 +190,12 @@ namespace Knossos.NET.ViewModels
             RefreshVersion();
         }
 
+        private void UpdateTitle() => Title = IsDlcSelected && CustomLauncher.CustomDlcDisplayName is { } name
+            ? $"{ActiveVersion.title} — {name}" : ActiveVersion.title + " Properties";
+
         private void RefreshVersion()
         {
-            Title = ActiveVersion.title + " Properties";
+            UpdateTitle();
             IsInstalled = ActiveVersion.installed;
             OnPropertyChanged(nameof(ActiveVersion));
             OnPropertyChanged(nameof(CanConfigure));
@@ -208,6 +213,7 @@ namespace Knossos.NET.ViewModels
         private void Navigate(MenuPageEntry page)
         {
             if (disposed || IsModalOpen || IsSubmitting) return;
+            if (page != MenuPageEntry.IngameSettings && !SaveIngameSettings(closing: false)) return;
             SaveOptions();
             if (page != MenuPageEntry.IngameSettings) ingameSettings.CancelLoad();
             if (page != MenuPageEntry.DLC || !CanManageDlc) Dlc.Close();
@@ -252,7 +258,9 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(IsIngameSettingsSelected));
             OnPropertyChanged(nameof(IsFilesSelected));
             OnPropertyChanged(nameof(IsVersionsSelected));
+            UpdateTitle();
             OnPropertyChanged(nameof(IsDlcSelected));
+            OnPropertyChanged(nameof(DlcDisplayName));
         }
 
         public Window? GetDialogOwner() => view == null ? MainWindow.instance : TopLevel.GetTopLevel(view) as Window ?? MainWindow.instance;
@@ -276,7 +284,24 @@ namespace Knossos.NET.ViewModels
             if (options != null && ReferenceEquals(CurrentPage, options)) options.SaveSettings();
         }
 
-        internal bool SaveIngameSettings(bool closing)
+        internal bool TryClose(bool systemShutdown = false)
+        {
+            if (!systemShutdown)
+            {
+                if (IsSubmitting) return false;
+                if (IsModalOpen)
+                {
+                    CloseModal();
+                    return false;
+                }
+            }
+
+            SaveOptions();
+            var saved = SaveIngameSettings(closing: true, showError: !systemShutdown);
+            return saved || systemShutdown;
+        }
+
+        internal bool SaveIngameSettings(bool closing, bool showError = true)
         {
             try
             {
@@ -286,8 +311,11 @@ namespace Knossos.NET.ViewModels
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "ModProperties.SaveIngameSettings", ex);
-                ShowMessage("Unable to save in-game settings", ex.Message);
-                IsIngameSettingsSaveError = closing;
+                if (showError)
+                {
+                    ShowMessage("Unable to save in-game settings", ex.Message);
+                    IsIngameSettingsSaveError = closing;
+                }
                 return false;
             }
         }
@@ -296,9 +324,13 @@ namespace Knossos.NET.ViewModels
         private void DiscardIngameSettingsAndClose()
         {
             if (!IsIngameSettingsSaveError || view == null) return;
+            var dialog = view as ModPropertiesView;
+            var mainWindow = dialog == null ? TopLevel.GetTopLevel(view) as MainWindow : null;
+            if (dialog == null && mainWindow == null) return;
             ingameSettings.DiscardEdits();
             CloseModal();
-            view.Close();
+            if (dialog != null) dialog.Close();
+            else mainWindow?.Close();
         }
 
         public void InstalledVersionChanged(Mod installed)
@@ -361,7 +393,7 @@ namespace Knossos.NET.ViewModels
         }
 
         [RelayCommand]
-        private void Back() => view?.Close();
+        private void Back() => (view as ModPropertiesView)?.Close();
 
         public void ShowMedia(ModMediaItemViewModel item, IReadOnlyList<ModMediaItemViewModel> items)
         {

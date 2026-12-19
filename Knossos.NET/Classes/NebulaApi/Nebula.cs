@@ -202,7 +202,7 @@ namespace Knossos.NET.Classes.NebulaApi
                             DispatcherPriority.Background);
                 }
                 token.ThrowIfCancellationRequested();
-                if (userIsLoggedIn && (!Knossos.inSingleTCMode || CustomLauncher.MenuDisplayNebulaLoginEntry))
+                if (userIsLoggedIn && CustomLauncher.CanUsePrivateCatalog)
                     await LoadPrivateMods(operation).ConfigureAwait(false);
                 repoLoaded = true;
             }

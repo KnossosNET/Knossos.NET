@@ -2,7 +2,7 @@
                xmlns:views="using:Knossos.NET.Views"
                xmlns:vm="using:Knossos.NET.ViewModels"
                x:Class="Knossos.NET.Views.DevModCreateNewView" x:DataType="vm:DevModCreateNewViewModel"
-               x:Name="CreateModView" Classes="Futuristic EditorWorkspace" Title="Create New Mod" Icon="/Assets/knossos-icon.ico"
+               x:Name="CreateModView" Classes="Futuristic EditorWorkspace" Title="{Binding DialogTitle}" Icon="/Assets/knossos-icon.ico"
                WindowStartupLocation="CenterOwner" WindowWidth="520" WindowHeight="456" MinWidth="360" MinHeight="340" CanResize="True">
   <Grid Background="{DynamicResource FuturisticBackdrop}">
     <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
@@ -18,8 +18,8 @@
             </StackPanel>
             <TextBlock Grid.Row="2" Text="Version" VerticalAlignment="Center"/>
             <TextBox Grid.Row="2" Grid.Column="1" Classes="editorField" Text="{Binding ModVersion}" AutomationProperties.Name="Initial version"/>
-            <TextBlock Grid.Row="3" Text="Type" VerticalAlignment="Center"/>
-            <ComboBox Grid.Row="3" Grid.Column="1" SelectedIndex="{Binding TypeSelectedIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="Mod type">
+            <TextBlock Grid.Row="3" Text="Type" IsVisible="{Binding CanChooseType}" VerticalAlignment="Center"/>
+            <ComboBox Grid.Row="3" Grid.Column="1" SelectedIndex="{Binding TypeSelectedIndex}" IsVisible="{Binding CanChooseType}" HorizontalAlignment="Stretch" AutomationProperties.Name="Mod type">
               <ComboBoxItem>Mod</ComboBoxItem>
               <ComboBoxItem>Total Conversion</ComboBoxItem>
               <ComboBoxItem>FSO Build</ComboBoxItem>
@@ -27,7 +27,7 @@
             </ComboBox>
             <TextBlock Grid.Row="4" Text="Parent" IsVisible="{Binding RequiresParent}" VerticalAlignment="Center"/>
             <ComboBox Grid.Row="4" Grid.Column="1" IsVisible="{Binding RequiresParent}" SelectedIndex="{Binding ParentSelectedIndex}"
-                      ItemsSource="{Binding ParentComboBoxItems}" HorizontalAlignment="Stretch" AutomationProperties.Name="Parent"/>
+                      ItemsSource="{Binding ParentComboBoxItems}" IsEnabled="{Binding CanChooseType}" HorizontalAlignment="Stretch" AutomationProperties.Name="Parent"/>
           </Grid>
         </ScrollViewer>
       </Border>

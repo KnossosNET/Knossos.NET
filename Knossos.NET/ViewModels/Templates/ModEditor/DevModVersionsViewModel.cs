@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Views;
 using System;
@@ -42,7 +43,11 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         internal string CurrentVersion => editor?.ActiveVersion.version ?? string.Empty;
         internal bool IsDlc => editor?.IsDlc == true;
-        internal bool CanUseAdvancedUpload => !IsDlc && !IsDevEnvVersion;
+        internal bool CanPublish => CustomLauncher.CanUseNebula && !IsDevEnvVersion &&
+            (!CustomLauncher.IsCustomMode || (CustomLauncher.DeveloperEnabled &&
+                (!CustomLauncher.IsDlcDeveloperMode || editor != null && DeveloperModsViewModel.IsScopedDlc(editor.ActiveVersion, CustomLauncher.ModID))));
+        internal bool CanUseAdvancedUpload => CanPublish && !IsDlc;
+        internal bool CanInstallFromNebula => CustomLauncher.CanUseNebula && !IsDlc;
         internal string UploadLabel => IsDlc ? "Upload to Dev Nebula" : "Upload to Nebula";
 
         private string newVersion = string.Empty;
@@ -76,6 +81,8 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 selectedIndex = Mods.IndexOf(active);
                 IsDevEnvVersion = IsDevEnv(active);
                 OnPropertyChanged(nameof(CanUseAdvancedUpload));
+                OnPropertyChanged(nameof(CanPublish));
+                OnPropertyChanged(nameof(CanInstallFromNebula));
                 ModHasDevEnvVersion = Mods.Any(IsDevEnv);
                 VisibilityButtonText = active.isPrivate ? "Make it Public" : "Make it Private";
                 if (!ReferenceEquals(previous, active)) newVersion = string.Empty;
@@ -116,7 +123,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         internal async void LoadVersionsFromNebula()
         {
-            if (IsDlc) return;
+            if (!CanInstallFromNebula) return;
             try
             {
                 if (editor != null)
@@ -171,7 +178,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         internal async void UploadModAdvanced()
         {
-            if (IsDlc) return;
+            if (!CanUseAdvancedUpload) return;
             editor?.FlushEdits();
             var mod = editor?.ActiveVersion;
             if (mod != null)
@@ -210,6 +217,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         private async Task UploadProcess(List<DevModAdvancedUploadData>? advData = null, int parallelCompression = 1, int parallelUploads = 1)
         {
+            if (!CanPublish || (advData != null && !CanUseAdvancedUpload)) return;
             editor?.FlushEdits();
             /* 
              *  Pre-Upload Checks:
@@ -550,6 +558,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         internal async void DeleteNebula()
         {
+            if (!CanPublish) return;
             if (editor is not { IsDisposed: false } || !ButtonsEnabled) return;
             var target = editor.ActiveVersion;
             if (target.type == ModType.dlc && !target.inNebula)
@@ -610,7 +619,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
         internal void ChangeVisibility()
         {
-            if (editor != null)
+            if (CanPublish && editor != null)
             {
                 ButtonsEnabled = false;
                 editor.ActiveVersion.isPrivate = !editor.ActiveVersion.isPrivate;
