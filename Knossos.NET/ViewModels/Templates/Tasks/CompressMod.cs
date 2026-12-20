@@ -71,9 +71,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ProgressBarMax = vpFiles.Count() + 1;
 
                     //Loose Files Compression
-                    if (Directory.Exists(mod.fullPath + Path.DirectorySeparatorChar + "data") || mod.devMode)
+                    var dataFolder = new DirectoryInfo(Path.Combine(mod.fullPath, "data"));
+                    if (mod.devMode || dataFolder.Exists && (dataFolder.Attributes & FileAttributes.ReparsePoint) == 0)
                     {
-                        var searchDir = mod.devMode ? mod.fullPath : mod.fullPath + Path.DirectorySeparatorChar + "data";
+                        var searchDir = mod.devMode ? mod.fullPath : dataFolder.FullName;
                         var allFilesInDataFolder = Directory.EnumerateFiles(searchDir, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).ToList();
                         int skipped = 0;
                         //Filter
@@ -129,7 +130,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     //Update settings json
                     mod.modSettings.Load(mod.fullPath);
                     mod.modSettings.isCompressed = true;
-                    mod.modSettings.Save();
+                    if (!mod.modSettings.TrySave())
+                        throw new IOException("Could not save the mod compression settings.");
 
                     IsCompleted = true;
                     ProgressCurrent = ProgressBarMax;

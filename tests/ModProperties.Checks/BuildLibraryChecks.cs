@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Knossos.NET;
 using Knossos.NET.Classes.Fso;
+using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Tasks;
@@ -188,6 +189,8 @@ static partial class Program
         EnginePackageConflictChecks(tasks, modify.Result!, package.environment!);
         EngineDownloadCancellationChecks(tasks, engine);
         ModDownloadCancellationChecks(tasks, first);
+        InstalledModUpdateChecks(tasks, second);
+        StagedDeveloperVpChecks(tasks, second, output);
         ArchiveHashCancellationChecks();
 
         var source = Directory.CreateDirectory(Path.Combine(output, "custom-build-source")).FullName;
@@ -383,6 +386,172 @@ static partial class Program
             Pump(retry);
             Check(retry.Result && File.Exists(Path.Combine(destination, "downloaded.txt")),
                 "a cancelled mod download can be installed on retry");
+        }
+        finally
+        {
+            download.Resume.TrySetResult(false);
+            httpFactory.SetValue(null, previousFactory);
+        }
+    }
+
+    private static void InstalledModUpdateChecks(TaskViewModel tasks, string library)
+    {
+        var mod = Make("staged-mod-update", "1.0.0", Pkg("core", "required"), Pkg("obsolete", "optional"));
+        mod.installed = true;
+        var parent = Path.Combine(library, mod.id);
+        mod.fullPath = Directory.CreateDirectory(Path.Combine(parent, mod.id + "-" + mod.version)).FullName;
+        var manifest = Path.Combine(mod.fullPath, "mod.json");
+        var settings = Path.Combine(mod.fullPath, "mod_settings.json");
+        var obsolete = Path.Combine(mod.fullPath, "obsolete.tbl");
+        var payload = Path.Combine(mod.fullPath, "downloaded.txt");
+        var userFile = Path.Combine(mod.fullPath, "user.tbl");
+        var localArchive = Path.Combine(mod.fullPath, "mod.zip");
+        mod.packages[1].filelist = new[] { new ModFilelist { filename = "obsolete.tbl" } };
+        File.WriteAllText(obsolete, "original package");
+        File.WriteAllText(payload, "original payload");
+        File.WriteAllText(userFile, "user data");
+        File.WriteAllText(localArchive, "user's local archive");
+        var probe = Path.Combine(parent, "hardlink-probe");
+        var supportsHardlinks = HardLink.CreateFileLink(userFile, probe, logFailure: false);
+        File.Delete(probe);
+        mod.SaveJson();
+        mod.modSettings.SetInitialFilePath(mod.fullPath);
+        mod.modSettings.customCmdLine = "-nosound";
+        mod.modSettings.Save();
+        Knossos.NET.Knossos.AddMod(mod);
+        var originalManifest = File.ReadAllText(manifest);
+        var originalSettings = File.ReadAllText(settings);
+        bool StagingIsClean() => !Directory.EnumerateDirectories(parent, ModLibraryMove.TemporaryDirectoryPrefix + "*").Any();
+        bool OriginalIsIntact() => File.ReadAllText(manifest) == originalManifest && File.ReadAllText(settings) == originalSettings &&
+            File.ReadAllText(obsolete) == "original package" && File.ReadAllText(payload) == "original payload" &&
+            mod.packages.Select(p => p.name).SequenceEqual(new[] { "core", "obsolete" }) && File.ReadAllText(localArchive) == "user's local archive";
+
+        var archive = BuildPackageArchive();
+        Mod Request()
+        {
+            var request = Copy(mod);
+            request.description = "Updated description";
+            request.packages.Single(p => p.name == "core").isSelected = true;
+            var addition = Pkg("new", "optional");
+            addition.isSelected = true;
+            addition.files = new[] { new ModFile { filename = "mod.zip", urls = new[] { "https://example.invalid/mod.zip" } } };
+            request.packages.Add(addition);
+            return request;
+        }
+
+        var download = new PausableBuildDownload(archive);
+        var httpFactory = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = httpFactory.GetValue(null);
+        try
+        {
+            httpFactory.SetValue(null, download);
+            using var exceptions = new CancellationExceptionObserver(typeof(TaskItemViewModel), typeof(KnUtils));
+            string? error = null;
+            using var operation = new ModInstallOperation(_ => { });
+            var installing = tasks.InstallModAsync(Request(), operation: operation, reportError: message => error = message);
+            Pump(Task.WhenAny(download.Reading.Task, installing));
+            Check(download.Reading.Task.IsCompletedSuccessfully && OriginalIsIntact(),
+                "a package update downloads in staging while the installed mod remains intact");
+            operation.Cancel();
+            download.Resume.TrySetResult(false);
+            Pump(installing);
+            Check(!installing.Result && error == null && exceptions.Observed == null && OriginalIsIntact() && StagingIsClean() && tasks.IsSafeState(),
+                "cancelling a staged mod update preserves files, metadata and settings and releases the queue");
+
+            var userData = "user data";
+            foreach (var allowHardlinks in new[] { true, false })
+            {
+                download = new PausableBuildDownload(archive);
+                httpFactory.SetValue(null, download);
+                error = null;
+                var conflicting = tasks.InstallModAsync(Request(), allowHardlinks: allowHardlinks, reportError: message => error = message);
+                Pump(Task.WhenAny(download.Reading.Task, conflicting));
+                Check(download.Reading.Task.IsCompletedSuccessfully, "the mod update reaches a pending download before the conflict");
+                var staged = Directory.EnumerateDirectories(parent, ModLibraryMove.TemporaryDirectoryPrefix + "*").Single();
+                var stagedUserFile = Path.Combine(staged, "replacement", "user.tbl");
+                var previousData = userData;
+                userData += " edited during download";
+                File.AppendAllText(userFile, " edited during download");
+                var usesHardlinks = allowHardlinks && supportsHardlinks;
+                Check(File.ReadAllText(stagedUserFile) == (usesHardlinks ? userData : previousData), usesHardlinks
+                    ? "staging reuses existing files as hardlinks when available"
+                    : "staging preserves an independent copy when hardlinks are unavailable or disabled");
+                download.Resume.TrySetResult(true);
+                Pump(conflicting);
+                Check(!conflicting.Result && error?.Contains("user.tbl", StringComparison.Ordinal) == true && OriginalIsIntact() && StagingIsClean() && tasks.IsSafeState(),
+                    "an external edit aborts the mod update without overwriting linked files or discarding an existing archive");
+            }
+
+            var retry = tasks.InstallModAsync(Request(), reportError: message => error = message);
+            Pump(retry);
+            Check(retry.Result && mod.packages.Select(p => p.name).SequenceEqual(new[] { "core", "new" }) &&
+                mod.description == "Updated description" && !File.Exists(obsolete) && File.ReadAllBytes(payload).SequenceEqual(new byte[] { 42 }) &&
+                File.ReadAllText(userFile) == userData && File.ReadAllText(settings) == originalSettings && File.ReadAllText(localArchive) == "user's local archive" &&
+                ReferenceEquals(mod, Knossos.NET.Knossos.GetInstalledMod(mod.id, mod.version)) && StagingIsClean(),
+                "retry publishes the complete mod update, preserves unrelated files and refreshes the registered release");
+        }
+        finally
+        {
+            download.Resume.TrySetResult(false);
+            httpFactory.SetValue(null, previousFactory);
+        }
+    }
+
+    private static void StagedDeveloperVpChecks(TaskViewModel tasks, string library, string output)
+    {
+        var vpSource = Directory.CreateDirectory(Path.Combine(output, "developer-vp-fixture"));
+        var vpData = Directory.CreateDirectory(Path.Combine(vpSource.FullName, "data"));
+        File.WriteAllText(Path.Combine(vpData.FullName, "ships.tbl"), "new VP content");
+        var vpPath = Path.Combine(output, "developer-package.vp");
+        var vp = new VP.NET.VPContainer();
+        vp.AddFolderToRoot(vpSource.FullName);
+        Pump(vp.SaveAsAsync(vpPath));
+        using var archiveBytes = new MemoryStream();
+        using (var archive = new ZipArchive(archiveBytes, ZipArchiveMode.Create, leaveOpen: true))
+            archive.CreateEntryFromFile(vpPath, "developer-package.vp");
+
+        var mod = Make("staged-developer-vp", "1.0.0", Pkg("core", "required"));
+        mod.installed = true;
+        mod.devMode = true;
+        mod.fullPath = Path.Combine(library, mod.id, mod.id + "-" + mod.version);
+        mod.packages[0].folder = "content";
+        var data = Directory.CreateDirectory(Path.Combine(mod.fullPath, "content", "data"));
+        var userFile = Path.Combine(data.FullName, "ships.tbl");
+        File.WriteAllText(userFile, "original developer content");
+        mod.SaveJson();
+        Knossos.NET.Knossos.AddMod(mod);
+
+        var request = Copy(mod);
+        var addition = Pkg("vp", "optional");
+        addition.folder = "content";
+        addition.isVp = true;
+        addition.isSelected = true;
+        addition.files = new[] { new ModFile { filename = "vp.zip", urls = new[] { "https://example.invalid/vp.zip" } } };
+        request.packages.Add(addition);
+
+        var download = new PausableBuildDownload(archiveBytes.ToArray());
+        var httpFactory = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = httpFactory.GetValue(null);
+        try
+        {
+            httpFactory.SetValue(null, download);
+            string? error = null;
+            var updating = tasks.InstallModAsync(request, reportError: message => error = message);
+            Pump(Task.WhenAny(download.Reading.Task, updating));
+            Check(download.Reading.Task.IsCompletedSuccessfully, "the developer package reaches the VP download");
+            var unrelatedFile = Path.Combine(mod.fullPath, "local-notes.txt");
+            File.WriteAllText(unrelatedFile, "user edit");
+            download.Resume.TrySetResult(true);
+            Pump(updating);
+            Check(!updating.Result && error?.Contains("local-notes.txt", StringComparison.Ordinal) == true &&
+                File.ReadAllText(userFile) == "original developer content" && mod.packages.Count == 1,
+                "VP extraction cannot overwrite a linked developer file if the update is aborted");
+
+            var retry = tasks.InstallModAsync(request, reportError: message => error = message);
+            Pump(retry);
+            Check(retry.Result && File.ReadAllText(userFile) == "new VP content" && File.ReadAllText(unrelatedFile) == "user edit" &&
+                mod.packages.Any(p => p.name == "vp") && !File.Exists(Path.Combine(mod.fullPath, "content", "developer-package.vp")),
+                "retrying the developer update publishes the extracted VP files and preserves the user edit");
         }
         finally
         {

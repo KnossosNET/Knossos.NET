@@ -1,5 +1,4 @@
 ﻿using System;
-using System.IO;
 using System.Runtime.InteropServices;
 
 
@@ -18,58 +17,28 @@ namespace Knossos.NET.Classes.Helpers
         /// <param name="origin"></param>
         /// <param name="destination"></param>
         /// <returns>true if successfull, false otherwise</returns>
-        public static bool CreateFileLink(string origin, string destination)
-        {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                return CreateWindowsLink(origin, destination);
-            }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                return CreateUnixLink(origin, destination);
-            }
-            return false;
-        }
+        public static bool CreateFileLink(string origin, string destination) => CreateFileLink(origin, destination, logFailure: true);
 
-        private static bool CreateWindowsLink(string origin, string destination)
+        internal static bool CreateFileLink(string origin, string destination, bool logFailure)
         {
             try
             {
-                if (CreateHardLinkWindows(destination, origin))
-                    return true;
+                bool linked;
+                if (OperatingSystem.IsWindows())
+                    linked = CreateHardLinkWindows(destination, origin);
+                else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || OperatingSystem.IsAndroid())
+                    linked = CreateHardLinkUnix(origin, destination) == 0;
+                else return false;
 
-                //Fail, throw exception
-                int hR = Marshal.GetHRForLastWin32Error();
-                var inner = Marshal.GetExceptionForHR(hR);
-                throw new IOException("Error while creating hardlink: " + inner);
+                if (!linked && logFailure)
+                    Log.Add(Log.LogSeverity.Warning, nameof(HardLink), $"Could not link '{origin}' to '{destination}' (error {Marshal.GetLastPInvokeError()}).");
+                return linked;
             }
             catch (Exception ex)
             {
-                //Log exception
-                Log.Add(Log.LogSeverity.Error, "Hardlink.CreateWindowsLink()", ex);
+                if (logFailure) Log.Add(Log.LogSeverity.Warning, nameof(HardLink), ex);
+                return false;
             }
-            return false;
-        }
-
-        private static bool CreateUnixLink(string origin, string destination)
-        {
-            try
-            {
-                int ret = CreateHardLinkUnix(origin, destination);
-                if (ret == 0)
-                    return true;
-
-                //Fail, throw exception
-                int hR = Marshal.GetHRForLastWin32Error();
-                var inner = Marshal.GetExceptionForHR(hR);
-                throw new IOException("Error while creating hardlink: " + inner);
-            }
-            catch (Exception ex)
-            {
-                //Log exception
-                Log.Add(Log.LogSeverity.Error, "Hardlink.CreateUnixLink()", ex);
-            }
-            return false;
         }
 
         [DllImport("kernel32.dll", EntryPoint = "CreateHardLink", CharSet = CharSet.Unicode, SetLastError = true)]

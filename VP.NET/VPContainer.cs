@@ -120,7 +120,7 @@ namespace VP.NET
         /// <returns></returns>
         public async Task SaveAsAsync(string destPath, Action<string, int>? progressCallback = null, CancellationTokenSource? cancelSource = null)
         {
-            var tempPath = destPath + ".tmp";
+            var tempPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(destPath))!, ".vp-" + Guid.NewGuid().ToString("N") + ".tmp");
             int bufferSize = 8192;
             int headerSize = 16;
             VPHeader header;
@@ -136,7 +136,7 @@ namespace VP.NET
 
             try
             {
-                using (var vp = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize))
+                using (var vp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize))
                 {
                     vp.Position = headerSize;
                     foreach (var file in vpFiles)

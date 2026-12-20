@@ -108,7 +108,7 @@ namespace Knossos.NET.Classes.Tasks
             }
         }
 
-        internal static TreeSnapshot? CopyTree(string source, string staging, CancellationToken token, Action<float>? progress = null)
+        internal static TreeSnapshot? CopyTree(string source, string staging, CancellationToken token, Action<float>? progress = null, bool preferHardlinks = false)
         {
             var entries = ReadTree(source, token);
             if (entries == null) return null;
@@ -130,7 +130,10 @@ namespace Knossos.NET.Classes.Tasks
             foreach (var (relativePath, file) in entries.Where(pair => !pair.Value.IsDirectory))
             {
                 if (token.IsCancellationRequested) return null;
-                File.Copy(Path.Combine(source, relativePath), Path.Combine(staging, relativePath));
+                var originalFile = Path.Combine(source, relativePath);
+                var stagedFile = Path.Combine(staging, relativePath);
+                if (!preferHardlinks || !Helpers.HardLink.CreateFileLink(originalFile, stagedFile, logFailure: false))
+                    File.Copy(originalFile, stagedFile);
                 written += file.Length;
                 var percent = (int)Math.Min(99, 100.0 * written / bytes);
                 if (percent != lastPercent)

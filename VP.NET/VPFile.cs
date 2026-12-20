@@ -212,6 +212,10 @@ namespace VP.NET
         /// <returns></returns>
         public async Task ExtractRecursiveAsync(string path, Action<string, int, int>? progressCallback = null)
         {
+            if (type != VPFileType.BackDir && (info.name == ".." ||
+                info.name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || info.name.Contains('\\')))
+                throw new InvalidDataException("A VP entry has an invalid name.");
+
             switch (type)
             {
                 case VPFileType.Directory:
