@@ -54,7 +54,7 @@ namespace Knossos.NET.Classes.Tasks
                     ContainsCompressedFiles(Path.Combine(mod.fullPath, "data"), true, true);
         }
 
-        internal static void PublishRepair(string stagingFolder, string modFolder, CancellationToken token)
+        internal static bool PublishRepair(string stagingFolder, string modFolder, CancellationToken token)
         {
             foreach (var file in Directory.EnumerateFiles(stagingFolder, "*", new EnumerationOptions
             {
@@ -62,7 +62,7 @@ namespace Knossos.NET.Classes.Tasks
                 AttributesToSkip = FileAttributes.ReparsePoint
             }))
             {
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return false;
                 var destination = Resolve(modFolder, Path.GetRelativePath(stagingFolder, file));
                 var parent = Path.GetDirectoryName(destination)!;
                 for (var folder = new DirectoryInfo(parent); folder != null &&
@@ -76,12 +76,16 @@ namespace Knossos.NET.Classes.Tasks
                 File.Move(file, destination, overwrite: true);
                 File.Delete(CompressedPath(destination));
             }
+            return true;
         }
 
-        internal static async Task<string> GetHashAsync(string actual, string expected, CancellationToken token)
+        internal static async Task<string?> GetHashAsync(string actual, string expected, CancellationToken token)
         {
             if (actual == expected)
-                return Convert.ToHexString(await KnUtils.ComputeFileSha256Async(actual, token));
+            {
+                var digest = await KnUtils.TryComputeFileSha256Async(actual, token);
+                return digest == null ? null : Convert.ToHexString(digest);
+            }
 
             using var sha = SHA256.Create();
             using var hash = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);

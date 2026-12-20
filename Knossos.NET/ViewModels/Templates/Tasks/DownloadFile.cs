@@ -22,6 +22,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         public async Task<bool?> DownloadFile(string[] mirrors, string dest, string msg, bool showStopButton, string? tooltip,
             CancellationTokenSource? cancelSource = null, bool applyMirrorPreferences = false)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
+            var cancellation = cancelSource ?? ownedCancellation!;
+            var token = cancellation.Token;
             try
             {
                 if (!TaskIsSet)
@@ -30,14 +33,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ProgressBarMax = 100;
                     ProgressCurrent = 0;
                     IsFileDownloadTask = true;
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
+                    cancellationTokenSource = cancellation;
                     CancelButtonVisible = showStopButton;
                     Name = msg;
                     if (tooltip != null)
@@ -48,25 +44,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     var downloadProgress = (long? filesize, long bytesDownloaded, string speed, double? progressPercentage) =>
                     {
+                        if (token.IsCancellationRequested) return false;
                         if (progressPercentage.HasValue && filesize.HasValue)
                         {
                             ProgressCurrent = (float)progressPercentage.Value;
                             Info = KnUtils.FormatBytes(bytesDownloaded) + " / " + KnUtils.FormatBytes(filesize.Value) + " @ " + speed;
                         }
 
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
                         return restartDownload;
                     };
 
-                    bool result = false;
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (token.IsCancellationRequested) return CompleteTaskCancellation();
 
                     var eligible = applyMirrorPreferences ? Nebula.SelectArchiveUrls(mirrors) : mirrors;
                     if (eligible.Length == 0)
@@ -75,12 +63,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         CancelButtonVisible = false;
                         return false;
                     }
-                    result = await Download(eligible, dest, downloadProgress);
+                    var result = await Download(eligible, dest, downloadProgress);
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (token.IsCancellationRequested) return CompleteTaskCancellation();
                     CancelButtonVisible = false;
                     if (result)
                     {
@@ -98,21 +83,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                /*
-                    Task cancel requested by user
-                */
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
@@ -120,13 +93,12 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 CancelButtonVisible = false;
                 IsCancelled = true;
                 Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
                 Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.DownloadFile()", ex);
                 return false;
+            }
+            finally
+            {
+                if (ReferenceEquals(cancellationTokenSource, cancellation)) cancellationTokenSource = null;
             }
         }
 
@@ -140,6 +112,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             int lastMirrorIndex = -1;
             do
             {
+                if (cancellationTokenSource!.IsCancellationRequested) return false;
                 if (restartDownload)
                 {
                     restartDownload = false;
@@ -161,10 +134,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.Download(List<mirrors>)", "Retrying download of file: " + uri.ToString());
                 }
                 result = await Download(uri, destinationFilePath, progressChanged);
-                if (cancellationTokenSource!.IsCancellationRequested)
-                {
-                    throw new TaskCanceledException();
-                }
             } while (result != true && count < maxRetries);
 
             return result;
@@ -172,6 +141,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
         private async Task<bool> Download(Uri downloadUrl, string destinationFilePath, Func<long?, long, string, double?, bool> progressChanged)
         {
+            var token = cancellationTokenSource!.Token;
             try
             {
                 bool isJson = false;
@@ -187,13 +157,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 long bytesAtLastCheck = 0;
                 // =================================
 
-                var httpClient = KnUtils.GetHttpClient();
+                using var httpClient = KnUtils.GetHttpClient();
                 if (downloadUrl.ToString().ToLower().Contains(".json"))
                 {
                     httpClient.DefaultRequestHeaders.Add("Accept-Encoding", "br, gzip, deflate");
                     isJson = true;
                 }
-                using var response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
+                using var response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
+                if (token.IsCancellationRequested) return false;
                 response.EnsureSuccessStatusCode();
 
                 long? totalBytes = response.Content.Headers.ContentLength;
@@ -204,11 +175,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         if (s == "Accept-Encoding")
                         {
-                            var c = KnUtils.GetHttpClient();
+                            using var c = KnUtils.GetHttpClient();
                             c.Timeout = TimeSpan.FromSeconds(30);
-                            var r = await c.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
+                            using var r = await c.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
                             totalBytes = r.Content.Headers.ContentLength;
-                            r.Dispose(); c.Dispose();
                             continue;
                         }
                     }
@@ -231,33 +201,27 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     while (pauseDownload && !restartDownload)
                     {
                         await Task.Delay(500);
-                        if (cancellationTokenSource!.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
+                        if (token.IsCancellationRequested) return false;
                         // Reset anti-stuck counter on paused downloads
                         lastStallCheck = DateTime.UtcNow;
                         bytesAtLastCheck = totalBytesRead;
                     }
 
-                    if (cancellationTokenSource!.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (token.IsCancellationRequested) return false;
 
                     int bytesRead = 0;
                     if (Knossos.globalSettings.antiStuck)
                     {
                         //If there is zero progress, cancel (throws exception)
                         using var readTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(ANTI_STUCK_CHECK_SECONDS));
-                        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource!.Token, readTimeoutCts.Token);
+                        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, readTimeoutCts.Token);
                         try
                         {
                             bytesRead = await contentStream.ReadAsync(buffer.AsMemory(), linkedCts.Token);
                         }
                         catch (OperationCanceledException)
                         {
-                            if (readTimeoutCts.IsCancellationRequested)
+                            if (readTimeoutCts.IsCancellationRequested && !token.IsCancellationRequested)
                             {
                                 Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.Download",
                                 $"[ANTI-STUCK] Mirror {CurrentMirror ?? downloadUrl.Host} is stuck. " +
@@ -268,8 +232,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     }
                     else
                     {
-                        bytesRead = await contentStream.ReadAsync(buffer.AsMemory(), cancellationTokenSource!.Token);
+                        bytesRead = await contentStream.ReadAsync(buffer.AsMemory(), token);
                     }
+
+                    if (token.IsCancellationRequested) return false;
 
                     if (bytesRead == 0)
                     {
@@ -278,7 +244,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         if (progressChanged(totalBytes, totalBytesRead, string.Empty, calculatePercentage(totalBytes, totalBytesRead)))
                         {
                             stopwatch.Reset();
-                            throw new OperationCanceledException();
+                            return false;
                         }
 
                         continue;
@@ -324,7 +290,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         if (progressChanged(totalBytes, totalBytesRead, speed, calculatePercentage(totalBytes, totalBytesRead)))
                         {
                             stopwatch.Reset();
-                            throw new OperationCanceledException();
+                            return false;
                         }
                     }
                 }
@@ -332,6 +298,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 stopwatch.Reset();
                 DownloadETag = response.Headers.ETag?.ToString().Replace("\"", "");
                 return true;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
             }
             catch (Exception ex)
             {

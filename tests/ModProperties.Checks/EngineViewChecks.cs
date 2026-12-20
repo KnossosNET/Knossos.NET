@@ -1,0 +1,105 @@
+using Avalonia;
+using Avalonia.Controls;
+using Knossos.NET;
+using Knossos.NET.Classes.Fso;
+using Knossos.NET.Classes.Mods;
+using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Fso;
+using Knossos.NET.Views;
+using Knossos.NET.Views.Fso;
+using Knossos.NET.Views.Templates.Fso;
+using Knossos.NET.Views.Windows;
+
+partial class Program
+{
+    private static void EngineViewChecks()
+    {
+        var previous = FsoBuildsViewModel.Instance;
+        try
+        {
+            var builds = new FsoBuildsViewModel();
+            var os = KnUtils.IsWindows ? "windows" : KnUtils.IsMacOS ? "macosx" : "linux";
+            var arch = KnUtils.CpuArch switch
+            {
+                "X64" => "x86_64",
+                "Arm64" => "arm64",
+                "RiscV64" => "riscv64",
+                _ => "x86"
+            };
+            var foreignOs = KnUtils.IsWindows ? "linux" : "windows";
+            Mod Release(string id, params string[] platforms) => new()
+            {
+                id = id,
+                title = id,
+                type = ModType.engine,
+                stability = "stable",
+                version = "25.0.0",
+                lastUpdate = "2026-01-01",
+                CatalogCompatibility = platforms
+            };
+
+            var native = Release("FSO", $"{os} && {arch}", $"{foreignOs} && arm64");
+            var foreign = Release("FSO", $"{foreignOs} && arm64");
+            foreign.version = "24.0.0";
+            var developer = Release("developer-engine", $"{foreignOs} && arm64");
+            var unknown = Release("unknown-engine");
+            builds.BulkLoadNebulaBuilds(new() { native, foreign, developer, unknown });
+            builds.SetDeveloperAccess(new[] { developer.id });
+            var custom = builds.CustomItems.Single(row => row.CompareIdAndVersionToMod(developer));
+            Check(custom.HasWriteAccess && custom.CanInstall, "a developer can choose developer install mode for a foreign platform");
+            Check(builds.VisibleItems.Count == 1 && builds.VisibleItems[0].CompareIdAndVersionToMod(native),
+                "Engine shows native releases by default and retains the other catalog releases");
+            builds.SelectedChannel = FsoStability.Custom;
+            Check(builds.VisibleItems.SequenceEqual(new[] { custom }), "Custom shows accessible developer releases by default");
+            builds.ShowIncompatible = true;
+            Check(builds.VisibleItems.Count == 2, "the incompatible filter includes releases with incomplete metadata");
+            builds.SetDeveloperAccess(null);
+            Check(!custom.HasWriteAccess && !custom.CanInstall, "signing out removes developer-only installation");
+            builds.ShowIncompatible = false;
+            builds.SelectedChannel = FsoStability.Stable;
+
+            var row = new FsoBuildItemView { DataContext = builds.VisibleItems.Single() };
+            var view = new FsoBuildsView { DataContext = builds };
+            var host = new Window { Width = 1000, Height = 760, Content = view };
+            host.Show();
+            Pump();
+            Check(view.Bounds.Width > 660, "Engine page measures at desktop width");
+            host.Width = 320;
+            Pump();
+            Check(view.Bounds.Width <= 320, "Engine page fits a phone viewport");
+            var current = builds.VisibleItems.Single();
+            using var info = new BuildInfoViewModel(current) { Owners = "Example owner" };
+            var details = new BuildInfoView { DataContext = info };
+            var packages = new BuildPackagesView();
+            native.packages.Add(new ModPackage { name = "Native package", environment = native.CatalogCompatibility![0] });
+            var packageSelection = new BuildPackagesViewModel(packages, current.Title, native, null);
+            packages.DataContext = packageSelection;
+            var importer = new AddUserBuildView { DataContext = new AddUserBuildViewModel { Stage2 = true } };
+            foreach (var dialog in new KnossosWindow[] { details, packages, importer })
+            {
+                host.Content = dialog;
+                Pump();
+                Check(dialog.Bounds.Width <= 320, $"{dialog.Title} fits a phone viewport");
+                host.Width = 1000;
+                Pump();
+                Check(dialog.Bounds.Width > 660, $"{dialog.Title} measures at desktop width");
+                host.Width = 320;
+            }
+            host.Close();
+
+            foreach (var width in new[] { 900, 320 })
+            {
+                var size = new Size(width, 200);
+                row.Measure(size);
+                row.Arrange(new Rect(size));
+                Pump();
+                var actions = row.FindControl<WrapPanel>("Actions")!;
+                Check(Grid.GetRow(actions) == (width < 660 ? 1 : 0), "engine card actions reflow with available width");
+            }
+        }
+        finally
+        {
+            FsoBuildsViewModel.Instance = previous;
+        }
+    }
+}

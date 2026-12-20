@@ -28,7 +28,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         cancellationTokenSource = new CancellationTokenSource();
                     }
 
-                    return await KnUtils.DecompressFile(filepath, dest, cancellationTokenSource, extractFullPath, deCompressionCallback);
+                    var extracted = await KnUtils.DecompressFile(filepath, dest, cancellationTokenSource, extractFullPath, deCompressionCallback);
+                    return cancellationTokenSource.IsCancellationRequested ? CompleteTaskCancellation() : extracted;
                 }
                 else
                 {

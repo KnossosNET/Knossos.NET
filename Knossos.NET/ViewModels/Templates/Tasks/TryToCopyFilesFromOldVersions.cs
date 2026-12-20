@@ -90,7 +90,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         cancellationTokenSource = new CancellationTokenSource();
 
                     if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                        return CompleteTaskCancellation();
 
                     //Lets try all old versions
                     foreach (var oldVer in oldVersions)
@@ -180,7 +180,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         }
                                     }
                                     if (cancellationTokenSource.IsCancellationRequested)
-                                        throw new TaskCanceledException();
+                                        return CompleteTaskCancellation();
                                 }
 
                                 //we can know if the verify completed by checking the copySrcList
@@ -205,7 +205,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         }
                                         ++ProgressCurrent;
                                         if (cancellationTokenSource.IsCancellationRequested)
-                                            throw new TaskCanceledException();
+                                            return CompleteTaskCancellation();
                                     }
                                     //If we get here without any exceptions it means it completed successfully
                                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.TryToCopyFilesFromOldVersions()", "All files needed for nebula file " + file.filename + " were copied from " + oldVer + ". Download from nebula was skipped successfully.");

@@ -36,7 +36,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                 token.ThrowIfCancellationRequested();
                 var (damaged, checkedFiles, unknownFiles) = await Task.Run(() => CheckFilesAsync(mod, token), token);
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return CompleteTaskCancellation();
                 if (checkedFiles == 0)
                 {
                     Info = "No SHA-256 checksums are available for this installation.";
@@ -78,9 +78,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             }
             catch (OperationCanceledException)
             {
-                Info = "Task Cancelled";
-                IsCancelled = true;
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
@@ -142,6 +140,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                         checkedFiles++;
                         var hash = await InstalledModFile.GetHashAsync(actual, expected, token);
+                        if (hash == null) return (damaged, checkedFiles, unknown.Count);
                         if (hash.Equals(file.checksum![1], StringComparison.OrdinalIgnoreCase)) continue;
                         passed = false;
                         Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.VerifyMod()", file.filename + " failed its checksum check.");

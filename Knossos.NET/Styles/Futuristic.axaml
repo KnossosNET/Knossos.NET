@@ -88,6 +88,26 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="6"/>
   </Style>
+  <Style Selector=".Futuristic Border.statusTag">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="6,2"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusTag TextBlock">
+    <Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusTag.success TextBlock">
+    <Setter Property="Foreground" Value="#B1E8BB"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusTag.warning TextBlock">
+    <Setter Property="Foreground" Value="#FFC78A"/>
+  </Style>
+  <Style Selector=".Futuristic ListBox.engineList ListBoxItem">
+    <Setter Property="Padding" Value="0,0,0,8"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  </Style>
   <Style Selector=".Futuristic Button">
     <Setter Property="MinHeight" Value="44"/>
     <Setter Property="Padding" Value="16,10"/>

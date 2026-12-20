@@ -6,10 +6,19 @@ using Avalonia.VisualTree;
 using Knossos.NET;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.NebulaApi;
+using Knossos.NET.Classes.Tasks;
 using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Templates.Fso;
+using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
+using Knossos.NET.Views.Fso;
 using Knossos.NET.Views.Windows;
+using System.IO.Compression;
+using System.Net;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 
 static partial class Program
 {
@@ -22,6 +31,16 @@ static partial class Program
 
     static void BuildLibraryChecks(string output, string first, string second)
     {
+        BuildCopyDirectoryTimestampCheck(output);
+        var engine = Make("engine-library-test", "1.0.0", Pkg("engine", "required"));
+        engine.type = ModType.engine;
+        var package = engine.packages[0];
+        var os = KnUtils.IsWindows ? "windows" : KnUtils.IsLinux ? "linux" : "macosx";
+        var architecture = KnUtils.CpuArch == "X64" ? "x86_64" : KnUtils.CpuArch == "Arm64" ? "arm64" : "x86";
+        package.environment = $"{os} && {architecture}";
+        package.files = Array.Empty<ModFile>();
+        package.executables = new() { new() { file = "fixture.exe", properties = FsoBuild.FillProperties(package.environment) } };
+
         var playModel = new ModListViewModel();
         playModel.RefreshLibraryFilter();
         var play = new ModListView { DataContext = playModel };
@@ -121,6 +140,7 @@ static partial class Program
             Pump(singleLibrary);
             Check(singleLibrary.Result == (MessageBox.MessageBoxResult.Yes, first),
                 "the only configured library is returned even when the picker is hidden");
+            EngineInstallDialogChecks(host, engine, first, second);
 
             settings.singleViewMode = false;
             var failedClose = MessageBox.Show(host, "Continue?", "Failed dismissal", MessageBox.MessageBoxButtons.YesNo);
@@ -140,21 +160,21 @@ static partial class Program
             host.Close();
         }
 
-        var engine = Make("engine-library-test", "1.0.0", Pkg("engine", "required"));
-        engine.type = ModType.engine;
-        var package = engine.packages[0];
-        var os = KnUtils.IsWindows ? "windows" : KnUtils.IsLinux ? "linux" : "macosx";
-        var architecture = KnUtils.CpuArch == "X64" ? "x86_64" : KnUtils.CpuArch == "Arm64" ? "arm64" : "x86";
-        package.environment = $"{os} && {architecture}";
-        package.files = Array.Empty<ModFile>();
-        package.executables = new() { new() { file = "fixture.exe", properties = FsoBuild.FillProperties(package.environment) } };
         var tasks = new TaskViewModel();
-        var install = tasks.InstallBuild(new FsoBuild(engine), null, engine, libraryPath: second);
+        var alternative = Pkg("alternative", "optional");
+        alternative.environment = package.environment;
+        alternative.files = Array.Empty<ModFile>();
+        alternative.executables = new() { new() { file = "alternative.exe" } };
+        engine.packages.Add(alternative);
+        var install = tasks.InstallBuild(new FsoBuild(engine), null, engine, libraryPath: second,
+            selectedPackages: new HashSet<(string, string?)> { (alternative.name, alternative.folder) });
         Pump(install);
         var installed = install.Result!;
         var buildPath = Path.Combine(second, "bin", engine.id + "-" + engine.version);
         Check(Path.TrimEndingDirectorySeparator(installed.folderPath) == buildPath && File.Exists(Path.Combine(buildPath, "mod.json")),
             "the queued engine install writes the build in the selected library");
+        Check(installed.modData!.packages.Single().name == alternative.name && engine.packages.Count == 2,
+            "manual engine installation honors the selected platform package and preserves the release manifest for retries");
 
         var extra = new ModPackage { name = "extra", isSelected = false, filelist = new[] { new ModFilelist { filename = "extra.txt" } } };
         installed.modData!.packages.Add(extra);
@@ -165,6 +185,10 @@ static partial class Program
               Path.TrimEndingDirectorySeparator(modify.Result.folderPath) == buildPath &&
               !Directory.Exists(Path.Combine(first, "bin", engine.id + "-" + engine.version)),
             "modifying the build uses the installed library and leaves the default library untouched");
+        EnginePackageConflictChecks(tasks, modify.Result!, package.environment!);
+        EngineDownloadCancellationChecks(tasks, engine);
+        ModDownloadCancellationChecks(tasks, first);
+        ArchiveHashCancellationChecks();
 
         var source = Directory.CreateDirectory(Path.Combine(output, "custom-build-source")).FullName;
         File.WriteAllText(Path.Combine(source, "fixture.exe"), "custom engine payload");
@@ -183,7 +207,7 @@ static partial class Program
         importPicker.SelectedIndex = 1;
         Check(importPicker.IsEffectivelyVisible && importer.BuildNewPath == Path.Combine(second, "bin", "test-custom-library-engine"),
             "custom build import updates its preview when the library changes");
-        importView.GetVisualDescendants().OfType<Button>().Single(button => button.Content is "Add new build")
+        importView.GetVisualDescendants().OfType<Button>().Single(button => button.Content is "Import build")
             .Command!.Execute(null);
         for (var deadline = DateTime.UtcNow.AddSeconds(4); importer.IsCopying && DateTime.UtcNow < deadline;)
         {
@@ -195,5 +219,327 @@ static partial class Program
               File.ReadAllText(Path.Combine(importer.BuildNewPath, "fixture.exe")) == "custom engine payload",
             "custom build import copies and registers the executable in the selected library");
         importHost.Close();
+    }
+
+    private static void BuildCopyDirectoryTimestampCheck(string output)
+    {
+        var source = Path.Combine(output, "build-copy-source");
+        var staging = Path.Combine(output, "build-copy-staging");
+        var packageFolder = Directory.CreateDirectory(Path.Combine(source, "windows", "x64_avx")).FullName;
+        File.WriteAllText(Path.Combine(packageFolder, "fixture.exe"), "engine payload");
+        var oldTimestamp = Directory.GetLastWriteTimeUtc(packageFolder).AddMinutes(-5);
+        var snapshot = ModLibraryMove.CopyTree(source, staging, CancellationToken.None, _ =>
+            Directory.SetLastWriteTimeUtc(packageFolder, oldTimestamp))!;
+        Check(snapshot.FindChangedPath(CancellationToken.None) == null &&
+              File.ReadAllText(Path.Combine(staging, "windows", "x64_avx", "fixture.exe")) == "engine payload",
+            "copying engine files tolerates a directory timestamp change");
+        var newFolder = Directory.CreateDirectory(Path.Combine(packageFolder, "new-folder")).FullName;
+        Check(snapshot.FindChangedPath(CancellationToken.None) == newFolder,
+            "validating copied engine files detects an added directory");
+    }
+
+    private static void EnginePackageConflictChecks(TaskViewModel tasks, FsoBuild installed, string environment)
+    {
+        var userFile = Path.Combine(installed.folderPath, "local-settings.txt");
+        File.WriteAllText(userFile, "before package download");
+        var added = new ModPackage
+        {
+            name = "downloaded-package", environment = environment, isSelected = true,
+            files = new[] { new ModFile { filename = "engine.zip", urls = new[] { "https://example.invalid/engine.zip" } } }
+        };
+        var download = new PausableBuildDownload(BuildPackageArchive());
+        var httpFactory = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = httpFactory.GetValue(null);
+        string? error = null;
+        try
+        {
+            httpFactory.SetValue(null, download);
+            var pending = tasks.InstallBuild(installed, null, installed.modData, modifyPkgs: new() { added },
+                reportError: message => error = message);
+            Pump(download.Reading.Task);
+            File.AppendAllText(userFile, " and edited while downloading");
+            download.Resume.TrySetResult(true);
+            Pump(pending);
+
+            var packageFile = Path.Combine(installed.folderPath, "downloaded.txt");
+            Check(pending.Result == null && error?.Contains("local-settings.txt", StringComparison.Ordinal) == true &&
+                  !File.Exists(packageFile) && Knossos.NET.Knossos.GetInstalledBuild(installed.id, installed.version) == installed &&
+                  File.ReadAllText(userFile).EndsWith("edited while downloading", StringComparison.Ordinal),
+                "adding a package preserves the installed engine and reports a file changed during the download");
+
+            var retry = tasks.InstallBuild(installed, null, installed.modData, modifyPkgs: new() { added },
+                reportError: message => error = message);
+            Pump(retry);
+            Check(retry.Result?.modData?.packages.Any(package => package.name == added.name) == true &&
+                  File.Exists(packageFile) && File.ReadAllText(userFile).EndsWith("edited while downloading", StringComparison.Ordinal),
+                "retrying an engine package change preserves the edited file and installs the new package");
+        }
+        finally
+        {
+            download.Resume.TrySetResult(true);
+            httpFactory.SetValue(null, previousFactory);
+        }
+    }
+
+    private static void EngineDownloadCancellationChecks(TaskViewModel tasks, Mod engine)
+    {
+        var release = Copy(engine);
+        release.id = "engine-download-cancellation";
+        release.packages = new() { release.packages[0] };
+        var archive = BuildPackageArchive();
+        release.packages[0].files = new[]
+        {
+            new ModFile
+            {
+                filename = "engine.zip", urls = new[] { "https://example.invalid/engine.zip" },
+                checksum = new[] { "sha256", Convert.ToHexString(SHA256.HashData(archive)) }
+            }
+        };
+
+        var download = new PausableBuildDownload(archive);
+        var httpFactory = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = httpFactory.GetValue(null);
+        var bin = Directory.CreateDirectory(Path.Combine(Knossos.NET.Knossos.GetKnossosLibraryPath()!, "bin")).FullName;
+        var destination = Path.Combine(bin, release.id + "-" + release.version);
+        var priorStaging = Directory.GetDirectories(bin, ModLibraryMove.TemporaryDirectoryPrefix + "*");
+        try
+        {
+            httpFactory.SetValue(null, download);
+            using var exceptions = new CancellationExceptionObserver(typeof(TaskItemViewModel), typeof(KnUtils));
+            var row = new FsoBuildItemViewModel(new FsoBuild(release));
+            var pending = row.DownloadBuildExternalAsync(release);
+            Pump(download.Reading.Task);
+            var task = row.ActiveTask!;
+            row.CancelDownloadCommand.Execute(null);
+            download.Resume.TrySetResult(false);
+            Pump(pending);
+
+            Check(!pending.Result && task.IsCancelled && !task.CancelButtonVisible && task.Info == "Task Cancelled" &&
+                  !row.IsDownloading && tasks.IsSafeState(), "cancelling an active engine download releases the card and task queue");
+            task.CancelTaskCommand();
+            Check(exceptions.Observed == null, "an engine download can report cancellation without throwing from the task code");
+            Check(!Directory.Exists(destination) && Knossos.NET.Knossos.GetInstalledBuild(release.id, release.version) == null &&
+                  Directory.GetDirectories(bin, ModLibraryMove.TemporaryDirectoryPrefix + "*").ToHashSet().SetEquals(priorStaging),
+                "cancelling during download leaves no registered build or staged archive");
+
+            var retry = row.DownloadBuildExternalAsync(release);
+            Pump(retry);
+            Check(retry.Result && row.IsInstalled && File.Exists(Path.Combine(destination, "downloaded.txt")),
+                "a cancelled engine download can be retried from the same card");
+        }
+        finally
+        {
+            download.Resume.TrySetResult(false);
+            httpFactory.SetValue(null, previousFactory);
+        }
+    }
+
+    private static void ModDownloadCancellationChecks(TaskViewModel tasks, string library)
+    {
+        var package = Pkg("core", "required");
+        package.isSelected = true;
+        var archive = BuildPackageArchive();
+        package.files = new[]
+        {
+            new ModFile
+            {
+                filename = "mod.zip", urls = new[] { "https://example.invalid/mod.zip" },
+                checksum = new[] { "sha256", Convert.ToHexString(SHA256.HashData(archive)) }
+            }
+        };
+        var release = Make("mod-download-cancellation", "1.0.0", package);
+        Mod Request()
+        {
+            var request = Copy(release);
+            request.packages[0].isSelected = true;
+            return request;
+        }
+        var download = new PausableBuildDownload(archive);
+        var httpFactory = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = httpFactory.GetValue(null);
+        var destination = Path.Combine(library, release.id, release.id + "-" + release.version);
+        try
+        {
+            httpFactory.SetValue(null, download);
+            using var exceptions = new CancellationExceptionObserver(typeof(TaskItemViewModel), typeof(KnUtils));
+            TaskItemViewModel? task = null;
+            using var operation = new ModInstallOperation(current => task = current);
+            var installing = tasks.InstallModAsync(Request(), operation: operation, libraryPath: library,
+                reportError: _ => { });
+            Pump(Task.WhenAny(download.Reading.Task, installing));
+            Check(download.Reading.Task.IsCompletedSuccessfully && task != null,
+                "the mod installer reaches an active archive download");
+            task!.CancelTaskCommand();
+            download.Resume.TrySetResult(false);
+            Pump(installing);
+
+            Check(!installing.Result && task.IsCancelled && tasks.IsSafeState() && !Directory.Exists(destination) &&
+                  Knossos.NET.Knossos.GetInstalledMod(release.id, release.version) == null,
+                "cancelling a mod download leaves the queue and installation directory clean");
+            task.CancelTaskCommand();
+            Check(exceptions.Observed == null, "cancelling a mod download does not throw from installation code");
+
+            var retry = tasks.InstallModAsync(Request(), libraryPath: library, reportError: _ => { });
+            Pump(retry);
+            Check(retry.Result && File.Exists(Path.Combine(destination, "downloaded.txt")),
+                "a cancelled mod download can be installed on retry");
+        }
+        finally
+        {
+            download.Resume.TrySetResult(false);
+            httpFactory.SetValue(null, previousFactory);
+        }
+    }
+
+    private static void ArchiveHashCancellationChecks()
+    {
+        var archive = BuildPackageArchive();
+        using var source = new PausedHashStream(archive);
+        using var cancellation = new CancellationTokenSource();
+        using var exceptions = new CancellationExceptionObserver(typeof(KnUtils));
+        var hashing = KnUtils.TryComputeSha256Async(source, cancellation.Token);
+        Pump(Task.WhenAny(source.ReadPaused.Task, hashing));
+        Check(source.ReadPaused.Task.IsCompletedSuccessfully, "the SHA-256 calculation reaches a pending archive read");
+        cancellation.Cancel();
+        source.ReadResult.TrySetCanceled(cancellation.Token);
+        Pump(hashing);
+        Check(hashing.Result == null && exceptions.Observed == null,
+            "cancelling SHA-256 verification raises no cancellation exception in the launcher");
+
+        using var retry = new MemoryStream(archive);
+        var completed = KnUtils.TryComputeSha256Async(retry, CancellationToken.None);
+        Pump(completed);
+        Check(completed.Result is { } digest && digest.SequenceEqual(SHA256.HashData(archive)),
+            "repeating verification after cancellation computes the full archive digest");
+    }
+
+    private sealed class PausedHashStream(byte[] archive) : MemoryStream(archive)
+    {
+        internal TaskCompletionSource ReadPaused { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<int> ReadResult { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0) return base.ReadAsync(buffer[..1], cancellationToken);
+            ReadPaused.TrySetResult();
+            return new ValueTask<int>(ReadResult.Task);
+        }
+    }
+
+    private sealed class CancellationExceptionObserver : IDisposable
+    {
+        private readonly string[] declaringTypes;
+        private Exception? observed;
+        internal Exception? Observed => Volatile.Read(ref observed);
+
+        internal CancellationExceptionObserver(params Type[] types)
+        {
+            declaringTypes = types.Select(type => type.FullName!).ToArray();
+            AppDomain.CurrentDomain.FirstChanceException += Observe;
+        }
+
+        private void Observe(object? sender, FirstChanceExceptionEventArgs args)
+        {
+            if (args.Exception is OperationCanceledException && args.Exception.TargetSite?.DeclaringType?.FullName is { } name &&
+                declaringTypes.Any(type => name.StartsWith(type, StringComparison.Ordinal)))
+                Interlocked.CompareExchange(ref observed, args.Exception, null);
+        }
+
+        public void Dispose() => AppDomain.CurrentDomain.FirstChanceException -= Observe;
+    }
+
+    private static byte[] BuildPackageArchive()
+    {
+        using var archiveBytes = new MemoryStream();
+        using (var archive = new ZipArchive(archiveBytes, ZipArchiveMode.Create, leaveOpen: true))
+        using (var file = archive.CreateEntry("downloaded.txt").Open())
+            file.WriteByte(42);
+        return archiveBytes.ToArray();
+    }
+
+    private sealed class PausableBuildDownload(byte[] archive) : IHttpClientFactory
+    {
+        internal TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<bool> Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int requests;
+
+        public HttpClient CreateClient(string name) => new(new ArchiveResponse(this));
+
+        private sealed class ArchiveResponse(PausableBuildDownload owner) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = Interlocked.Increment(ref owner.requests) == 1
+                        ? new StreamContent(new PausedArchive(owner))
+                        : new ByteArrayContent(owner.Bytes)
+                });
+        }
+
+        private byte[] Bytes => archive;
+
+        private sealed class PausedArchive(PausableBuildDownload owner) : MemoryStream(owner.Bytes)
+        {
+            private bool resumed;
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                if (Position == 0) return await base.ReadAsync(buffer[..1], cancellationToken);
+                if (!resumed)
+                {
+                    owner.Reading.TrySetResult();
+                    resumed = await owner.Resume.Task;
+                    if (!resumed) return 0;
+                }
+                return await base.ReadAsync(buffer, cancellationToken);
+            }
+        }
+    }
+
+    private static void EngineInstallDialogChecks(Window host, Mod engine, string first, string second)
+    {
+        var privateReleases = typeof(Nebula).GetField("privateMods", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var savedReleases = privateReleases.GetValue(null);
+        var settings = Knossos.NET.Knossos.globalSettings;
+        var savedLibraries = settings.libraryPaths;
+        privateReleases.SetValue(null, new[] { engine });
+        try
+        {
+            var row = new FsoBuildItemViewModel(new FsoBuild(engine));
+            settings.libraryPaths = new() { first };
+            var singleLibrary = row.InstallCommand.ExecuteAsync(null);
+            Pump();
+            var packages = host.GetVisualDescendants().OfType<BuildPackagesView>().SingleOrDefault();
+            Check(packages != null && !host.GetVisualDescendants().OfType<MessageBox>().Any(),
+                "engine installation opens package selection directly with one library");
+            packages!.Close();
+            Pump(singleLibrary);
+
+            row.HasWriteAccess = true;
+            var developer = row.InstallCommand.ExecuteAsync(null);
+            Pump();
+            var mode = host.GetVisualDescendants().OfType<MessageBox>().Single();
+            Check(mode.Title == "Engine installation mode" &&
+                  !mode.FindControl<ComboBox>("LibrarySelector")!.IsEffectivelyVisible,
+                "a single library still allows choosing the engine installation mode");
+            RaiseEscape(host);
+            Pump(developer);
+
+            row.HasWriteAccess = false;
+            settings.libraryPaths = new() { first, second };
+            var multipleLibraries = row.InstallCommand.ExecuteAsync(null);
+            Pump();
+            var destination = host.GetVisualDescendants().OfType<MessageBox>().Single();
+            Check(destination.FindControl<ComboBox>("LibrarySelector") is { IsEffectivelyVisible: true, ItemCount: 2 } &&
+                  !host.GetVisualDescendants().OfType<BuildPackagesView>().Any(),
+                "engine installation asks for a destination before package selection with two libraries");
+            RaiseEscape(host);
+            Pump(multipleLibraries);
+        }
+        finally
+        {
+            settings.libraryPaths = savedLibraries;
+            privateReleases.SetValue(null, savedReleases);
+        }
     }
 }

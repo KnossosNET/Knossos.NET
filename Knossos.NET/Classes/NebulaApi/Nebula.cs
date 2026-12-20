@@ -173,7 +173,7 @@ namespace Knossos.NET.Classes.NebulaApi
             {
                 try
                 {
-                    nebulaModDataCache.Clear();
+                    lock (nebulaModDataCache) nebulaModDataCache.Clear();
                     if (File.Exists(SettingsPath))
                         settings = JsonSerializer.Deserialize<NebulaSettings>(
                             await File.ReadAllTextAsync(SettingsPath, token).ConfigureAwait(false));
@@ -371,8 +371,13 @@ namespace Knossos.NET.Classes.NebulaApi
         {
             try
             {
-                privateMods = (await GetPrivateMods(false, includeDlc: true).ConfigureAwait(false))
-                    ?.Where(mod => mod.type == ModType.dlc || !DeveloperDlc.IsLegacyCatalogEntry(mod.id, mod.parent)).ToArray();
+                var account = userName;
+                var releases = await GetPrivateMods(false, includeDlc: true).ConfigureAwait(false);
+                var writableIds = await GetEditableModIDs().ConfigureAwait(false);
+                cancellationToken?.Token.ThrowIfCancellationRequested();
+                if (!userIsLoggedIn || account != userName) return;
+                privateMods = releases?.Where(mod => mod.type == ModType.dlc || !DeveloperDlc.IsLegacyCatalogEntry(mod.id, mod.parent)).ToArray();
+                await Dispatcher.UIThread.InvokeAsync(() => FsoBuildsViewModel.Instance?.SetDeveloperAccess(writableIds));
                 await RefreshCatalogTagsAsync().ConfigureAwait(false);
                 if (privateMods != null && privateMods.Any())
                 {
@@ -406,6 +411,7 @@ namespace Knossos.NET.Classes.NebulaApi
                                 if(isInstalled.modData != null)
                                 {
                                     isInstalled.modData.inNebula = true;
+                                    await Dispatcher.UIThread.InvokeAsync(() => FsoBuildsViewModel.Instance?.SetInstalledRelease(mod));
                                     if (isInstalled.modData.devMode)
                                         DeveloperModsViewModel.Instance?.UpdateVersionManager(isInstalled.modData.id);
                                 }
@@ -571,15 +577,11 @@ namespace Knossos.NET.Classes.NebulaApi
                 var newestStableVersion = string.Empty;
                 
 
-                foreach (var build in builds.ToList())
+                foreach (var build in builds)
                 {
-                    if (!IsCatalogBuildCompatible(build))
-                    {
-                        builds.Remove(build);
-                        var installedBuild = Knossos.GetInstalledBuild(build.id, build.version);
-                        if (installedBuild?.modData is { } data) data.inNebula = true;
-                        continue;
-                    }
+                    if (Knossos.GetInstalledBuild(build.id, build.version)?.modData is { } data)
+                        data.inNebula = true;
+                    if (!IsCatalogBuildCompatible(build)) continue;
 
                     // Check if this is the most recent build, so we can store it in the main window model.
                     if (build.id == "FSO" && build.stability == "stable" && (string.IsNullOrEmpty(newestStableVersion) || SemanticVersion.Compare(build.version, newestStableVersion) > 0)){
@@ -594,15 +596,6 @@ namespace Knossos.NET.Classes.NebulaApi
                         newestNightlyVersion = build.version;
                     }
 
-                    //This is already installed? Remove it!
-                    //Also mark it as in inNebula
-                    var isInstalled = Knossos.GetInstalledBuildsList(build.id)?.FirstOrDefault(b => b.version == build.version);
-                    if (isInstalled != null)
-                    {
-                        builds.Remove(build);
-                        if (isInstalled.modData != null)
-                            isInstalled.modData.inNebula = true;
-                    }
                 }
 
                 // If the latest of either of these is not installed, signal the main window
@@ -957,7 +950,8 @@ namespace Knossos.NET.Classes.NebulaApi
         /// <param name="modid"></param>
         /// <param name="version"></param>
         /// <returns>Mod class or null</returns>
-        public static async Task<Mod?> GetModData(string modid, string version)
+        /// <param name="cacheResult">Keep the fetched manifest for subsequent requests.</param>
+        public static async Task<Mod?> GetModData(string modid, string version, bool cacheResult = true)
         {
             try
             {
@@ -973,7 +967,9 @@ namespace Knossos.NET.Classes.NebulaApi
                 }
 
                 //Check if Mod and version we are looking for is stored in cache
-                var inCache = nebulaModDataCache.FirstOrDefault(cache => cache.HasValue && cache.Value.modID == modid && cache.Value.modVersion == version);
+                NebulaCache? inCache;
+                lock (nebulaModDataCache)
+                    inCache = nebulaModDataCache.FirstOrDefault(cache => cache.HasValue && cache.Value.modID == modid && cache.Value.modVersion == version);
                 if (inCache != null)
                 {
                     //Get mod data result from cache
@@ -994,6 +990,7 @@ namespace Knossos.NET.Classes.NebulaApi
                 {
                     if (reply.Value.result)
                     {
+                        if (!cacheResult) return reply.Value.mod;
                         try
                         {
                             //Saving result in temp cache
@@ -1002,7 +999,7 @@ namespace Knossos.NET.Classes.NebulaApi
                             cache.modVersion = reply.Value.mod.version;
                             //Note: we need to serialize and save as string to avoid object modification deeper in the code
                             cache.modString = JsonSerializer.Serialize(reply.Value.mod);
-                            nebulaModDataCache.Add(cache);
+                            lock (nebulaModDataCache) nebulaModDataCache.Add(cache);
                         }
                         catch(Exception ex)
                         {
@@ -1248,6 +1245,7 @@ namespace Knossos.NET.Classes.NebulaApi
             settings.pass = null;
             editableIds = null;
             privateMods = null;
+            Dispatcher.UIThread.Post(() => FsoBuildsViewModel.Instance?.RemovePrivateReleases());
             _ = RefreshCatalogTagsAsync();
             SaveSettings();
         }
@@ -1330,11 +1328,13 @@ namespace Knossos.NET.Classes.NebulaApi
         {
             try
             {
+                if (!userIsLoggedIn) return null;
                 if(editableIds != null)
                     return editableIds;
 
+                var account = userName;
                 var reply = await ApiCall("mod/editable", null, true, 45, ApiMethod.GET);
-                if (reply.HasValue)
+                if (reply.HasValue && reply.Value.result && userIsLoggedIn && account == userName)
                 { 
                     if (reply.Value.mods != null && reply.Value.mods.Any())
                     {
@@ -1345,7 +1345,7 @@ namespace Knossos.NET.Classes.NebulaApi
                     }
                     else
                     {
-                        Log.Add(Log.LogSeverity.Information, "Nebula.GetEditableMods", "Returned an empty array.");
+                        return editableIds = Array.Empty<string>();
                     }
                 }
                 else

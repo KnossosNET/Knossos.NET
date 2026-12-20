@@ -33,17 +33,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     CancelButtonVisible = false;
                     Name = "Compressing loose files";
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     int skippedCount = alreadySkipped;
                     int compressedCount = 0;
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.CompressLosseFiles()", "Starting to compress loose files");
 
-                    await Parallel.ForEachAsync(filePaths, new ParallelOptions
+                    var compression = Parallel.ForEachAsync(filePaths, new ParallelOptions
                     {
                         MaxDegreeOfParallelism = Knossos.globalSettings.compressionMaxParallelism,
                         CancellationToken = cancellationTokenSource.Token
@@ -62,7 +59,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                                 size = VPCompression.CompressStream(input, output, cancellationToken: token);
                             }
-                            token.ThrowIfCancellationRequested();
+                            if (token.IsCancellationRequested) return ValueTask.CompletedTask;
                             if (size < length)
                             {
                                 File.Move(temporary, destination, overwrite: true);
@@ -80,10 +77,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         ProgressCurrent++;
                         return ValueTask.CompletedTask;
                     });
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (!await WaitForInstallWorkersAsync(compression) || cancellationTokenSource.IsCancellationRequested)
+                        return CompleteTaskCancellation();
 
                     IsCompleted = true;
                     ProgressCurrent = ProgressBarMax;

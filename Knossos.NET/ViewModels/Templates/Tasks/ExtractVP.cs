@@ -29,10 +29,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     CancelButtonVisible = false;
                     Name = "Extracting: " + vpFile.Name;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.ExtractVP()", "Starting to extractVP VP file: " + vpFile.Name);
 
@@ -49,7 +46,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             File.Delete(vpFile.FullName);
                         }
                         catch { }
-                        throw new TaskCanceledException();
+                        return CompleteTaskCancellation();
                     }
                     File.Delete(vpFile.FullName);
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.ExtractVP()", "ExtractVP VP finished: " + vpFile.Name + " Processed Files: " + ProgressBarMax);

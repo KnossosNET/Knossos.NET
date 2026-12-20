@@ -49,8 +49,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (!isSubTask)
                     {
                         while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                            await Task.Delay(1000, cancellationTokenSource.Token);
-                        cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                        {
+                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                            await Task.Delay(1000);
+                        }
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                         mod = Knossos.GetInstalledMod(mod.id, mod.version) ?? mod;
                         mod.modSettings.Load(mod.fullPath);
                         if (onlyIfNeeded && !await Task.Run(() => InstalledModFile.NeedsCompressionChange(mod, true, cancellationTokenSource.Token), cancellationTokenSource.Token))
@@ -63,7 +66,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.CompressMod()", "Starting to compress Mod: " + mod.title);
 
-                    cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                     var vpFiles = Directory.EnumerateFiles(mod.fullPath, "*.vp", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive }).ToList();
                     ProgressBarMax = vpFiles.Count() + 1;
 
@@ -101,26 +104,27 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
                             var result = await fileTask.CompressLosseFiles(allFilesInDataFolder, skipped, cancellationTokenSource);
-                            cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                            if (cancellationTokenSource.IsCancellationRequested) return;
                             if (!result) throw new IOException("Could not convert all loose files.");
                         }, DispatcherPriority.Background);
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                     }
                     ProgressCurrent++;
                     Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
                     foreach (var file in vpFiles)
                     {
-                        cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                         var vpTask = new TaskItemViewModel();
                         await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, vpTask));
                         var result = await vpTask.CompressVP(new FileInfo(file), cancellationTokenSource);
-                        cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                         if (!result) throw new IOException("Could not convert " + Path.GetFileName(file));
                         ProgressCurrent++;
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                     }
 
-                    cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     //Update settings json
                     mod.modSettings.Load(mod.fullPath);
