@@ -7,10 +7,15 @@ using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.ViewModels;
 using Knossos.NET.ViewModels.Fso;
+using Knossos.NET.ViewModels.Templates.Fso;
+using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
 using Knossos.NET.Views.Fso;
 using Knossos.NET.Views.Templates.Fso;
 using Knossos.NET.Views.Windows;
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
 
 partial class Program
 {
@@ -20,6 +25,7 @@ partial class Program
         try
         {
             var builds = new FsoBuildsViewModel();
+            EngineWineRetryChecks();
             var os = KnUtils.IsWindows ? "windows" : KnUtils.IsMacOS ? "macosx" : "linux";
             var arch = KnUtils.CpuArch switch
             {
@@ -131,6 +137,103 @@ partial class Program
         finally
         {
             FsoBuildsViewModel.Instance = previous;
+        }
+    }
+
+    private static void EngineWineRetryChecks()
+    {
+        var release = Make("wine-retry-fixture", "1.0.0", Pkg("FRED", "optional"));
+        release.type = ModType.engine;
+        var package = release.packages.Single();
+        package.environment = "windows && x86_64";
+        package.executables = new() { new() { label = "fred2", file = "fred2.exe" } };
+        var summary = Copy(release);
+        summary.packages.Clear();
+        summary.CatalogCompatibility = new[] { package.environment };
+        var factoryField = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = factoryField.GetValue(null);
+        try
+        {
+            foreach (var useNetworkFailure in new[] { false, true })
+            {
+                var requests = 0;
+                factoryField.SetValue(null, new CatalogHttpFactory(_ =>
+                {
+                    if (++requests == 1)
+                    {
+                        if (useNetworkFailure) throw new HttpRequestException("Temporary connection failure");
+                        return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                    }
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { result = true, mod = release }) };
+                }));
+                var row = new FsoBuildItemViewModel(new FsoBuild(summary));
+                var verified = row.VerifyWineAsync(CancellationToken.None);
+                Pump(verified);
+                Check(verified.Result && requests == 2 && !row.IsWineCandidate && row.IsWineCompatible == BuildPlatform.IsWinePackage(package),
+                    "Wine verification retries a transient manifest read and applies the recovered release");
+            }
+
+            var missingRequests = 0;
+            factoryField.SetValue(null, new CatalogHttpFactory(_ =>
+            {
+                missingRequests++;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { result = false, reason = "not_found" }) };
+            }));
+            var missing = new FsoBuildItemViewModel(new FsoBuild(summary)).VerifyWineAsync(CancellationToken.None);
+            Pump(missing);
+            Check(!missing.Result && missingRequests == 1, "Wine verification does not retry a missing release");
+
+            using var cancellation = new CancellationTokenSource();
+            var cancelledRequests = 0;
+            factoryField.SetValue(null, new CatalogHttpFactory(_ =>
+            {
+                cancelledRequests++;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }));
+            var cancelled = new FsoBuildItemViewModel(new FsoBuild(summary)).VerifyWineAsync(cancellation.Token);
+            cancellation.Cancel();
+            Pump(cancelled);
+            Check(cancelled.IsCompletedSuccessfully && cancelledRequests == 1, "a cancelled Wine verification stops before its retry");
+        }
+        finally
+        {
+            factoryField.SetValue(null, previousFactory);
+        }
+    }
+
+    private static void DeveloperEngineShortcutChecks(TaskViewModel tasks, Queue<TaskItemViewModel> queue, string environment)
+    {
+        var release = Make("FSO", "102.0.1", Pkg("shortcut-fixture", "required"));
+        release.type = ModType.engine;
+        release.stability = "stable";
+        release.packages.Single().environment = environment;
+        release.packages.Single().files = Array.Empty<ModFile>();
+        var factoryField = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousFactory = factoryField.GetValue(null);
+        var previousDeveloper = DeveloperModsViewModel.Instance;
+        try
+        {
+            factoryField.SetValue(null, new CatalogHttpFactory(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { result = true, mod = release })
+            }));
+            var developer = new DeveloperModsViewModel();
+            developer.UpdateBuildNames(release.version, "");
+            var blocker = new TaskItemViewModel();
+            queue.Enqueue(blocker);
+            var installing = developer.InstallLatestStableCommand.ExecuteAsync(null);
+            Pump();
+            Check(!installing.IsCompleted && !developer.StableInstalled && !developer.InstallLatestStableCommand.CanExecute(null),
+                "the developer engine shortcut awaits the queued install and rejects a duplicate click");
+            queue.Dequeue();
+            Pump(installing);
+            Check(developer.StableInstalled && Knossos.NET.Knossos.GetInstalledBuild(release.id, release.version) != null && tasks.IsSafeState(),
+                "the developer engine shortcut refreshes the button after the installer succeeds without an Engines tab");
+        }
+        finally
+        {
+            DeveloperModsViewModel.Instance = previousDeveloper;
+            factoryField.SetValue(null, previousFactory);
         }
     }
 }

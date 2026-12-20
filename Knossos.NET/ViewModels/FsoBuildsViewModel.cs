@@ -182,12 +182,6 @@ namespace Knossos.NET.ViewModels
             return await item.DownloadBuildExternalAsync(mod, reportError: reportError, operation: operation);
         }
 
-        public async void RelayInstallBuild(Mod mod)
-        {
-            var item = FindRelease(mod) ?? AddBuild(new FsoBuild(mod));
-            await item.DownloadBuildExternalAsync(mod);
-        }
-
         private FsoBuildItemViewModel? FindRelease(Mod mod) =>
             GetItems(FsoBuild.GetFsoStability(mod.stability, mod.id)).FirstOrDefault(item => item.CompareIdAndVersionToMod(mod));
 

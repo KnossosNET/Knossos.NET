@@ -558,9 +558,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             Directory.Move(modPath, destination);
                             published = true;
                         }
-                        catch
+                        catch (Exception publishError)
                         {
-                            if (backup != null) Directory.Move(backup, destination);
+                            if (backup != null)
+                            {
+                                try { Directory.Move(backup, destination); }
+                                catch (Exception restoreError)
+                                {
+                                    throw new IOException($"Could not restore the installed build. The previous installation is at '{backup}'.",
+                                        new AggregateException(publishError, restoreError));
+                                }
+                            }
                             throw;
                         }
 

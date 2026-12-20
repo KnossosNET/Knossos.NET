@@ -133,9 +133,9 @@ namespace Knossos.NET.ViewModels.Templates.Fso
         {
             var current = build;
             if (IsBusy) return true;
-            var release = await Nebula.GetModData(current.id, current.version, cacheResult: false).WaitAsync(token);
-            if (release == null) return false;
+            var release = await Nebula.GetBuildManifestForWineAsync(current.id, current.version, token);
             if (!ReferenceEquals(build, current) || IsBusy || token.IsCancellationRequested) return true;
+            if (release == null) return false;
             IsWineCandidate = false;
             IsNativeCompatible = release.packages.Any(package => FsoBuild.IsEnviromentStringValidInstall(package.environment));
             IsWineCompatible = release.packages.Any(BuildPlatform.IsWinePackage);

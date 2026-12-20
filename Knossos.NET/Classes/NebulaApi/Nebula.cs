@@ -798,14 +798,25 @@ namespace Knossos.NET.Classes.NebulaApi
         /// <param name="timeoutSeconds"></param>
         /// <param name="method"></param>
         /// <param name="attempt"></param>
+        /// <param name="retryTransientRead">Retry a failed catalog GET once.</param>
+        /// <param name="cancellationToken">Cancellation for a catalog GET and its retry.</param>
         /// <returns>
         /// apireply or null if the call failed completely
         /// It is difficult to point out exactly what the reply is because it changed from call to call
         /// Most api calls return a ApiReply.result true or false if successfull or not but this is not to case for every call
         /// If the nebula token is expired, the api call will attempt up to 3 times to renew it.
         /// </returns>
-        private static async Task<ApiReply?> ApiCall(string resourceUrl, HttpContent? data, bool needsLogIn = false, int timeoutSeconds = 45, ApiMethod method = ApiMethod.POST, int attempt = 0)
+        private static async Task<ApiReply?> ApiCall(string resourceUrl, HttpContent? data, bool needsLogIn = false, int timeoutSeconds = 45,
+            ApiMethod method = ApiMethod.POST, int attempt = 0, bool retryTransientRead = false, CancellationToken cancellationToken = default)
         {
+            async Task<ApiReply?> RetryReadAsync()
+            {
+                await Task.Delay(250, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (cancellationToken.IsCancellationRequested) return null;
+                return await ApiCall(resourceUrl, data, needsLogIn, timeoutSeconds, method, attempt, cancellationToken: cancellationToken);
+            }
+
+            if (cancellationToken.IsCancellationRequested) return null;
             //Custom mode with no nebula services
             if (Knossos.inSingleTCMode && !CustomLauncher.UseNebulaServices)
             {
@@ -815,7 +826,7 @@ namespace Knossos.NET.Classes.NebulaApi
             using var request = new HttpRequestMessage();
             try
             {
-                var client = KnUtils.GetHttpClient();
+                using var client = KnUtils.GetHttpClient();
                 if (needsLogIn)
                 {
                     if (apiUserToken == null)
@@ -903,10 +914,10 @@ namespace Knossos.NET.Classes.NebulaApi
                     case ApiMethod.GET:
                         {
                             request.Method = HttpMethod.Get;
-                            var response = await client.SendAsync(request);
+                            using var response = await client.SendAsync(request, cancellationToken);
                             if (response.IsSuccessStatusCode)
                             {
-                                var json = await response.Content.ReadAsStringAsync();
+                                var json = await response.Content.ReadAsStringAsync(cancellationToken);
                                 if (json != null)
                                 {
                                     var reply = JsonSerializer.Deserialize<ApiReply>(json);
@@ -923,6 +934,11 @@ namespace Knossos.NET.Classes.NebulaApi
                             }
                             else
                             {
+                                if (retryTransientRead && (int)response.StatusCode is 408 or 500 or 502 or 503 or 504)
+                                {
+                                    Log.Add(Log.LogSeverity.Warning, nameof(ApiCall), $"Retrying '{resourceUrl}' after HTTP {(int)response.StatusCode}.");
+                                    return await RetryReadAsync();
+                                }
                                 /* Nebula responds with a HTTP status code 401 for expired tokens, so lets try this again */
                                 if (needsLogIn && apiUserToken != null && response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                                 {
@@ -935,6 +951,13 @@ namespace Knossos.NET.Classes.NebulaApi
                         }
                         break;
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception ex) when (retryTransientRead && method == ApiMethod.GET && !cancellationToken.IsCancellationRequested &&
+                ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                Log.Add(Log.LogSeverity.Warning, nameof(ApiCall), $"Retrying '{resourceUrl}' after a read failed. {ex.Message}");
+                return await RetryReadAsync();
             }
             catch (Exception ex)
             {
@@ -951,8 +974,15 @@ namespace Knossos.NET.Classes.NebulaApi
         /// <param name="version"></param>
         /// <returns>Mod class or null</returns>
         /// <param name="cacheResult">Keep the fetched manifest for subsequent requests.</param>
-        public static async Task<Mod?> GetModData(string modid, string version, bool cacheResult = true)
+        public static Task<Mod?> GetModData(string modid, string version, bool cacheResult = true) =>
+            GetModData(modid, version, cacheResult, retryTransientRead: false, CancellationToken.None);
+
+        internal static Task<Mod?> GetBuildManifestForWineAsync(string id, string version, CancellationToken cancellationToken) =>
+            GetModData(id, version, cacheResult: false, retryTransientRead: true, cancellationToken);
+
+        private static async Task<Mod?> GetModData(string modid, string version, bool cacheResult, bool retryTransientRead, CancellationToken cancellationToken)
         {
+            if (cancellationToken.IsCancellationRequested) return null;
             try
             {
                 if (privateMods != null && privateMods.Any())
@@ -984,7 +1014,8 @@ namespace Knossos.NET.Classes.NebulaApi
                     }
                 }
 
-                var reply = await ApiCall("mod/json/"+modid+"/"+version, null, false, 60, ApiMethod.GET);
+                var reply = await ApiCall("mod/json/"+modid+"/"+version, null, false, 60, ApiMethod.GET,
+                    retryTransientRead: retryTransientRead, cancellationToken: cancellationToken);
 
                 if (reply.HasValue)
                 {
@@ -1374,9 +1405,10 @@ namespace Knossos.NET.Classes.NebulaApi
                     return includeDlc ? privateMods : privateMods.Where(mod => mod.type != ModType.dlc).ToArray();
 
                 var reply = await ApiCall(includeDlc ? "mod/list_private?include_dlc=1" : "mod/list_private", null, true, 45, ApiMethod.GET);
-                if (reply.Value.mods != null && reply.Value.mods.Any())
+                if (reply is not { } response) return null;
+                if (response.mods is { Length: > 0 } releases)
                 {
-                    var mods = reply.Value.mods.Select(x => x.Deserialize<Mod>()!).ToArray()!;
+                    var mods = releases.Select(x => x.Deserialize<Mod>()!).ToArray();
                     foreach (var mod in mods)
                     {
                         Log.Add(Log.LogSeverity.Information, "Nebula.GetPrivateMods", mod.ToString());

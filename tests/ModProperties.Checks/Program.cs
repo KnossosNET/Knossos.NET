@@ -748,6 +748,7 @@ static partial class Program
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
             var environment = (KnUtils.IsWindows ? "windows" : KnUtils.IsLinux ? "linux" : "macosx") + " && " +
                 (KnUtils.CpuArch == "X64" ? "X86_64" : KnUtils.CpuArch == "Arm64" ? "ARM64" : "X86");
+            DeveloperEngineShortcutChecks(tasks, queue, environment);
             var package = Pkg("platform-data", "required");
             package.environment = environment;
             package.files = Array.Empty<ModFile>();

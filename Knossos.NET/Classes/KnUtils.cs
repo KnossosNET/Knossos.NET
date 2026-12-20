@@ -657,6 +657,7 @@ namespace Knossos.NET
         {
             if (token.IsCancellationRequested) return null;
             var hash = SHA256.HashDataAsync(input, token).AsTask();
+            // Inspect the completed task without throwing for caller cancellation, then propagate real read failures.
             await ((Task)hash).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (hash.IsCanceled && token.IsCancellationRequested) return null;
             return await hash.ConfigureAwait(false);
