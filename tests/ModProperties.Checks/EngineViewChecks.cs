@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.VisualTree;
 using Knossos.NET;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
@@ -64,9 +66,38 @@ partial class Program
             host.Show();
             Pump();
             Check(view.Bounds.Width > 660, "Engine page measures at desktop width");
+
+            var toolbar = view.FindControl<WrapPanel>("EngineToolbar")!;
+            var filter = toolbar.Children.OfType<CheckBox>().First();
+            var indicator = filter.GetVisualDescendants().OfType<Border>().Single(part => part.Name == "NormalRectangle");
+            var label = filter.GetVisualDescendants().OfType<ContentPresenter>().Single();
+            var indicatorCenter = indicator.TranslatePoint(new Point(0, indicator.Bounds.Height / 2), filter)!.Value.Y;
+            var labelCenter = label.TranslatePoint(new Point(0, label.Bounds.Height / 2), filter)!.Value.Y;
+            Check(Math.Abs(indicatorCenter - labelCenter) <= 1,
+                $"the Engine toolbar checkbox indicator and label align vertically ({indicatorCenter} and {labelCenter})");
+
+            foreach (var (channel, actionCount) in new[] { (FsoStability.Custom, 1), (FsoStability.Nightly, 2) })
+            {
+                builds.SelectedChannel = channel;
+                Pump();
+                host.UpdateLayout();
+                var actions = toolbar.Children.OfType<Button>()
+                    .Where(button => button.IsVisible && button is not CheckBox).ToArray();
+                Check(filter.IsVisible && actions.Length == actionCount &&
+                      actions.All(button => button.Bounds.Top < filter.Bounds.Bottom && button.Bounds.Bottom > filter.Bounds.Top),
+                    $"the Engine toolbar fits the filter and {channel} actions on one desktop row");
+            }
+
             host.Width = 320;
             Pump();
+            host.UpdateLayout();
             Check(view.Bounds.Width <= 320, "Engine page fits a phone viewport");
+            var phoneControls = toolbar.Children.Where(control => control.IsVisible).ToArray();
+            Check(phoneControls.All(control => control.Bounds.Right <= toolbar.Bounds.Width + 1) &&
+                  phoneControls[^1].Bounds.Top >= filter.Bounds.Bottom,
+                "the Engine toolbar wraps the Nightly actions within a phone viewport");
+
+            builds.SelectedChannel = FsoStability.Stable;
             var current = builds.VisibleItems.Single();
             using var info = new BuildInfoViewModel(current) { Owners = "Example owner" };
             var details = new BuildInfoView { DataContext = info };

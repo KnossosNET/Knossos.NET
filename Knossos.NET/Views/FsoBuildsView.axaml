@@ -6,9 +6,18 @@
              xmlns:vm="using:Knossos.NET.ViewModels"
              x:Class="Knossos.NET.Views.FsoBuildsView" x:DataType="vm:FsoBuildsViewModel"
              Classes="Futuristic" Background="{DynamicResource FuturisticBackdrop}">
+  <UserControl.Styles>
+    <Style Selector="CheckBox.toolbarFilter">
+      <Setter Property="MinHeight" Value="44"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <!-- Center the Fluent indicator grid inside the taller hit area. -->
+      <Style Selector="^ /template/ Grid#RootGrid > Grid">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" Margin="12" RowSpacing="12">
     <StackPanel Spacing="8">
-      <TextBlock Classes="heading" Text="Engines"/>
       <WrapPanel>
         <Button Classes="mediaTab" Classes.selected="{Binding IsStable}" Content="Stable" Command="{Binding SelectChannelCommand}"
                 CommandParameter="{x:Static fso:FsoStability.Stable}" ToolTip.Tip="Tested releases for regular play"/>
@@ -19,28 +28,27 @@
         <Button Classes="mediaTab" Classes.selected="{Binding IsCustom}" Content="Custom" Command="{Binding SelectChannelCommand}"
                 CommandParameter="{x:Static fso:FsoStability.Custom}" ToolTip.Tip="Project-specific and locally imported builds"/>
       </WrapPanel>
-      <Border Classes="surface" Padding="10,2">
-        <WrapPanel>
-          <CheckBox Content="Show incompatible builds" IsChecked="{Binding ShowIncompatible}" Margin="0,0,14,0"
-                    MinHeight="44" ToolTip.Tip="Include all platforms and builds with unknown compatibility"/>
-          <CheckBox Content="Include FRED via Wine" IsChecked="{Binding IncludeWine}" IsVisible="{Binding CanShowWine}"
-                    IsEnabled="{Binding !ShowIncompatible}" MinHeight="44"
+      <Border Classes="surface" Padding="10,4">
+        <WrapPanel x:Name="EngineToolbar" ItemSpacing="10" LineSpacing="4">
+          <CheckBox Classes="toolbarFilter" Content="Show incompatible builds" IsChecked="{Binding ShowIncompatible}"
+                    ToolTip.Tip="Include all platforms and builds with unknown compatibility"/>
+          <CheckBox Classes="toolbarFilter" Content="Include FRED via Wine" IsChecked="{Binding IncludeWine}"
+                    IsVisible="{Binding CanShowWine}" IsEnabled="{Binding !ShowIncompatible}"
                     ToolTip.Tip="Include Windows builds with a Wine-compatible FRED package. Wine is required."/>
+          <Button Content="Load older nightlies" Command="{Binding LoadAllNightliesCommand}"
+                  IsVisible="{Binding CanLoadNightlies}"/>
+          <Button Classes="danger" Content="Clean installed nightlies" Command="{Binding CleanNightliesCommand}"
+                  IsVisible="{Binding IsNightly}"/>
+          <Button Classes="accent" Command="{Binding AddUserBuildCommand}" IsVisible="{Binding IsCustom}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Width="18" Height="18" Data="{StaticResource FuturisticFolderIcon}"/>
+              <TextBlock Text="Import local build"/>
+            </StackPanel>
+          </Button>
         </WrapPanel>
       </Border>
       <TextBlock Classes="muted" Text="Checking Windows builds for FRED compatibility…" IsVisible="{Binding IsCheckingWine}" TextWrapping="Wrap"/>
       <TextBlock Classes="muted" Text="Nebula could not verify some Windows builds." IsVisible="{Binding HasUnverifiedWine}" TextWrapping="Wrap"/>
-      <WrapPanel IsVisible="{Binding IsNightly}">
-        <Button Content="Load older nightlies" Command="{Binding LoadAllNightliesCommand}"
-                IsVisible="{Binding CanLoadNightlies}" Margin="0,0,8,4"/>
-        <Button Classes="danger" Content="Clean installed nightlies" Command="{Binding CleanNightliesCommand}" Margin="0,0,0,4"/>
-      </WrapPanel>
-      <Button Classes="accent" Command="{Binding AddUserBuildCommand}" IsVisible="{Binding IsCustom}">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <PathIcon Width="18" Height="18" Data="{StaticResource FuturisticFolderIcon}"/>
-          <TextBlock Text="Import local build"/>
-        </StackPanel>
-      </Button>
     </StackPanel>
     <Grid Grid.Row="1">
       <ListBox ItemsSource="{Binding VisibleItems}" Classes="engineList"
