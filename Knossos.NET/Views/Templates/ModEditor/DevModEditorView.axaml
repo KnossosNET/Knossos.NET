@@ -65,7 +65,7 @@
     </Border>
 
     <Border Grid.Row="1" Classes="surface" Padding="10,6,10,10">
-      <TabControl Classes="editorTabs" SelectedIndex="{Binding TabIndex}">
+      <TabControl Classes="tabs" SelectedIndex="{Binding TabIndex}">
         <TabItem Header="Versions">
           <ContentControl Margin="0,8,0,0" Content="{Binding VersionsView}"/>
         </TabItem>

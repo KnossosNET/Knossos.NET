@@ -1,62 +1,52 @@
 <views:KnossosWindow xmlns="https://github.com/avaloniaui"
-               xmlns:views="using:Knossos.NET.Views"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-        x:Class="Knossos.NET.Views.DebugFiltersView"
-	    xmlns:v="using:Knossos.NET.Views"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:DebugFiltersViewModel"
-		Icon="/Assets/knossos-icon.ico"
-		WindowStartupLocation="CenterOwner"
-		SizeToContent="Width"
-		MinHeight="400"
-		MinWidth="400"
-        Title="Debug Filter Selection" 
-		CanResize="True">
-	
-	<Design.DataContext>
-		<vm:DebugFiltersViewModel/>
-	</Design.DataContext>
-	<ScrollViewer>
-		<StackPanel Margin="10,15,10,15">
-			<WrapPanel HorizontalAlignment="Right">
-				<TextBox Text="{Binding CustomFilter}" Width="200" Margin="10,10,0,0"></TextBox>
-				<Button Command="{Binding AddFilter}" Margin="20,9,10,0" Content="Add Custom Filter" Classes="Primary" ToolTip.Tip="When a filter is missing from this list or a custom build with custom filters is in use, use this button to add this filter to the Custom Filters category.  Note that custom filters can only be 31 characters long to maintain compatibility with all builds."></Button>
-			</WrapPanel>
-			<WrapPanel HorizontalAlignment="Right">
-				
-			</WrapPanel>
-			<StackPanel Margin="30,0,20,10">
-				<ItemsControl ItemsSource="{Binding Categories}">
-					<ItemsControl.ItemTemplate>
-						<DataTemplate>
-							<StackPanel HorizontalAlignment="Stretch" Margin="10,10,0,0">
-								<WrapPanel Background="{StaticResource BackgroundColorPrimary}" >
-									<TextBlock Margin="10" Text="{Binding Typename}"></TextBlock>
-								</WrapPanel>
-								<TreeView ItemsSource="{Binding Filters}">
-									<TreeView.ItemTemplate>
-										<TreeDataTemplate>
-											<StackPanel Margin="10,10,10,10">
-												<WrapPanel Background="{StaticResource BackgroundColorPrimary}">
-													<CheckBox Command="{Binding SaveConfig}" Margin="5,0,0,0" ToolTip.Tip="Enabled or disabled this filter." IsChecked="{Binding Enabled}"></CheckBox>
-													<TextBlock Margin="5,8,0,0" Text="{Binding Filter}" TextWrapping="Wrap"></TextBlock>
-												</WrapPanel>
-												<WrapPanel>
-													<TextBlock Margin="0,10,0,5" Text="{Binding Description}" TextWrapping="Wrap"></TextBlock>
-												</WrapPanel>
-											</StackPanel>
-										</TreeDataTemplate>
-									</TreeView.ItemTemplate>
-								</TreeView>                                    
-							</StackPanel>
-						</DataTemplate>
-					</ItemsControl.ItemTemplate>
-				</ItemsControl>
-			
-			</StackPanel>
-		</StackPanel>
-	</ScrollViewer>
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:converters="using:Avalonia.Data.Converters"
+                     xmlns:views="using:Knossos.NET.Views"
+                     xmlns:vm="using:Knossos.NET.ViewModels"
+                     xmlns:fso="using:Knossos.NET.Classes.Fso"
+                     x:Class="Knossos.NET.Views.DebugFiltersView"
+                     x:DataType="vm:DebugFiltersViewModel"
+                     Classes="Futuristic workspace"
+                     Icon="/Assets/knossos-icon.ico"
+                     Title="Debug Filters"
+                     WindowWidth="720" WindowHeight="640">
+    <Grid Classes="page" RowDefinitions="Auto,*" RowSpacing="12">
+        <Border Classes="surface" Padding="12">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="sectionHeading" Text="Custom filter"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="Add a filter that is missing from the list or used by a custom build. Filter names support up to 31 characters."/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Classes="field" Text="{Binding CustomFilter}" AutomationProperties.Name="Custom filter name"/>
+                    <Button Grid.Column="1" Classes="accent" Command="{Binding AddFilter}">Add Custom Filter</Button>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Categories}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="fso:DebugFilterCategory">
+                        <Border Classes="surface" Padding="12" Margin="0,0,0,8">
+                            <StackPanel Spacing="4">
+                                <TextBlock Classes="sectionHeading" Text="{Binding Typename}"/>
+                                <ItemsControl ItemsSource="{Binding Filters}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="fso:DebugFilterCategory+DebugFilter">
+                                            <StackPanel Margin="0,0,0,8">
+                                                <CheckBox Command="{Binding SaveConfig}" IsChecked="{Binding Enabled}">
+                                                    <TextBlock Text="{Binding Filter}" TextWrapping="Wrap"/>
+                                                </CheckBox>
+                                                <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Description, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
 </views:KnossosWindow>
