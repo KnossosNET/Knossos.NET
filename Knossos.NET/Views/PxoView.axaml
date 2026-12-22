@@ -1,73 +1,89 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="1000"
-			 x:Class="Knossos.NET.Views.PxoView"
-			 xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:PxoViewModel">
-	
-	<Design.DataContext>
-		<vm:PxoViewModel/>
-	</Design.DataContext>
+             xmlns:converters="using:Avalonia.Data.Converters"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             x:Class="Knossos.NET.Views.PxoView"
+             x:DataType="vm:PxoViewModel"
+             Classes="Futuristic workspace">
+    <Grid Classes="page" RowDefinitions="Auto,*" RowSpacing="12">
+        <WrapPanel ItemSpacing="8" LineSpacing="8">
+            <Button Classes="accent" Command="{Binding RefreshData}" IsEnabled="{Binding !IsRefreshing}"
+                    ToolTip.Tip="PXO limits how often the game list can be refreshed.">
+                Refresh Game List
+            </Button>
+            <Button Command="{Binding OpenServerCreator}">Standalone Server Creator</Button>
+        </WrapPanel>
 
-	<ScrollViewer HorizontalScrollBarVisibility="Auto" AllowAutoHide="False">
-		<StackPanel Margin="5">
-		
-			<Grid ColumnDefinitions="*,Auto" Margin="5">
-					<StackPanel Grid.Column="1" MaxWidth="300">
-            			<TextBlock HorizontalAlignment="Left" Padding="0,3" FontWeight="Bold" FontSize="20">Getting Started</TextBlock>
-						<TextBlock Margin="0,5,0,5" TextWrapping="Wrap">Register on PXO, our match making service</TextBlock>
-						<Button Margin="5, 8, 0, 10" ToolTip.Tip="https://pxo.nottheeye.com" Command="{Binding OpenPXOWeb}" Classes="Quaternary">PXO</Button>
-						<TextBlock Margin="0,10,0,10" TextWrapping="Wrap">Now input the "Game Credentials" from PXO below and save</TextBlock>
-						<Label Margin="5,0,0,0">Login</Label>
-						<TextBox Margin="5,0,0,0" Text="{Binding Login}"></TextBox>
-						<Label Margin="5,0,0,0">Password</Label>
-						<TextBox Margin="5,0,0,0" PasswordChar="●" Text="{Binding Password}"></TextBox>
-						<Button Margin="5,10,0,10" Command="{Binding SavePXOCredentials}" Classes="Settings" HorizontalAlignment="Left">Save Credentials</Button>
-						<TextBlock Margin="0,10,0,0" TextWrapping="Wrap">FSO should now be configured for PXO multiplayer. You can now join the PXO lobby in-game if the mod you are playing supports multiplayer.</TextBlock>
-						<TextBlock Margin="0,30,0,0" TextWrapping="Wrap">For further help with multiplayer for a specific mod or to look for a match join our discord</TextBlock>
-						<Button Margin="5,10,0,0" ToolTip.Tip="Hard Light Productions Discord - Permanent Invitation: https://discord.gg/cyhMBhMHzK" Classes="Settings" Command="{Binding JoinHLPDiscord}">HLP Discord</Button>
-					</StackPanel>
-			
-				<StackPanel Margin="5" Grid.Column="0">
-					<TextBlock HorizontalAlignment="Left" Margin="0,0,0,0" Padding="0,3" FontWeight="Bold" FontSize="20">Server List</TextBlock>
-					<TextBlock TextWrapping="Wrap" Margin="0,2,0,0" Padding="0,3">Current ongoing Multiplayer games are listed here. There is a small hourly limit on list refreshes.</TextBlock>
+        <Grid Grid.Row="1" ColumnDefinitions="3*,0" RowDefinitions="*,*" RowSpacing="12"
+              SizeChanged="OnMultiplayerLayoutSizeChanged">
+            <Border Classes="surface" Padding="12">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="sectionHeading" Text="Active games"/>
+                        <TextBlock Classes="muted" Text="{Binding GameListStatus}" TextWrapping="Wrap"
+                                   IsVisible="{Binding GameListStatus, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                        <ItemsControl ItemsSource="{Binding ActiveGames}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PxoGamesActive">
+                                    <Expander Classes="section" IsExpanded="True" Margin="0,0,0,8">
+                                        <Expander.Header>
+                                            <TextBlock Classes="sectionHeading" Text="{Binding Game}"/>
+                                        </Expander.Header>
+                                        <ItemsControl ItemsSource="{Binding Servers}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PxoServer">
+                                                    <StackPanel Spacing="4" Margin="0,0,0,8">
+                                                        <TextBlock Text="{Binding Game.Name}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                                   IsVisible="{Binding Game.Name, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                        <WrapPanel ItemSpacing="10" LineSpacing="4">
+                                                            <TextBlock Classes="muted">
+                                                                <Run Text="{Binding Game.NumPlayers}"/><Run Text="/"/><Run Text="{Binding Game.MaxPlayers}"/><Run Text=" players"/>
+                                                            </TextBlock>
+                                                            <TextBlock Classes="muted" Text="{Binding Game.Mode}" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Game.Mode, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                            <TextBlock Classes="muted" Text="{Binding Game.Type}" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Game.Type, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                            <TextBlock Classes="muted" Text="{Binding Game.State}" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Game.State, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                            <TextBlock Text="{Binding Game.Mission, StringFormat='Mission {0}'}" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Game.Mission, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                            <TextBlock Text="{Binding Game.Channel, StringFormat='Channel {0}'}" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Game.Channel, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                            <TextBlock Classes="muted" Text="{Binding Probe}" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Probe, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Expander>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
 
-					<Button Margin="10,5,0,15" Classes="Primary" Command="{Binding RefreshData}">Refresh Game List</Button>
-					<TreeView Margin="10,0,0,0"  ItemsSource="{Binding ActiveGames}">
-						<TreeView.Styles>
-							<Style Selector="TreeViewItem">
-								<Setter Property="IsExpanded" Value="True" />
-							</Style>
-						</TreeView.Styles>
-						<TreeView.DataTemplates>
-							<TreeDataTemplate DataType="vm:PxoGamesActive" ItemsSource="{Binding Servers}">
-								<TextBlock FontWeight="Bold" Text="{Binding Game}" />
-							</TreeDataTemplate>
-							<DataTemplate DataType="vm:PxoServer">
-								<WrapPanel>
-									<TextBlock Text="{Binding Game.Name}" Width="275" />
-									<TextBlock Text="{Binding Game.NumPlayers}" Width="20" />
-									<TextBlock Text="/" />
-									<TextBlock Text="{Binding Game.MaxPlayers}" Width="20" />
-									<TextBlock Margin="30,0,0,0" Text="{Binding Game.Mode}" Width="100"/>
-									<TextBlock Text="{Binding Game.Type}" Width="100"/>
-									<TextBlock Text="{Binding Game.State}" Width="100"/>
-									<TextBlock Text="{Binding Game.Mission}" Width="150"/>
-									<TextBlock Text="{Binding Game.Channel}" Width="80"/>
-									<TextBlock Text="{Binding Probe}"  />
-								</WrapPanel>
-							</DataTemplate>
-						</TreeView.DataTemplates>
-					</TreeView>
-					<TextBlock Margin="0,30,0,0" HorizontalAlignment="Left" Padding="0,3" FontWeight="Bold" FontSize="20">Standalone Servers</TextBlock>
-					<TextBlock Margin="0,5,0,0" TextWrapping="Wrap">You can create a dedicated multiplayer server where other people can join in and play</TextBlock>
-					<Button Classes="Settings" Command="{Binding OpenServerCreator}" Margin="10,8,0,0" HorizontalAlignment="Left">Standalone Server Creator</Button>				
-				</StackPanel>
-		
-			</Grid>
-		</StackPanel>
-	</ScrollViewer>
+            <Border x:Name="CredentialsPanel" Grid.Row="1" Classes="surface" Padding="12" VerticalAlignment="Top">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="sectionHeading" Text="PXO game credentials"/>
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="Register on PXO, then enter the game credentials from your PXO account."/>
+                        <Button Command="{Binding OpenPXOWeb}">Open PXO</Button>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Login"/>
+                            <TextBox Classes="field" Text="{Binding Login}" AutomationProperties.Name="PXO login"/>
+                            <TextBlock Text="Password"/>
+                            <TextBox Classes="field" Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="PXO password"/>
+                        </StackPanel>
+                        <Button Classes="accent" Command="{Binding SavePXOCredentials}">Save Credentials</Button>
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="After saving, join the PXO lobby in any mod that supports multiplayer."/>
+                        <Button Command="{Binding JoinHLPDiscord}">HLP Discord</Button>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

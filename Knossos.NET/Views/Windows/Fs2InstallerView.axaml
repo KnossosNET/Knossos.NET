@@ -1,68 +1,57 @@
 <views:KnossosWindow xmlns="https://github.com/avaloniaui"
-               xmlns:views="using:Knossos.NET.Views"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="550"
-        x:Class="Knossos.NET.Views.Fs2InstallerView"
-	    xmlns:v="using:Knossos.NET.Views"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:Fs2InstallerViewModel"
-		Icon="/Assets/knossos-icon.ico"
-		Title="Freespace 2 Retail Installer" 
-		WindowStartupLocation="CenterOwner"
-		SizeToContent="Width"
-		MinHeight="400"
-		MinWidth="400"
-		CanResize="False">
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:views="using:Knossos.NET.Views"
+                     xmlns:vm="using:Knossos.NET.ViewModels"
+                     x:Class="Knossos.NET.Views.Fs2InstallerView"
+                     x:DataType="vm:Fs2InstallerViewModel"
+                     Classes="Futuristic workspace"
+                     Icon="/Assets/knossos-icon.ico"
+                     Title="FreeSpace 2 Retail Installer"
+                     WindowWidth="620" WindowHeight="660">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Classes="page" Spacing="12">
+            <Border Classes="surface" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="sectionHeading" Text="Existing FreeSpace 2 installation"/>
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Select a GOG, Steam or original CD installation folder, or an archive containing the game files."/>
+                    <WrapPanel ItemSpacing="8" LineSpacing="8">
+                        <Button Command="{Binding LoadFolderCommand}" IsEnabled="{Binding CanSelectSource}">Browse Folder</Button>
+                        <Button Command="{Binding LoadCompressedFileCommand}" IsEnabled="{Binding CanSelectSource}">Open Compressed File</Button>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding InstallText}" IsVisible="{Binding IsSelectingSource}" TextWrapping="Wrap"/>
+                    <TextBlock FontWeight="SemiBold" Text="Required files"/>
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="root_fs2.vp, smarty_fs2.vp, sparky_fs2.vp, sparky_hi_fs2.vp, stu_fs2.vp, tango1_fs2.vp, tango2_fs2.vp, tango3_fs2.vp, warble_fs2.vp"/>
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Knossos.NET copies these files into your library. You can remove the original installation after the copy completes."/>
+                </StackPanel>
+            </Border>
 
-	<Design.DataContext>
-		<vm:Fs2InstallerViewModel/>
-	</Design.DataContext>
+            <Border Classes="surface" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="sectionHeading" Text="GOG offline installer"/>
+                    <Button Command="{Binding LoadGoGExeCommand}" IsEnabled="{Binding CanSelectSource}">Select GOG Executable</Button>
+                </StackPanel>
+            </Border>
 
-	<ScrollViewer Background="{StaticResource BackgroundColorPrimary}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-		<Grid RowDefinitions="Auto, Auto, *">
-			<Border Grid.Row="0" BorderBrush="AliceBlue" BorderThickness="2" CornerRadius="2">
-				<StackPanel>
-					<Label Margin="5" FontWeight="Black" FontSize="18">Freespace 2 is already installed?</Label>
-					<Label Margin="5">Select a GoG, Steam, or original 3 CDs install folder, or an archive containing the game files.</Label>
-					<WrapPanel>
-						<Button Classes="Quaternary" IsEnabled="{Binding CanSelectSource}" Margin="10" Command="{Binding LoadFolderCommand}">Browse Folder</Button>
-						<Button Classes="Quaternary" IsEnabled="{Binding CanSelectSource}" Margin="10" Command="{Binding LoadCompressedFileCommand}">Open compressed file</Button>
-					</WrapPanel>
-					<TextBlock Margin="10,0" Text="{Binding InstallText}" IsVisible="{Binding IsSelectingSource}" TextWrapping="Wrap"/>
-					<Label Margin="5" FontWeight="Bold">Required File List:</Label>
-					<TextBlock Margin="10,0,0,0" Text="root_fs2.vp, smarty_fs2.vp, sparky_fs2.vp, sparky_hi_fs2.vp, stu_fs2.vp, tango1_fs2.vp, tango2_fs2.vp, tango3_fs2.vp, warble_fs2.vp" TextWrapping="Wrap"></TextBlock>
-					<Label Margin="5" FontWeight="Bold">After copying the files to the KnossosNET library, the original installation is not longer needed.</Label>
-				</StackPanel>
-			</Border>
-			
-			<Border Margin="0,5,0,0" Grid.Row="1" BorderBrush="AliceBlue" BorderThickness="2" CornerRadius="2">
-				<StackPanel>
-					<Label Margin="5" FontWeight="Black" FontSize="18">Freespace 2 GoG install file</Label>
-					<Label Margin="5">You do not have Freespace 2 installed, but you have the GoG Freespace 2 install file?</Label>
-					<Button Classes="Secondary" IsEnabled="{Binding CanSelectSource}" Margin="10" Command="{Binding LoadGoGExeCommand}">Select GoG Executable</Button>
-				</StackPanel>
-			</Border>
-			
-			<Border IsVisible="{Binding CanInstall}" Margin="0,5,0,0" Grid.Row="2" BorderBrush="AliceBlue" BorderThickness="2" CornerRadius="2">
-				<StackPanel>
-					<Label HorizontalAlignment="Center" FontWeight="Bold" FontSize="18" Margin="5" Foreground="Green">Freespace 2 files detected! You can proceed to install</Label>
-					<TextBlock Text="Install to library" Margin="10,4"/>
-					<ComboBox Name="InstallationLibrarySelector" Margin="10,0" HorizontalAlignment="Stretch"
-							  ItemsSource="{Binding InstallationLibraries}" SelectedItem="{Binding SelectedInstallationLibrary, Mode=TwoWay}"
-							  IsEnabled="{Binding CanSelectSource}" AutomationProperties.Name="Library to install to">
-						<ComboBox.ItemTemplate>
-							<DataTemplate>
-								<TextBlock Text="{Binding}" TextWrapping="Wrap"/>
-							</DataTemplate>
-						</ComboBox.ItemTemplate>
-					</ComboBox>
-					<Button Classes="Accept" IsEnabled="{Binding CanSelectSource}" Command="{Binding InstallFS2Command}" HorizontalAlignment="Center" Margin="10">Install FS2 Retail</Button>
-					<ProgressBar Margin="10" Height="20" ShowProgressText="False" Minimum="0" Maximum="{Binding ProgressMax}" Value="{Binding ProgressCurrent}" IsVisible="{Binding IsInstalling}"></ProgressBar>
-					<TextBlock Margin="5" TextWrapping="Wrap" HorizontalAlignment="Center" Text="{Binding InstallText}"></TextBlock>
-				</StackPanel>
-			</Border>
-		</Grid>
-	</ScrollViewer>
+            <Border Classes="surface" Padding="12" IsVisible="{Binding CanInstall}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="sectionHeading" Text="Install to library"/>
+                    <ComboBox Name="InstallationLibrarySelector" HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding InstallationLibraries}" SelectedItem="{Binding SelectedInstallationLibrary, Mode=TwoWay}"
+                              IsEnabled="{Binding CanSelectSource}" AutomationProperties.Name="Library to install to">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Classes="accent" IsEnabled="{Binding CanSelectSource}" Command="{Binding InstallFS2Command}">Install FS2 Retail</Button>
+                    <ProgressBar Minimum="0" Maximum="{Binding ProgressMax}" Value="{Binding ProgressCurrent}" IsVisible="{Binding IsInstalling}"/>
+                    <TextBlock Text="{Binding InstallText}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </views:KnossosWindow>

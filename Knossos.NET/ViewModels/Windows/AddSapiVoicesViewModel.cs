@@ -1,4 +1,5 @@
 ﻿using Knossos.NET.Views;
+using Avalonia.Controls;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -21,7 +22,7 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        internal void CopyKeys()
+        internal void CopyKeys(Window? owner)
         {
             try
             {
@@ -70,11 +71,11 @@ namespace Knossos.NET.ViewModels
                 File.Delete(KnUtils.GetKnossosDataFolderPath() + @"\one_core.reg");
                 File.Delete(KnUtils.GetKnossosDataFolderPath() + @"\one_core_modified.reg");
 
-                MessageBox.Notify(MainWindow.instance, "Process completed. A backup of the original SAPI keys is saved here: "+KnUtils.GetKnossosDataFolderPath() + @"\sapi_tokens_backup.reg", "Registry keys copy");
+                MessageBox.Notify(owner, "Process completed. A backup of the original SAPI keys is saved here: "+KnUtils.GetKnossosDataFolderPath() + @"\sapi_tokens_backup.reg", "Registry keys copy");
             }
             catch (Exception ex)
             {
-                MessageBox.Notify(MainWindow.instance,ex.Message.ToString(),"An error has ocurred");
+                MessageBox.Notify(owner, ex.Message, "An error occurred");
             }
         }
     }

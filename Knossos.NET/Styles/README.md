@@ -22,8 +22,16 @@ Add `Classes="Futuristic"` to a view root to opt into Futuristic.axaml, which is
 | Button | navigation, selected | Sidebar entry and active state |
 | Button | mediaTab, selected | Underlined gallery tab |
 | Button | thumbnail | Edge-to-edge media tile |
+| TabControl | `tabs primaryTabs` | Default for top-level tabs, including the Mod Editor and Community. Labels are 26px, semibold. |
+| TabControl | `tabs` | Secondary tabs inside a page. Labels are 15px. |
 
 Override the named brush resources to theme the design. Keep component layout in its view; reusable styles belong here. Hover, pressed, and disabled states are defined centrally.
+
+## Responsive layout
+
+Let pages and window content stretch across the available width with 12px of inset spacing. Keep the content aligned with its toolbar or tabs. Use adjacent columns when they have room and stack them at narrow widths. Use a stretching grid row for logs and lists so they grow with the window and can scroll independently of their controls.
+
+Use the selected sidebar entry or window title to identify the view. Add headings for sections, wizard steps, and other content that needs a label.
 
 ## Mod Properties
 

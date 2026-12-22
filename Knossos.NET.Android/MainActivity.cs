@@ -14,11 +14,12 @@ namespace Knossos.NET.Android;
     Label = "Knossos.NET",
     Theme = "@style/MyTheme.NoActionBar",
     Icon = "@drawable/icon",
-    MainLauncher = true,
+    Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation
         | ConfigChanges.ScreenSize
         | ConfigChanges.UiMode,
     ScreenOrientation = ScreenOrientation.SensorLandscape)]
+[IntentFilter(new[] { Intent.ActionMain }, Categories = new[] { Intent.CategoryLauncher, "com.oculus.intent.category.2D" })]
 public class MainActivity : AvaloniaMainActivity
 {
     private const string ApkMimeType = "application/vnd.android.package-archive";

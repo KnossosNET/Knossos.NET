@@ -30,12 +30,14 @@ static partial class Program
     {
         var androidArgs = typeof(AndroidHelper).GetMethod("GetLaunchArguments", BindingFlags.NonPublic | BindingFlags.Static)!;
         const string androidPath = "/data/user/0/com.knossosnet.knossosnet/files/FSO prefs/bootstrap.json";
-        var arguments = (List<string>)androidArgs.Invoke(null, new object?[] { " -window -aa", androidPath })!;
-        Check(arguments.SequenceEqual(new[] { "-window", "-aa", "-bootstrap", androidPath }),
-            "the Android launch passes -bootstrap and the full path as two arguments");
-        arguments = (List<string>)androidArgs.Invoke(null, new object?[] { " -window -mod MVPS-3.8.2", null })!;
-        Check(arguments.SequenceEqual(new[] { "-window", "-mod", "MVPS-3.8.2" }),
-            "an Android legacy launch passes the ordinary -mod arguments");
+        var (arguments, useVrActivity) = ((List<string>, bool))androidArgs.Invoke(null,
+            new object?[] { " -window -VR", androidPath })!;
+        Check(useVrActivity && arguments.SequenceEqual(new[] { "-window", "-VR", "-bootstrap", androidPath }),
+            "an Android VR launch selects the immersive activity and preserves the arguments including the full bootstrap path");
+        (arguments, useVrActivity) = ((List<string>, bool))androidArgs.Invoke(null,
+            new object?[] { " -window -mod \"MVPS-vr edition\"", null })!;
+        Check(!useVrActivity && arguments.SequenceEqual(new[] { "-window", "-mod", "MVPS-vr edition" }),
+            "an Android launch with -vr inside a mod name selects the flat-screen activity");
 
         var workingFolder = Directory.CreateDirectory(Path.Combine(output, "launch workfolder")).FullName;
         var bootstrapPath = Path.Combine(output, "FSO preferences", "bootstrap.json");

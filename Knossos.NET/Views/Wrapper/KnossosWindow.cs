@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
+using Avalonia.Automation;
+using Avalonia.Input;
 using Avalonia.Media;
 using System;
 using System.ComponentModel;
@@ -138,6 +139,7 @@ namespace Knossos.NET.Views
         private Control? _overlayWrapper;
         private TaskCompletionSource<object?>? _tcs;
         private EventHandler<AvaloniaPropertyChangedEventArgs>? _mainViewBoundsHandler;
+        private IInputElement? _previousFocus;
 
         // ── Close ────────────────────────────────────────────────────────────
 
@@ -167,6 +169,8 @@ namespace Knossos.NET.Views
 
 				DialogHost.Hide(_overlayWrapper);
 				_overlayWrapper = null;
+                _previousFocus?.Focus();
+                _previousFocus = null;
 				_tcs?.TrySetResult(DialogResult);
 				_tcs = null;
 				Closed?.Invoke(this, EventArgs.Empty);
@@ -189,11 +193,12 @@ namespace Knossos.NET.Views
         /// </summary>
         private Control BuildOverlayChrome(Control body)
         {
+            var futuristic = Classes.Contains("Futuristic");
             var titleText = new TextBlock
             {
                 Margin = new Thickness(8, 0, 0, 0),
                 FontWeight = FontWeight.SemiBold,
-                Foreground = SolidColorBrush.Parse("Black"),
+                TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 Text = Title
             };
@@ -201,9 +206,6 @@ namespace Knossos.NET.Views
             var closeBtn = new Button
             {
                 Content = "✕",
-                Width = 60,
-                Height = 30,
-                Background = SolidColorBrush.Parse("Red"),
                 Margin = new Thickness(0, 0, 4, 0),
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
             };
@@ -211,10 +213,7 @@ namespace Knossos.NET.Views
 
             var titleBar = new Grid
             {
-                Background = new SolidColorBrush(Color.FromRgb(240, 240, 240)),
-                Height = 35,
-                MinHeight = 35,
-                MaxHeight = 35,
+                ColumnSpacing = 4,
                 ColumnDefinitions = new ColumnDefinitions("*, Auto")
             };
             titleBar.Children.Add(titleText);
@@ -239,14 +238,41 @@ namespace Knossos.NET.Views
 
             var card = new Border
             {
-                Background  = new SolidColorBrush(Colors.Black),
-                CornerRadius = new CornerRadius(10),
-                Padding     = new Thickness(0),
                 Margin      = new Thickness(10),
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                 VerticalAlignment   = Avalonia.Layout.VerticalAlignment.Stretch,
                 Child = layout
             };
+
+            if (futuristic)
+            {
+                card.Classes.Add("Futuristic");
+                card.Classes.Add("workspace");
+                card.Classes.Add("windowCard");
+                titleBar.Classes.Add("windowTitle");
+                AutomationProperties.SetName(closeBtn, "Close");
+                KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle);
+                card.Loaded += (_, _) => closeBtn.Focus();
+                card.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Escape)
+                    {
+                        e.Handled = true;
+                        Close();
+                    }
+                };
+            }
+            else
+            {
+                titleText.Foreground = SolidColorBrush.Parse("Black");
+                titleBar.Background = new SolidColorBrush(Color.FromRgb(240, 240, 240));
+                titleBar.Height = 35;
+                closeBtn.Width = 60;
+                closeBtn.Height = 30;
+                closeBtn.Background = SolidColorBrush.Parse("Red");
+                card.Background = new SolidColorBrush(Colors.Black);
+                card.CornerRadius = new CornerRadius(10);
+            }
 
             return card;
         }
@@ -258,6 +284,9 @@ namespace Knossos.NET.Views
             if (Knossos.globalSettings.singleViewMode || KnUtils.IsAndroid || KnUtils.IsBrowser)
             {
                 _tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                if (Classes.Contains("Futuristic"))
+                    _previousFocus = owner?.FocusManager?.GetFocusedElement();
 
 				var chrome = BuildOverlayChrome(this);
 				_overlayWrapper = DialogHost.Show(chrome, DialogHost.Layer.Window, onDismiss: () => Close());
