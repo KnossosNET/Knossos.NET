@@ -13,6 +13,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<bool> DecompressLosseFiles(List<string> filePaths, int alreadySkipped, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -21,28 +22,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ProgressBarMax = filePaths.Count();
                     ProgressCurrent = 0;
                     ShowProgressText = false;
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
                     CancelButtonVisible = false;
                     Name = "Decompressing loose files";
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     int skippedCount = alreadySkipped;
                     int decompressedCount = 0;
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.DecompressLosseFiles()", "Starting to decompress loose files");
 
-                    await Parallel.ForEachAsync(filePaths, new ParallelOptions
+                    var decompression = Parallel.ForEachAsync(filePaths, new ParallelOptions
                     {
                         MaxDegreeOfParallelism = Knossos.globalSettings.compressionMaxParallelism,
                         CancellationToken = cancellationTokenSource.Token
@@ -57,7 +48,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                                 VPCompression.DecompressStream(input, output, CompressionHeader.LZ41, cancellationToken: token);
 
-                            token.ThrowIfCancellationRequested();
+                            if (token.IsCancellationRequested) return ValueTask.CompletedTask;
                             File.Move(temporary, destination, overwrite: true);
                             File.Delete(file);
                             Interlocked.Increment(ref decompressedCount);
@@ -66,12 +57,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         ProgressCurrent++;
                         return ValueTask.CompletedTask;
                     });
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (!await WaitForTaskCompletionAsync(decompression, cancellationTokenSource.Token) || cancellationTokenSource.IsCancellationRequested)
+                        return CompleteTaskCancellation();
 
-                    IsCompleted = true;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     Info = "Decompressed: " + decompressedCount + " Skipped: " + skippedCount;
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.DecompressLosseFiles()", "Decompressing loose files finished: " + Info);
@@ -82,35 +71,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                /*
-                    Task cancel requested by user
-                */
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.DecompressLosseFiles()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(DecompressLosseFiles));
             }
         }
     }

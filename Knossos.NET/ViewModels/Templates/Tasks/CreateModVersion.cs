@@ -1,6 +1,7 @@
 ﻿using Avalonia.Threading;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Tasks;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -13,7 +14,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         public async Task<bool> CreateModVersion(Mod oldMod, string newVersion, CancellationTokenSource? cancelSource = null)
         {
-            var newDir = string.Empty;
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
+            string? incompleteFolder = null;
             try
             {
                 if (!TaskIsSet)
@@ -26,42 +28,25 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     Name = "Creating Mod Version: " + oldMod.title + " " + newVersion;
                     var currentDir = new DirectoryInfo(oldMod.fullPath);
                     var parentDir = currentDir.Parent;
-                    newDir = parentDir!.FullName + Path.DirectorySeparatorChar + oldMod.id + "-" + newVersion;
+                    var newDir = parentDir!.FullName + Path.DirectorySeparatorChar + oldMod.id + "-" + newVersion;
 
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
-
-                    //Wait in Queue
-                    while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                    {
-                        await Task.Delay(1000);
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
-                    }
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
+                    Info = "In Queue";
+                    if (!await WaitForQueueAsync(cancellationTokenSource.Token)) return CompleteTaskCancellation();
 
                     ProgressBarMax = Directory.GetFiles(currentDir.FullName, "*", SearchOption.AllDirectories).Length;
 
+                    if (Directory.Exists(newDir) || File.Exists(newDir))
+                        throw new IOException("The destination version already exists: " + newDir);
                     Directory.CreateDirectory(newDir);
+                    incompleteFolder = newDir;
 
                     using (StreamWriter writer = new StreamWriter(newDir + Path.DirectorySeparatorChar + "knossos_net_download.token"))
                     {
                         writer.WriteLine("Warning: This token indicates an incomplete folder copy. If this token is present on the next KnossosNET startup this folder WILL BE DELETED.");
                     }
 
-                    await KnUtils.CopyDirectoryAsync(
+                    var copied = await KnUtils.CopyDirectoryAsync(
                         currentDir.FullName, 
                         newDir, 
                         true, 
@@ -69,11 +54,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         copyCallback,
                         Knossos.globalSettings.skipExtensionsModFilecopy != null && Knossos.globalSettings.skipExtensionsModFilecopy.Any() ? Knossos.globalSettings.skipExtensionsModFilecopy.ToArray() : null);
 
-                    File.Delete(newDir + Path.DirectorySeparatorChar + "knossos_net_download.token");
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                    if (!copied) throw new IOException("Could not copy the files for the new version.");
 
                     var newMod = new Mod(newDir, oldMod.id + "-" + newVersion);
                     newMod.version = newVersion;
-                    newMod.SaveJson();
+                    if (!newMod.TrySaveJson()) throw new IOException("Could not save the new version metadata.");
+                    File.Delete(newDir + Path.DirectorySeparatorChar + "knossos_net_download.token");
+                    incompleteFolder = null;
 
                     if (newMod.type == ModType.engine)
                     {
@@ -91,18 +79,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance!.AddDevMod(newMod));
 
                     Info = "";
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
 
-                    while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                    {
-                        await Task.Delay(500);
-                    }
-                    if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                    {
-                        TaskViewModel.Instance!.taskQueue.Dequeue();
-                    }
 
                     return true;
                 }
@@ -111,63 +90,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                /*
-                    Task cancel requested by user
-                */
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                try
-                {
-                    Directory.Delete(newDir, true);
-                }
-                catch { }
-
-                while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                {
-                    await Task.Delay(500);
-                }
-                if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                {
-                    TaskViewModel.Instance!.taskQueue.Dequeue();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                IsCompleted = false;
+                return CompleteTaskFailure(ex, nameof(CreateModVersion));
+            }
+            finally
+            {
                 CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.CreateModVersion()", ex);
-                try
-                {
-                    Directory.Delete(newDir, true);
-                }
-                catch { }
-
-                while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                {
-                    await Task.Delay(500);
-                }
-                if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                {
-                    TaskViewModel.Instance!.taskQueue.Dequeue();
-                }
-                return false;
+                if (incompleteFolder != null) ModLibraryMove.CleanTemporaryDirectory(incompleteFolder);
             }
         }
     }

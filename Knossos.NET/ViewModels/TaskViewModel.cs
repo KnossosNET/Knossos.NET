@@ -1,282 +1,195 @@
-﻿using Avalonia.Threading;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes.Fso;
+using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Tasks;
-using Knossos.NET.Views;
 using Knossos.NET.ViewModels.Templates.Fso;
 using Knossos.NET.ViewModels.Templates.Tasks;
+using Knossos.NET.Views;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System;
-using System.IO;
-using CommunityToolkit.Mvvm.ComponentModel;
-using Avalonia.Controls;
-using System.Linq;
 
 namespace Knossos.NET.ViewModels
 {
-    /// <summary>
-    /// This class is intended to be the gateway used by the rest of the code to create and display tasks in the UI
-    /// </summary>
+    /// <summary>Owns the task list, the FIFO queue, and the lifetime of top-level work.</summary>
     public partial class TaskViewModel : ViewModelBase
     {
         public static TaskViewModel? Instance { get; private set; }
-        /// <summary>
-        /// Tasks currently displayed in UI. Internal use only, must be modified from the UIThread
-        /// </summary>
-        internal ObservableCollection<TaskItemViewModel> TaskList { get; set; } = new ObservableCollection<TaskItemViewModel>();
-        /// <summary>
-        /// Task Execute Queue. Internal use only, must be modified from the UIThread
-        /// </summary>
-        internal Queue<TaskItemViewModel> taskQueue { get; set; } = new Queue<TaskItemViewModel>();
+        internal ObservableCollection<TaskItemViewModel> TaskList { get; } = new();
+        private readonly List<(TaskItemViewModel Item, TaskCompletionSource Turn)> queue = new();
+        private readonly HashSet<TaskItemViewModel> activeTasks = new();
 
-        /// <summary>Removes a finished or cancelled entry without disturbing other queued requests.</summary>
-        internal void CompleteQueuedTask(TaskItemViewModel task)
-        {
-            Dispatcher.UIThread.Invoke(() =>
-            {
-                var remaining = taskQueue.Where(t => !ReferenceEquals(t, task)).ToList();
-                taskQueue.Clear();
-                foreach (var item in remaining) taskQueue.Enqueue(item);
-            });
-        }
+        [ObservableProperty] internal bool buttonsVisible = true;
+        internal event Action? ActivityChanged;
 
-        [ObservableProperty]
-        internal bool buttonsVisible = true;
-
-        public TaskViewModel() 
+        public TaskViewModel()
         {
             Instance = this;
         }
 
-        /// <summary>
-        /// Calls CancelTaskCommand() on all tasks
-        /// </summary>
-        public void CancelAllRunningTasks()
+        internal void EnqueueTask(TaskItemViewModel task)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            task.QueueTurn = turn.Task;
+            queue.Add((task, turn));
+            if (queue.Count == 1) turn.SetResult();
+        }
+
+        internal IReadOnlyList<TaskItemViewModel> QueuedTasks => queue.Select(entry => entry.Item).ToArray();
+
+        internal void CompleteQueuedTask(TaskItemViewModel task)
         {
             Dispatcher.UIThread.Invoke(() =>
             {
-                foreach (var task in TaskList)
-                {
-                    task.CancelTaskCommand();
-                }
+                var index = queue.FindIndex(entry => ReferenceEquals(entry.Item, task));
+                if (index < 0) return;
+                queue.RemoveAt(index);
+                if (index == 0 && queue.Count != 0) queue[0].Turn.TrySetResult();
             });
         }
 
-        /// <summary>
-        /// Cancel a ModInstall or Verify mod by mod ID and version
-        /// Null version will cancel all tasks with the same id
-        /// </summary>
-        /// <param name="id"></param>
-        /// <param name="version"></param>
-        public void CancelAllInstallTaskWithID(string id, string? version)
+        internal async Task<T> RunTaskAsync<T>(string name, bool queued, Func<TaskItemViewModel, CancellationTokenSource, Task<T>> work,
+            Func<T, bool> succeeded, T failure, ModInstallOperation? operation = null, bool canCancel = true,
+            Action<TaskItemViewModel>? track = null, CancellationToken token = default)
         {
-            Dispatcher.UIThread.Invoke(() =>
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(operation?.Token ?? CancellationToken.None, token);
+            var task = new TaskItemViewModel
             {
-                foreach (var task in TaskList.ToList())
+                Name = name,
+                Info = queued ? "In Queue" : "Preparing…",
+                CancelButtonVisible = canCancel,
+                ExecutionCancellation = cancellation
+            };
+
+            try
+            {
+                Dispatcher.UIThread.Invoke(() =>
                 {
-                    if (!task.IsCompleted && task.installID == id && (version == null || task.installVersion == version))
+                    if (queued) EnqueueTask(task);
+                    activeTasks.Add(task);
+                    UpdateBackgroundWork();
+                    TaskList.Add(task);
+                    operation?.Track(task);
+                    track?.Invoke(task);
+                    ActivityChanged?.Invoke();
+                });
+
+                var result = await work(task, cancellation);
+                if (!task.IsFinished)
+                {
+                    if (succeeded(result))
                     {
-                        task.CancelTaskCommand();
+                        task.CompleteTaskSuccess();
+                        if (task.Info is "In Queue" or "Preparing…") task.Info = string.Empty;
                     }
+                    else if (cancellation.IsCancellationRequested)
+                        task.CompleteTaskCancellation();
+                    else
+                        task.CompleteTaskFailure("The operation could not finish. See the log for details.");
                 }
-            });
-        }
-
-        /// <summary>
-        /// SHow or hide buttons on taskview
-        /// </summary>
-        /// <param name="state"></param>
-        public void ShowButtons(bool state)
-        {
-            ButtonsVisible = state;
-        }
-
-        /// <summary>
-        /// Checks if all tasks in queue are mark as cancelled or completed
-        /// </summary>
-        /// <returns>true if all completed or cancelled, false if there is running tasks</returns>
-        public bool IsSafeState()
-        {
-            if (taskQueue.Count > 0) return false;
-            foreach (var task in TaskList.ToList())
-            {
-                if (!task.IsCancelled && !task.IsCompleted)
-                {
-                    return false;
-                }
+                return result;
             }
-            return true;
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                task.CompleteTaskCancellation();
+                return failure;
+            }
+            catch (Exception error)
+            {
+                task.CompleteTaskFailure(error, name);
+                return failure;
+            }
+            finally
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    task.CancelButtonVisible = false;
+                    task.CancellationPending = false;
+                    task.ExecutionCancellation = null;
+                    if (queued) CompleteQueuedTask(task);
+                    activeTasks.Remove(task);
+                    UpdateBackgroundWork();
+                    ActivityChanged?.Invoke();
+                });
+            }
         }
 
-        /// <summary>
-        /// Download a file from a url and display download progress
-        /// </summary>
-        /// <param name="url"></param>
-        /// <param name="dest"></param>
-        /// <param name="msg"></param>
-        /// <param name="showStopButton"></param>
-        /// <param name="tooltip"></param>
-        /// <param name="cancelSource">A cancellation source shared with the calling operation.</param>
-        /// <param name="reportETag">Receives the validator of the completed response, when present.</param>
-        /// <returns>true on successfull download, false otherwise</returns>
+        private void UpdateBackgroundWork()
+        {
+#if ANDROID
+            AndroidHelper.UpdateTaskActivity?.Invoke(activeTasks.Count != 0);
+#endif
+        }
+
+        public void CancelAllRunningTasks() => Dispatcher.UIThread.Invoke(() =>
+        {
+            foreach (var task in activeTasks.ToArray()) task.CancelTaskCommand();
+        });
+
+        public void CancelAllInstallTaskWithID(string id, string? version) => Dispatcher.UIThread.Invoke(() =>
+        {
+            foreach (var task in activeTasks.Where(task => task.installID == id && (version == null || task.installVersion == version)).ToArray())
+                task.CancelTaskCommand();
+        });
+
+        public void ShowButtons(bool state) => ButtonsVisible = state;
+
+        public bool IsSafeState() => Dispatcher.UIThread.Invoke(() => activeTasks.Count == 0 && queue.Count == 0);
+
+        public void CleanCommand() => Dispatcher.UIThread.Invoke(() =>
+        {
+            for (int index = TaskList.Count - 1; index >= 0; index--)
+            {
+                if (TaskList[index].IsFinished && !activeTasks.Contains(TaskList[index]))
+                    TaskList.RemoveAt(index);
+            }
+        });
+
         public async Task<bool?> AddFileDownloadTask(string url, string dest, string msg, bool showStopButton,
             string? tooltip = null, CancellationTokenSource? cancelSource = null, Action<string?>? reportETag = null)
         {
-            var newTask = new TaskItemViewModel();
-            Dispatcher.UIThread.Invoke(() =>
+            return await RunTaskAsync(msg, queued: false, async (task, cancellation) =>
             {
-                TaskList.Add(newTask);
-            });
-            var result = await newTask.DownloadFile(url, dest, msg, showStopButton, tooltip, cancelSource).ConfigureAwait(false);
-            if (result == true) reportETag?.Invoke(newTask.DownloadETag);
-            return result;
+                var result = await task.DownloadFile(url, dest, msg, showStopButton, tooltip, cancellation);
+                if (result == true) reportETag?.Invoke(task.DownloadETag);
+                else if (task.IsCancelled) TaskItemViewModel.RequestCancellation(cancelSource);
+                return result;
+            }, result => result == true, (bool?)false, canCancel: showStopButton, token: cancelSource?.Token ?? CancellationToken.None);
         }
 
-        /// <summary>
-        /// Extracts a file to a folder showing a progress bar
-        /// This task does not wait in queue
-        /// </summary>
-        /// <param name="filePath"></param>
-        /// <param name="destFolder"></param>
-        /// <returns>true if the extraction was completed, false otherwise</returns>
-        public async Task<bool> AddFileDecompressionTask(string filePath, string destFolder, bool extractFullPath = true)
+        public Task<bool> AddFileDecompressionTask(string filePath, string destFolder, bool extractFullPath = true) =>
+            RunTaskAsync("Extracting " + filePath, queued: false, (task, cancellation) =>
+                task.DecompressNebulaFile(filePath, Path.GetFileName(filePath), destFolder, cancellation, extractFullPath),
+                result => result, false);
+
+        public void AddMessageTask(string msg, string? tooltip = null) => Dispatcher.UIThread.Invoke(() =>
         {
-            var newTask = new TaskItemViewModel();
-            Dispatcher.UIThread.Invoke(() =>
-            {
-                TaskList.Add(newTask);
-            });
+            var task = new TaskItemViewModel();
+            task.ShowMsg(msg, tooltip);
+            TaskList.Add(task);
+        });
 
-            if(!File.Exists(filePath))
-            {
-                Log.Add(Log.LogSeverity.Error, "TaskViewModel.AddFileDecompressionTask()", "File: " + filePath + " dosent exist!");
-                return false;
-            }
-
-            if (!Directory.Exists(destFolder))
-            {
-                Log.Add(Log.LogSeverity.Error, "TaskViewModel.AddFileDecompressionTask()", "Dest folder: " + destFolder + " dosent exist!");
-                return false;
-            }
-
-            return await newTask.DecompressNebulaFile(filePath, Path.GetFileName(filePath), destFolder, null, extractFullPath).ConfigureAwait(false);
-        }
-
-        /// <summary>
-        /// Displays a simple message on task list
-        /// </summary>
-        /// <param name="msg"></param>
-        /// <param name="tooltip"></param>
-        public void AddMessageTask(string msg, string? tooltip = null)
+        public void AddDisplayUpdatesTask(List<Mod> updatedMods) => Dispatcher.UIThread.Invoke(() =>
         {
-            Dispatcher.UIThread.Invoke(() =>
-            {
-                var newTask = new TaskItemViewModel();
-                TaskList.Add(newTask);
-                newTask.ShowMsg(msg, tooltip);
-            });
-        }
+            var task = new TaskItemViewModel();
+            task.DisplayUpdates(updatedMods);
+            TaskList.Add(task);
+        });
 
-        /// <summary>
-        /// Displays the list of updated mod news
-        /// </summary>
-        /// <param name="updatedMods"></param>
-        public void AddDisplayUpdatesTask(List<Mod> updatedMods)
+        public async Task<FsoBuild?> InstallBuild(FsoBuild build, FsoBuildItemViewModel? sender, Mod? modJson = null,
+            List<ModPackage>? modifyPkgs = null, bool cleanupOldVersions = false, bool installInDevMode = false,
+            Action<string>? reportError = null, ModInstallOperation? operation = null, string? libraryPath = null,
+            IReadOnlySet<(string Name, string? Folder)>? selectedPackages = null)
         {
-            Dispatcher.UIThread.Invoke(() =>
-            {
-                var newTask = new TaskItemViewModel();
-                TaskList.Add(newTask);
-                newTask.DisplayUpdates(updatedMods);
-            });
-        }
-
-        /// <summary>
-        /// Remove all tasks from view except for the ones currently running or waiting in the execute queue
-        /// </summary>
-        public void CleanCommand()
-        {
-            Dispatcher.UIThread.Invoke(() =>
-            {
-                for (int i = TaskList.Count - 1; i >= 0; i--)
-                {
-                    if (TaskList[i].CancelButtonVisible == false)
-                    {
-                        TaskList.RemoveAt(i);
-                    }
-                }
-            });
-        }
-
-        /// <summary>
-        /// Gets string with currently running and pending taks to use as a tooltip
-        /// </summary>
-        public string GetRunningTaskString()
-        {
-            try
-            {
-                var active = "Running Task:\n";
-                var finished = "Finished Tasks:";
-                var first = true;
-                Dispatcher.UIThread.Invoke(() =>
-                {
-                    try
-                    {
-                        foreach (var task in TaskList)
-                        {
-                            if (!task.IsCancelled && !task.IsCompleted)
-                            {
-                                active += task.Name + "\n";
-                                if (first)
-                                {
-                                    active += "\n\nPending Tasks:\n";
-                                    first = false;
-                                }
-                            }
-                            else
-                            {
-                                finished += "\n" + task.Name;
-                            }
-                        }
-                    } catch
-                    {
-                        //task failed successfully
-                        //usually TaskCancelledException when closing Knet
-                    }
-                });
-                return active + "\n" + finished;
-            }
-            catch 
-            {
-                return "";
-            }
-        }
-
-        /// <summary>
-        /// Return number of tasks in list
-        /// </summary>
-        /// <returns></returns>
-        public int NumberOfTasks()
-        {
-            return TaskList.Count;
-        }
-
-        /// <summary>
-        /// Downloads a new FSO build from Nebula
-        /// </summary>
-        /// <param name="build"></param>
-        /// <param name="sender">Optional engine tab item; dependency installs can run without the tab.</param>
-        /// <param name="modJson"></param>
-        /// <param name="installInDevMode">Opt in to developer mode for a new install; requires write access.</param>
-        /// <param name="libraryPath">Destination chosen for a manual install.</param>
-        /// <returns>FsoBuild class of the installed build or null if failed or cancelled</returns>
-        public async Task<FsoBuild?> InstallBuild(FsoBuild build, FsoBuildItemViewModel? sender, Mod? modJson=null, List<ModPackage>? modifyPkgs = null, bool cleanupOldVersions = false, bool installInDevMode = false, Action<string>? reportError = null, ModInstallOperation? operation = null, string? libraryPath = null, IReadOnlySet<(string Name, string? Folder)>? selectedPackages = null)
-        {
-            if(Knossos.GetKnossosLibraryPath() == null)
+            if (Knossos.GetKnossosLibraryPath() == null)
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
@@ -286,53 +199,37 @@ namespace Knossos.NET.ViewModels
                 });
                 return null;
             }
-            using var scopedCancellation = operation != null
-                ? CancellationTokenSource.CreateLinkedTokenSource(operation.Token)
-                : new CancellationTokenSource();
-            var newTask = new TaskItemViewModel();
-            operation?.Track(newTask);
-            Dispatcher.UIThread.Invoke(() =>
+
+            return await RunTaskAsync("Downloading " + build, queued: true, async (task, cancellation) =>
             {
-                if (operation != null) sender?.TrackTask(operation, newTask);
-                TaskList.Add(newTask);
-                taskQueue.Enqueue(newTask);
+                var result = await task.InstallBuild(build, cancellation, modJson, modifyPkgs, cleanupOldVersions,
+                    installInDevMode, reportError, libraryPath, selectedPackages);
+                if (result != null) await SummarizeCustomTaskAsync(task);
+                return result;
+            }, result => result != null, null, operation, track: task =>
+            {
+                if (operation != null) sender?.TrackTask(operation, task);
             });
-            var res = await newTask.InstallBuild(build, scopedCancellation, modJson, modifyPkgs, cleanupOldVersions,
-                installInDevMode, reportError, libraryPath, selectedPackages).ConfigureAwait(false);
-            if (res != null && Knossos.inSingleTCMode)
-            {
-                try
-                {
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(newTask));
-                }
-                catch (Exception ex)
-                {
-                    Log.Add(Log.LogSeverity.Error, "TaskViewModel.InstallBuild()", ex);
-                }
-                Dispatcher.UIThread.Invoke(() => TaskViewModel.Instance?.AddMessageTask("Completed: " + newTask.Name), DispatcherPriority.Background);
-            }
-            return res;
         }
 
-        /// <summary>
-        /// Install a mod from Nebula, the reinstallPkgs list can be used to reinstall installed packages or install new ones
-        /// if manualCompress = true a mod compress task will be started after this one finishes
-        /// </summary>
-        /// <param name="mod"></param>
-        /// <param name="reinstallPkgs"></param>
-        /// <param name="manualCompress"></param>
-        public async void InstallMod(Mod mod, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true)
-            => await InstallModAsync(mod, reinstallPkgs, manualCompress, cleanupOldVersions, cleanInstall, allowHardlinks);
+        public async void InstallMod(Mod mod, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false,
+            bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true) =>
+            await InstallModAsync(mod, reinstallPkgs, manualCompress, cleanupOldVersions, cleanInstall, allowHardlinks);
 
-        public async Task<bool> InstallModAsync(Mod mod, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool addOnly = false, ModInstallOperation? operation = null, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null, string? libraryPath = null)
+        public async Task<bool> InstallModAsync(Mod mod, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false,
+            bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false,
+            Action<string>? reportError = null, bool addOnly = false, ModInstallOperation? operation = null,
+            IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null, string? libraryPath = null)
         {
             try
             {
                 if (Knossos.GetKnossosLibraryPath() == null)
                 {
-                    await Dispatcher.UIThread.InvokeAsync(async () =>
+                    await Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        await MessageBox.Show(MainWindow.instance, "KnossosNET Library Folder path is not set! Before installing mods go to settings and select a Library Folder.", "Error", MessageBox.MessageBoxButtons.OK);
+                        const string message = "Choose a library in Settings before installing mods.";
+                        if (reportError != null) reportError(message);
+                        else MessageBox.Notify(KnUtils.GetActiveWindow(), message, "Library required");
                     });
                     return false;
                 }
@@ -340,210 +237,105 @@ namespace Knossos.NET.ViewModels
                 if (mod.type == ModType.engine)
                 {
                     if (FsoBuildsViewModel.Instance != null)
-                    {
                         return await FsoBuildsViewModel.Instance.InstallDependencyAsync(mod, reportError, operation);
-                    }
-                    // Custom launchers can hide the engine tab. Keep the same operation scope and
-                    // let the queued installer recheck whether another request already installed this build.
+
                     return await InstallBuild(new FsoBuild(mod), null, mod, cleanupOldVersions: cleanupOldVersions,
-                        reportError: reportError, operation: operation).ConfigureAwait(false) != null;
+                        reportError: reportError, operation: operation) != null;
                 }
-                else
+
+                return await RunTaskAsync("Downloading " + mod, queued: true, async (task, cancellation) =>
                 {
-                    using (var cancelSource = CancellationTokenSource.CreateLinkedTokenSource(operation?.Token ?? CancellationToken.None))
-                    {
-                        var newTask = new TaskItemViewModel();
-                        operation?.Track(newTask);
-                        Dispatcher.UIThread.Invoke(() =>
-                        {
-                            TaskList.Add(newTask);
-                            taskQueue.Enqueue(newTask);
-                        });
-                        var res = await newTask.InstallMod(mod, cancelSource, reinstallPkgs, manualCompress, cleanupOldVersions, cleanInstall, allowHardlinks, reinstallCurrentVersion, reportError, addOnly, packageActivation, removePackages, libraryPath).ConfigureAwait(false);
-                        if(res && Knossos.inSingleTCMode)
-                        {
-                            try
-                            {
-                                TaskList.Remove(newTask);
-                            }
-                            catch (Exception ex)
-                            {
-                                Log.Add(Log.LogSeverity.Error, "TaskViewModel.InstallMod()", ex);
-                            }
-                            Dispatcher.UIThread.Invoke(() => TaskViewModel.Instance?.AddMessageTask("Completed: " + newTask.Name), DispatcherPriority.Background);
-                        }
-                        return res;
-                    }
-                }
+                    var result = await task.InstallMod(mod, cancellation, reinstallPkgs, manualCompress,
+                        cleanupOldVersions, cleanInstall, allowHardlinks, reinstallCurrentVersion, reportError, addOnly,
+                        packageActivation, removePackages, libraryPath);
+                    if (result) await SummarizeCustomTaskAsync(task);
+                    return result;
+                }, result => result, false, operation);
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                Log.Add(Log.LogSeverity.Error, "TaskViewModel.InstallMod()", ex);
+                Log.Add(Log.LogSeverity.Error, nameof(InstallModAsync), error);
                 return false;
             }
         }
 
-        internal async Task<bool> MoveModsAsync(IReadOnlyList<Mod> mods, string library, ModInstallOperation operation, Action<string> reportError)
-        {
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
-            var task = new TaskItemViewModel();
-            operation.Track(task);
-            Dispatcher.UIThread.Invoke(() =>
-            {
-                TaskList.Add(task);
-                taskQueue.Enqueue(task);
-            });
-            return await task.MoveModsAsync(this, mods, library, cancellation, reportError);
-        }
+        internal Task<bool> MoveModsAsync(IReadOnlyList<Mod> mods, string library, ModInstallOperation operation, Action<string> reportError) =>
+            RunTaskAsync("Moving mods", queued: true, (task, cancellation) =>
+                task.MoveModsAsync(mods, library, cancellation, reportError), result => result, false, operation);
 
         public Task CompressMod(Mod mod) => ChangeModCompressionAsync(mod, compress: true);
-
         public Task DecompressMod(Mod mod) => ChangeModCompressionAsync(mod, compress: false);
 
         public async Task<bool> ChangeModCompressionAsync(Mod mod, bool compress, ModInstallOperation? operation = null, bool onlyIfNeeded = false)
         {
             if (mod.type == ModType.engine) return false;
 
-            using var cancelSource = CancellationTokenSource.CreateLinkedTokenSource(operation?.Token ?? CancellationToken.None);
-            var token = cancelSource.Token;
-            if (onlyIfNeeded && !await Task.Run(() => InstalledModFile.NeedsCompressionChange(mod, compress, token), token))
-                return true;
-            token.ThrowIfCancellationRequested();
-
-            var newTask = new TaskItemViewModel();
-            operation?.Track(newTask);
-            Dispatcher.UIThread.Invoke(() =>
+            var name = (compress ? "Compressing " : "Decompressing ") + mod;
+            if (onlyIfNeeded)
             {
-                TaskList.Add(newTask);
-                taskQueue.Enqueue(newTask);
-            });
-
-            var result = compress
-                ? await newTask.CompressMod(mod, cancelSource, onlyIfNeeded: onlyIfNeeded).ConfigureAwait(false)
-                : await newTask.DecompressMod(mod, cancelSource, onlyIfNeeded).ConfigureAwait(false);
-            if (result && Knossos.inSingleTCMode)
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                var token = operation?.Token ?? CancellationToken.None;
+                try
                 {
-                    TaskList.Remove(newTask);
-                    AddMessageTask("Completed: " + newTask.Name);
-                });
-            return result;
+                    var needsChange = await Task.Run(() => InstalledModFile.NeedsCompressionChange(mod, compress, token));
+                    if (token.IsCancellationRequested) return false;
+                    if (!needsChange) return true;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return false;
+                }
+                catch (Exception error)
+                {
+                    return await RunTaskAsync(name, queued: false, (_, _) => Task.FromException<bool>(error),
+                        result => result, false, operation);
+                }
+            }
+
+            return await RunTaskAsync(name, queued: true, async (task, cancellation) =>
+            {
+                var result = compress
+                    ? await task.CompressMod(mod, cancellation, onlyIfNeeded: onlyIfNeeded)
+                    : await task.DecompressMod(mod, cancellation, onlyIfNeeded);
+                if (result) await SummarizeCustomTaskAsync(task);
+                return result;
+            }, result => result, false, operation);
         }
 
-        /// <summary>
-        /// Verefies a MOD files using their checksum info
-        /// Also checks and informs if there is extra files that should not be there.
-        /// Extra files are not considered as a fail
-        /// </summary>
-        /// <param name="mod"></param>
         public async void VerifyMod(Mod mod) => await VerifyModAsync(mod);
 
-        public async Task<bool> VerifyModAsync(Mod mod, Action<string>? reportError = null, ModInstallOperation? operation = null)
-        {
-            if (mod.type == ModType.engine) return false;
-            try
-            {
-                using (var cancelSource = CancellationTokenSource.CreateLinkedTokenSource(operation?.Token ?? CancellationToken.None))
-                {
-                    var newTask = new TaskItemViewModel();
-                    operation?.Track(newTask);
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        TaskList.Add(newTask);
-                        taskQueue.Enqueue(newTask);
-                    });
-                    return await newTask.VerifyMod(mod, cancelSource, true, reportError, operation).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "TaskViewModel.VerifyMod()", ex);
-                return false;
-            }
-        }
+        public Task<bool> VerifyModAsync(Mod mod, Action<string>? reportError = null, ModInstallOperation? operation = null) =>
+            mod.type == ModType.engine ? Task.FromResult(false) :
+                RunTaskAsync("Verifying " + mod, queued: true, (task, cancellation) =>
+                    task.VerifyMod(mod, cancellation, true, reportError, operation), result => result, false, operation);
 
-        /// <summary>
-        /// For Devmode
-        /// Creates a copy of the mod, on the same folder were it is located, using the new passed version string
-        /// </summary>
-        /// <param name="oldMod"></param>
-        /// <param name="newVersion"></param>
-        /// <param name="hackCallback"></param>
         public async void CreateModVersion(Mod oldMod, string newVersion, Action hackCallback)
         {
-            try
+            await RunTaskAsync("Creating " + oldMod.id + " " + newVersion, queued: true, async (task, cancellation) =>
             {
-                using (var cancelSource = new CancellationTokenSource())
-                {
-                    var newTask = new TaskItemViewModel();
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        TaskList.Add(newTask);
-                        taskQueue.Enqueue(newTask);
-                    });
-                    await newTask.CreateModVersion(oldMod, newVersion, cancelSource).ConfigureAwait(false);
-                    await Task.Delay(1000).ConfigureAwait(false);
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        hackCallback?.Invoke();
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "TaskViewModel.CreateModVersion()", ex);
-            }
+                var result = await task.CreateModVersion(oldMod, newVersion, cancellation);
+                CompleteQueuedTask(task);
+                await Dispatcher.UIThread.InvokeAsync(hackCallback);
+                return result;
+            }, result => result, false);
         }
 
-        /// <summary>
-        /// For devmode
-        /// Upload a mod to nebula
-        /// </summary>
-        /// <param name="mod"></param>
-        /// <param name="isNewMod"></param>
-        /// <param name="metadataonly"></param>
-        /// <param name="advData"></param>
-        /// <param name="parallelCompression"></param>
-        /// <param name="parallelUploads"></param>
-        public async void UploadModVersion(Mod mod, bool isNewMod, bool metadataonly = false, int parallelCompression = 1, int parallelUploads = 1, List<DevModAdvancedUploadData>? advData = null )
-        {
-            try
-            {
-                using (var cancelSource = new CancellationTokenSource())
-                {
-                    var newTask = new TaskItemViewModel();
-                    Dispatcher.UIThread.Invoke(() =>
-                    {
-                        TaskList.Add(newTask);
-                        taskQueue.Enqueue(newTask);
-                    });
-                    await newTask.UploadModVersion(mod, isNewMod, metadataonly, cancelSource, parallelCompression, parallelUploads, advData).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "TaskViewModel.UploadModVersion()", ex);
-            }
-        }
+        public async void UploadModVersion(Mod mod, bool isNewMod, bool metadataonly = false, int parallelCompression = 1,
+            int parallelUploads = 1, List<DevModAdvancedUploadData>? advData = null) =>
+            await RunTaskAsync("Uploading " + mod, queued: true, (task, cancellation) => task.UploadModVersion(mod,
+                isNewMod, metadataonly, cancellation, parallelCompression, parallelUploads, advData), result => result, false);
 
-        /// <summary>
-        /// Downloads and extract a new tool from the tool repo, also handles updates
-        /// </summary>
-        /// <param name="tool"></param>
-        /// <param name="updateFrom"></param>
-        /// <param name="finishedCallback"></param>
-        public async Task<bool> DownloadTool(Tool tool, Tool? updateFrom, Action<bool> finishedCallback)
+        public Task<bool> DownloadTool(Tool tool, Tool? updateFrom, Action<bool> finishedCallback) =>
+            RunTaskAsync("Installing " + tool.name, queued: true, (task, cancellation) =>
+                task.InstallTool(tool, updateFrom, finishedCallback, cancellation), result => result, false);
+
+        private async Task SummarizeCustomTaskAsync(TaskItemViewModel task)
         {
-            using (var cancelSource = new CancellationTokenSource())
+            if (!Knossos.inSingleTCMode) return;
+            await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                var newTask = new TaskItemViewModel();
-                Dispatcher.UIThread.Invoke(() =>
-                {
-                    TaskList.Add(newTask);
-                    taskQueue.Enqueue(newTask);
-                });
-                return await newTask.InstallTool(tool, updateFrom, finishedCallback, cancelSource).ConfigureAwait(false);
-            }
+                TaskList.Remove(task);
+                AddMessageTask("Completed: " + task.Name);
+            });
         }
     }
 }

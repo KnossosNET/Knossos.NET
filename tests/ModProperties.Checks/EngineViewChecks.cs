@@ -220,7 +220,7 @@ partial class Program
         }
     }
 
-    private static void DeveloperEngineShortcutChecks(TaskViewModel tasks, Queue<TaskItemViewModel> queue, string environment)
+    private static void DeveloperEngineShortcutChecks(TaskViewModel tasks, string environment)
     {
         var release = Make("FSO", "102.0.1", Pkg("shortcut-fixture", "required"));
         release.type = ModType.engine;
@@ -239,12 +239,12 @@ partial class Program
             var developer = new DeveloperModsViewModel();
             developer.UpdateBuildNames(release.version, "");
             var blocker = new TaskItemViewModel();
-            queue.Enqueue(blocker);
+            tasks.EnqueueTask(blocker);
             var installing = developer.InstallLatestStableCommand.ExecuteAsync(null);
             Pump();
             Check(!installing.IsCompleted && !developer.StableInstalled && !developer.InstallLatestStableCommand.CanExecute(null),
                 "the developer engine shortcut awaits the queued install and rejects a duplicate click");
-            queue.Dequeue();
+            tasks.CompleteQueuedTask(tasks.QueuedTasks[0]);
             Pump(installing);
             Check(developer.StableInstalled && Knossos.NET.Knossos.GetInstalledBuild(release.id, release.version) != null && tasks.IsSafeState(),
                 "the developer engine shortcut refreshes the button after the installer succeeds without an Engines tab");

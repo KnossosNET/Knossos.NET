@@ -73,7 +73,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     CancelButtonVisible = true;
                     Name = "Downloading " + mod.ToString();
                     ShowProgressText = false;
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskRoot.Add(this));
                     Info = "In Queue";
                     bool compressMod = false;
 
@@ -81,13 +80,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (!isDlc) MainViewModel.Instance?.SetInstalling(mod.id, cancellationTokenSource);
 
                     //Wait in Queue
-                    while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                    {
-                        if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
-                        await Task.Delay(1000);
-                    }
-
-                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
+                    if (!await WaitForQueueAsync(installToken)) return await CancelInstallationAsync();
 
                     if (!mod.devMode && !isDlc)
                     {
@@ -245,8 +238,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         if (!changesActivation && !removesPackages && !HasMetadataUpdate() && !mod.packages.Any(ShouldInstall))
                         {
                             Info = string.Empty;
-                            IsCompleted = true;
-                            CancelButtonVisible = false;
+                            CompleteTaskSuccess();
                             return true;
                         }
 
@@ -374,6 +366,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         CancellationToken = installToken
                     }, async (file, token) =>
                     {
+                        using var workerCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
                         if (token.IsCancellationRequested) return;
 
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
@@ -385,7 +378,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             //Search for files in old versions
                             var copyTask = new TaskItemViewModel();
                             await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, copyTask));
-                            copiedFromOldVersion = await copyTask.TryToCopyFilesFromOldVersions(mod, oldVersions, file, mod.packages.FirstOrDefault(p => p.files != null && p.files.Contains(file)), compressMod, allowHardlinks, cancellation);
+                            copiedFromOldVersion = await copyTask.TryToCopyFilesFromOldVersions(mod, oldVersions, file, mod.packages.FirstOrDefault(p => p.files != null && p.files.Contains(file)), compressMod, allowHardlinks, workerCancellation);
                             if (token.IsCancellationRequested) return;
                             if (!copiedFromOldVersion)
                             {
@@ -394,7 +387,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             else
                             {
                                 //yay!, we skipped a download, don't you see me jumping in joy? We saved two steps!
-                                ProgressCurrent += 2;
+                                await Dispatcher.UIThread.InvokeAsync(() => ProgressCurrent += 2);
                             }
                         }
 
@@ -402,9 +395,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         {
                             //The good old way: download the file from nebula and extract
                             //Download
-                            var fileTask = new TaskItemViewModel();
-                            await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
-                            if (file.dest == null)
+                                if (file.dest == null)
                             {
                                 file.dest = string.Empty;
                             }
@@ -419,18 +410,19 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 if (!KnUtils.IsSubPath(downloadRoot, file.dest)) throw new IOException("Invalid package destination.");
                                 Directory.CreateDirectory(Path.Combine(downloadRoot, file.dest));
                                 var fileFullPath = InstalledModFile.Resolve(downloadRoot, file.filename);
-                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellation, applyMirrorPreferences: true);
+                                var fileTask = new TaskItemViewModel();
+                                await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
+                                var result = await fileTask.DownloadFile(file.urls ?? Array.Empty<string>(), fileFullPath, "Downloading " + file.filename, false, null, workerCancellation, applyMirrorPreferences: true);
 
                                 if (token.IsCancellationRequested) return;
 
                                 if (result.HasValue && result.Value)
                                 {
-                                    ++ProgressCurrent;
-                                    Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
+                                    await Dispatcher.UIThread.InvokeAsync(AdvanceTaskProgress);
                                 }
                                 else
                                 {
-                                    throw new Exception("Error while downloading file: " + fileFullPath);
+                                    throw new IOException(file.filename + ": " + fileTask.Info);
                                 }
 
                                 //Checksum
@@ -442,7 +434,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         if (hash == null || token.IsCancellationRequested) return;
                                         var hashValue = Convert.ToHexString(hash);
                                         if (!hashValue.Equals(file.checksum[1], StringComparison.OrdinalIgnoreCase))
-                                            throw new Exception("The downloaded file hash was incorrect, expected: " + file.checksum[1] + " Calculated Hash: " + hashValue);
+                                            {
+                                            Log.Add(Log.LogSeverity.Error, nameof(InstallMod), $"Checksum mismatch for {file.filename}: expected {file.checksum[1]}, received {hashValue}.");
+                                            fileTask.CompleteTaskFailure("The downloaded archive failed its checksum check.");
+                                            throw new IOException(file.filename + ": " + fileTask.Info);
+                                        }
                                         fileTask.Info = " Checksum OK!";
                                         await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(fileTask));
                                     }
@@ -454,15 +450,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                                 if (token.IsCancellationRequested) return;
 
-                                //Decompress
-                                var decompressTask = new TaskItemViewModel();
-                                await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, decompressTask));
-                                var decompResult = await decompressTask.DecompressNebulaFile(fileFullPath, file.filename, Path.Combine(downloadRoot, file.dest), cancellation);
-                                if (token.IsCancellationRequested) return;
-                                if (!decompResult)
-                                {
-                                    throw new IOException("Error while decompressing the file " + fileFullPath);
-                                }
+                                var extracted = await ExtractChildArchiveAsync(fileFullPath, file.filename, Path.Combine(downloadRoot, file.dest), workerCancellation);
+                                if (!extracted || token.IsCancellationRequested) return;
                                 File.Delete(fileFullPath);
                                 if (isolateArchives && !InstalledModFile.PublishFiles(downloadRoot, modPath, token, removeCompressedAlternates: stageRepairFiles)) return;
                             }
@@ -476,7 +465,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
                     });
-                    if (!await WaitForInstallWorkersAsync(downloads)) return await CancelInstallationAsync();
+                    if (!await WaitForTaskCompletionAsync(downloads, installToken)) return await CancelInstallationAsync();
                     files.Clear();
 
                     //Unload the checksum data we loaded for old versions
@@ -671,16 +660,19 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             var extractTask = new TaskItemViewModel();
                             await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, extractTask));
                             var extractResult = await extractTask.ExtractVP(new FileInfo(vp), cancellation, staging);
-                            if (token.IsCancellationRequested) return;
-                            if (!extractResult)
+                            if (extractResult)
                             {
-                                if (staging != null) throw new IOException("Could not extract VP file " + vp);
-                                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", "Error while extracting vp file " + vp);
+                                await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(extractTask));
                             }
+                            else if (!token.IsCancellationRequested)
+                            {
+                                if (staging != null) throw new IOException(Path.GetFileName(vp) + ": " + extractTask.Info);
+                            }
+                            if (token.IsCancellationRequested) return;
                             ++ProgressCurrent;
                             Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                         });
-                        if (!await WaitForInstallWorkersAsync(extraction)) return await CancelInstallationAsync();
+                        if (!await WaitForTaskCompletionAsync(extraction, installToken)) return await CancelInstallationAsync();
                     }
 
                     if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
@@ -842,14 +834,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         }
                     }
 
-                    // The queue slot is released in finally after all cleanup has finished.
+                    // The task runner holds the queue slot through cleanup.
 
                     reinstallBackup?.Commit();
                     if (Knossos.inSingleTCMode && mod.id == CustomLauncher.ModID && mod.type == ModType.tc)
                         await Knossos.RefreshCustomLauncherAsync(refreshCatalog: true).ConfigureAwait(false);
                     Info = string.Empty;
-                    IsCompleted = true;
-                    if (published) IsCancelled = false;
+                    CompleteTaskSuccess();
+
                     CancelButtonVisible = false;
 
                     return true;
@@ -859,41 +851,31 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (installToken.IsCancellationRequested)
             {
                 return await CancelInstallationAsync();
             }
             catch (Exception ex)
             {
-                /*
-                    Task cancel forced due to a error
-                */
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                cancellationTokenSource?.Cancel();
-                Info = "Cancel Requested";
-                await Dispatcher.UIThread.InvokeAsync(async () =>
-                {
-                    //Messagebox is not thread safe!
-                    if (reportError != null) reportError(mod + ": " + ex.Message);
-                    else await MessageBox.Show(MainWindow.instance, "An error was ocurred during the download of the mod: " + mod.ToString() + ". Error: " + ex.Message, "Error", MessageBox.MessageBoxButtons.OK);
-                });
-
-                await Task.Delay(2000); //give time for child tasks to cancel first
-                Info = "Task Failed";
+                var message = TaskError.Describe(ex);
+                CompleteTaskFailure(message);
+                Log.Add(Log.LogSeverity.Error, nameof(InstallMod), ex.ToString());
                 try
                 {
-                    /* If a error ocurred while updating do not delete the whole mod */
-                    if (modPath != null && createdModDirectory)
+                    await Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        Directory.Delete(modPath, true);
-                    }
+                        if (reportError != null) reportError(mod + ": " + message);
+                        else MessageBox.Notify(KnUtils.GetActiveWindow(), message, "Mod installation failed");
+                    });
                 }
-                catch { }
+                finally
+                {
+                    // Updates may reuse existing files. Only delete a directory created by this install.
+                    if (modPath != null && createdModDirectory)
+                        await Task.Run(() => ModLibraryMove.CleanTemporaryDirectory(modPath));
+                }
                 if (!isDlc)
                     await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", ex);
                 return false;
             }
             finally
@@ -912,7 +894,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (staging != null && (published || backup == null || !Directory.Exists(backup)))
                         ModLibraryMove.CleanTemporaryDirectory(staging);
                     if (ReferenceEquals(cancellationTokenSource, cancellation)) cancellationTokenSource = null;
-                    TaskViewModel.Instance?.CompleteQueuedTask(this);
+
                 }
             }
         }

@@ -15,6 +15,7 @@ using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
 using Knossos.NET.Views.Fso;
 using Knossos.NET.Views.Windows;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
@@ -382,6 +383,27 @@ static partial class Program
             task.CancelTaskCommand();
             Check(exceptions.Observed == null, "cancelling a mod download does not throw from installation code");
 
+            TaskItemViewModel? extractionParent = null;
+            TaskItemViewModel? extractionChild = null;
+            bool extractionErrorReported = false;
+            using var extractionOperation = new ModInstallOperation(parent =>
+            {
+                extractionParent = parent;
+                parent.TaskList.CollectionChanged += (_, change) =>
+                {
+                    if (change.NewItems?[0] is not TaskItemViewModel { Name: "Extracting mod.zip" } child) return;
+                    extractionChild = child;
+                    parent.CancelTaskCommand();
+                };
+            });
+            var cancellingExtraction = tasks.InstallModAsync(Request(), operation: extractionOperation, libraryPath: library,
+                reportError: _ => extractionErrorReported = true);
+            Pump(cancellingExtraction);
+            Check(!cancellingExtraction.Result && extractionParent is { IsCancelled: true, IsFailed: false } &&
+                  extractionChild is { IsCancelled: true, IsFailed: false } && !extractionErrorReported &&
+                  exceptions.Observed == null && tasks.IsSafeState() && !Directory.Exists(destination),
+                "cancelling as mod extraction starts cleans up and releases the queue without reporting a failure");
+
             var retry = tasks.InstallModAsync(Request(), libraryPath: library, reportError: _ => { });
             Pump(retry);
             Check(retry.Result && File.Exists(Path.Combine(destination, "downloaded.txt")),
@@ -609,7 +631,16 @@ static partial class Program
 
         private void Observe(object? sender, FirstChanceExceptionEventArgs args)
         {
-            if (args.Exception is OperationCanceledException && args.Exception.TargetSite?.DeclaringType?.FullName is { } name &&
+            if (args.Exception is not OperationCanceledException) return;
+            var origin = args.Exception.TargetSite?.DeclaringType;
+            if (origin == typeof(CancellationToken))
+            {
+                // ThrowIfCancellationRequested starts in the framework. Inspect the code that called it.
+                origin = new StackTrace().GetFrames().Select(frame => frame.GetMethod()?.DeclaringType)
+                    .SkipWhile(type => type != typeof(CancellationToken))
+                    .FirstOrDefault(type => type != typeof(CancellationToken));
+            }
+            if (origin?.FullName is { } name &&
                 declaringTypes.Any(type => name.StartsWith(type, StringComparison.Ordinal)))
                 Interlocked.CompareExchange(ref observed, args.Exception, null);
         }

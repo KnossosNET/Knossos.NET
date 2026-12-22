@@ -396,8 +396,6 @@ static partial class Program
         Knossos.NET.Knossos.globalSettings.basePath = Directory.CreateDirectory(Path.Combine(output, "session-library")).FullName;
         Knossos.NET.Knossos.globalSettings.modCompression = CompressionSettings.Disabled;
         var tasks = new TaskViewModel();
-        var queue = (Queue<TaskItemViewModel>)typeof(TaskViewModel).GetProperty("taskQueue",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
         var catalog = new Catalog { CanDevelop = false, UseActualInstalled = true };
         Mod Fixture(string id)
         {
@@ -408,7 +406,7 @@ static partial class Program
         }
         var host = new Window { Width = 1600, Height = 960 }; host.Show();
         var mod = Fixture("resumable-install");
-        queue.Enqueue(new TaskItemViewModel());
+        tasks.EnqueueTask(new TaskItemViewModel());
         var firstView = new ModPropertiesView();
         var owner = ModPropertiesViewModel.GetOrCreate(mod, firstView, ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
         firstView.DataContext = owner;
@@ -434,26 +432,26 @@ static partial class Program
         Check(page.GetVisualDescendants().OfType<ProgressBar>().Any(p => p.Value == 42), "progress remains live after reopening");
         using (var other = ModPropertiesViewModel.GetOrCreate(Fixture("other-mod"), catalog: catalog))
             Check(!ReferenceEquals(other, owner), "another mod cannot pick up the running session");
-        queue.Dequeue(); Pump(apply);
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(apply);
         Check(!owner.Versions.IsApplying && !IsDisposed(owner), "completion keeps a reopened window usable");
         secondView.Close(); Pump();
         Check(IsDisposed(owner) && secondView.DataContext == null, "closing after completion releases the session");
 
         var hiddenMod = Fixture("closed-install");
-        queue.Enqueue(new TaskItemViewModel());
+        tasks.EnqueueTask(new TaskItemViewModel());
         var hiddenView = new ModPropertiesView();
         var hidden = ModPropertiesViewModel.GetOrCreate(hiddenMod, hiddenView, ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
         hiddenView.DataContext = hidden; hiddenView.Show(host); Pump(hidden.Versions.CurrentLoad);
         var hiddenApply = hidden.Versions.ApplyCommand.ExecuteAsync(null); Pump();
         hiddenView.Close(); Pump();
         Check(hidden.Versions.IsApplying && !IsDisposed(hidden), "closed active session is retained until its operation finishes");
-        queue.Dequeue(); Pump(hiddenApply);
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(hiddenApply);
         Check(IsDisposed(hidden) && !hidden.Versions.IsApplying && hidden.Versions.ActiveTask == null,
             "completion while closed disposes the view models and releases task subscriptions");
         using (var fresh = ModPropertiesViewModel.GetOrCreate(hiddenMod, catalog: catalog))
             Check(!ReferenceEquals(hidden, fresh), "completed closed session is removed from the running-session registry");
 
-        queue.Enqueue(new TaskItemViewModel());
+        tasks.EnqueueTask(new TaskItemViewModel());
         var verifyMod = Fixture("resumable-verify");
         verifyMod.installed = true;
         verifyMod.fullPath = Path.Combine(Knossos.NET.Knossos.globalSettings.basePath!, verifyMod.id, verifyMod.id + "-" + verifyMod.version);
@@ -472,16 +470,16 @@ static partial class Program
         Check(ReferenceEquals(cancelOwner, verifyOwner), "reopening during verification reconnects to its progress");
         cancelOwner.Versions.CancelOperationCommand.Execute(null);
         cancelView.Close(); Pump();
-        queue.Dequeue(); Pump(verify);
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(verify);
         Check(IsDisposed(verifyOwner) && !verifyOwner.Versions.IsApplying, "cancellation while closed also releases the session after file operations finish");
         var failureMod = Fixture("closed-failure");
         failureMod.packages[0].folder = "../unsafe";
-        queue.Enqueue(new TaskItemViewModel());
+        tasks.EnqueueTask(new TaskItemViewModel());
         var failureView = new ModPropertiesView();
         var failureOwner = ModPropertiesViewModel.GetOrCreate(failureMod, failureView, ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
         failureView.DataContext = failureOwner; failureView.Show(host); Pump(failureOwner.Versions.CurrentLoad);
         var failure = failureOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
-        failureView.Close(); Pump(); queue.Dequeue(); Pump(failure);
+        failureView.Close(); Pump(); tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(failure);
         Check(IsDisposed(failureOwner) && failureOwner.Versions.Status.Contains("stopped"), "failed installation while closed also releases the session");
         host.Close();
     }
@@ -542,8 +540,6 @@ static partial class Program
         Knossos.NET.Knossos.globalSettings.basePath = library;
         Knossos.NET.Knossos.globalSettings.modCompression = CompressionSettings.Disabled;
         var tasks = new TaskViewModel();
-        var queue = (Queue<TaskItemViewModel>)typeof(TaskViewModel).GetProperty("taskQueue",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
         var catalog = new Catalog { CanDevelop = false, UseActualInstalled = true };
         Mod Fixture(string id, params ModPackage[] packages)
         {
@@ -571,7 +567,7 @@ static partial class Program
         var dependencyKeep = firstOwner.Versions.Dependencies.SelectMany(d => d.Children).Single(p => p.Selection?.Name == "keep").Selection!;
         dependencyKeep.IsSelected = false;
         Check(dependencyKeep.IsSelected && !dependencyKeep.CanToggle, "installed dependency packages stay selected and cannot be removed by another mod");
-        var blocker = new TaskItemViewModel(); queue.Enqueue(blocker);
+        var blocker = new TaskItemViewModel(); tasks.EnqueueTask(blocker);
         var firstApply = firstOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
         var firstTask = firstOwner.Versions.ActiveTask;
         var secondApply = secondOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
@@ -583,7 +579,7 @@ static partial class Program
         tasks.AddMessageTask("Unrelated task"); Pump();
         Check(ReferenceEquals(firstOwner.Versions.ActiveTask, firstTask) && ReferenceEquals(secondOwner.Versions.ActiveTask, secondTask),
             "unrelated tasks cannot replace either operation's progress");
-        queue.Dequeue(); Pump(Task.WhenAll(firstApply, secondApply));
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(Task.WhenAll(firstApply, secondApply));
         installed.ReLoadJson();
         Check(installed.packages.Select(p => p.name).OrderBy(n => n).SequenceEqual(new[] { "core", "keep", "music", "voices" }),
             "stale shared-dependency requests add the union of requested packages without removing earlier additions");
@@ -592,32 +588,32 @@ static partial class Program
             "both queued mods finish and existing dependency files survive");
         var duplicate = Copy(shared); duplicate.packages.ForEach(p => p.isSelected = p.name == "core");
         var duplicateInstall = tasks.InstallModAsync(duplicate, addOnly: true); Pump(duplicateInstall); installed.ReLoadJson();
-        Check(duplicateInstall.Result && installed.packages.Count == 4 && queue.Count == 0, "repeated additive installation becomes a successful no-op without duplicate packages");
+        Check(duplicateInstall.Result && installed.packages.Count == 4 && tasks.QueuedTasks.Count == 0, "repeated additive installation becomes a successful no-op without duplicate packages");
 
         var cancellationA = Fixture("cancel-one", Pkg("core", "required", Dep("queued-shared")));
         var cancellationB = Fixture("cancel-two", Pkg("core", "required", Dep("queued-shared")));
         using var cancelOwner = new ModPropertiesViewModel(cancellationA, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
         using var continueOwner = new ModPropertiesViewModel(cancellationB, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
         Pump(cancelOwner.Versions.CurrentLoad); Pump(continueOwner.Versions.CurrentLoad);
-        queue.Enqueue(blocker);
+        tasks.EnqueueTask(blocker);
         var cancelled = cancelOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
         var continued = continueOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
         var continuedTask = continueOwner.Versions.ActiveTask;
         cancelOwner.Versions.CancelOperationCommand.Execute(null); Pump(cancelled);
-        Check(continueOwner.Versions.IsApplying && continuedTask?.IsCancelled == false && queue.Peek() == blocker && queue.Count == 2,
+        Check(continueOwner.Versions.IsApplying && continuedTask?.IsCancelled == false && tasks.QueuedTasks[0] == blocker && tasks.QueuedTasks.Count == 2,
             "cancelling a pending operation removes only its own task and preserves the other request's turn");
-        queue.Dequeue(); Pump(continued);
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(continued);
         Check(Knossos.NET.Knossos.GetInstalledMod(cancellationA.id, cancellationA.version) == null &&
             Knossos.NET.Knossos.GetInstalledMod(cancellationB.id, cancellationB.version) != null, "cancellation leaves another queued installation able to finish");
 
         var late = Fixture("installed-while-waiting", Pkg("core", "required"), Pkg("extra", "optional"));
         using var lateOwner = new ModPropertiesViewModel(late, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
-        Pump(lateOwner.Versions.CurrentLoad); queue.Enqueue(blocker);
+        Pump(lateOwner.Versions.CurrentLoad); tasks.EnqueueTask(blocker);
         var lateApply = lateOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
         var lateInstalled = Copy(late); Register(lateInstalled);
         lateInstalled.packages[1].filelist = new[] { new ModFilelist { filename = "extra.tbl" } };
         File.WriteAllText(Path.Combine(lateInstalled.fullPath, "extra.tbl"), "installed by an earlier request"); lateInstalled.SaveJson();
-        queue.Dequeue(); Pump(lateApply); lateInstalled.ReLoadJson();
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(lateApply); lateInstalled.ReLoadJson();
         Check(lateInstalled.packages.Any(p => p.name == "extra") && File.Exists(Path.Combine(lateInstalled.fullPath, "extra.tbl")),
             "a version installed during the wait preserves packages unchecked in the stale new-install plan");
 
@@ -628,11 +624,11 @@ static partial class Program
         using var explicitOwner = new ModPropertiesViewModel(explicitInstalled, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
         Pump(explicitOwner.Versions.CurrentLoad);
         explicitOwner.Versions.Root!.Packages.Single(p => p.Name == "remove").IsSelected = false;
-        queue.Enqueue(blocker); var modification = explicitOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
+        tasks.EnqueueTask(blocker); var modification = explicitOwner.Versions.ApplyCommand.ExecuteAsync(null); Pump();
         Check(!explicitOwner.IsModalOpen && explicitOwner.Versions.IsApplying, "an explicit own-package change queues without a removal confirmation");
         var later = Copy(explicitMod).packages.Single(p => p.name == "later"); later.filelist = new[] { new ModFilelist { filename = "later.tbl" } };
         explicitInstalled.packages.Add(later); File.WriteAllText(Path.Combine(explicitInstalled.fullPath, "later.tbl"), "concurrent addition"); explicitInstalled.SaveJson();
-        queue.Dequeue(); Pump(modification); explicitInstalled.ReLoadJson();
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(modification); explicitInstalled.ReLoadJson();
         Check(!File.Exists(Path.Combine(explicitInstalled.fullPath, "remove.tbl")) && File.Exists(Path.Combine(explicitInstalled.fullPath, "later.tbl")) &&
             explicitInstalled.packages.Any(p => p.name == "later"), "explicit modification removes only packages selected for removal in the original plan and preserves later additions");
 
@@ -650,15 +646,21 @@ static partial class Program
         using var failedOperation = new ModInstallOperation(t => failedTask = t);
         var bad = Fixture("cleanup-order", Pkg("core", "required"));
         bad.packages[0].files = new[] { new ModFile { filename = "payload.7z", dest = "../outside", filesize = 1 } };
-        bool failureReported = false;
-        var failed = tasks.InstallModAsync(bad, reportError: _ => failureReported = true, operation: failedOperation);
+        bool queueHeldDuringFailure = false;
+        Task<bool>? next = null;
         var replacement = Fixture("cleanup-order", Pkg("core", "required"));
-        var next = tasks.InstallModAsync(replacement, addOnly: true); Pump();
-        Check(failureReported && failedTask?.IsCancelled == true && !next.IsCompleted && queue.Peek() == failedTask && !tasks.IsSafeState(),
+        var failed = tasks.InstallModAsync(bad, reportError: _ =>
+        {
+            next = tasks.InstallModAsync(replacement, addOnly: true);
+            queueHeldDuringFailure = failedTask is { IsFailed: true, IsCancelled: false } &&
+                !next.IsCompleted && tasks.QueuedTasks[0] == failedTask && !tasks.IsSafeState();
+        }, operation: failedOperation);
+        Pump(failed);
+        Check(queueHeldDuringFailure && next != null,
             "a failed task keeps its queue slot and blocks deletion until partial-file cleanup finishes");
-        Pump(Task.WhenAll(failed, next));
+        Pump(next!);
         var replacementInstalled = Knossos.NET.Knossos.GetInstalledMod(replacement.id, replacement.version);
-        Check(!failed.Result && next.Result && replacementInstalled != null && File.Exists(Path.Combine(replacementInstalled.fullPath, "mod.json")),
+        Check(!failed.Result && next!.Result && replacementInstalled != null && File.Exists(Path.Combine(replacementInstalled.fullPath, "mod.json")),
             "failure cleanup cannot delete files written by the next installation of the same version");
 
         var old = Fixture("reserved-cleanup", Pkg("core", "required")); Register(old);
@@ -686,12 +688,12 @@ static partial class Program
         Check(compressedAdd.Result && savedSettings.isCompressed && savedSettings.customCmdLine == "-nomusic",
             "adding packages reuses the current installation settings and preserves custom launch options during compression");
 
-        queue.Enqueue(blocker);
+        tasks.EnqueueTask(blocker);
         var compressedVerify = tasks.VerifyModAsync(Copy(explicitInstalled)); Pump();
         explicitInstalled.modSettings.SetInitialFilePath(explicitInstalled.fullPath);
         explicitInstalled.modSettings.isCompressed = true; explicitInstalled.modSettings.Save();
-        queue.Dequeue(); Pump(compressedVerify);
-        Check(!compressedVerify.Result && tasks.IsSafeState() && queue.Count == 0,
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(compressedVerify);
+        Check(!compressedVerify.Result && tasks.IsSafeState() && tasks.QueuedTasks.Count == 0,
             "verification without recorded hashes leaves no unfinished task blocking the queue");
 
     }
@@ -701,8 +703,6 @@ static partial class Program
         var library = Path.Combine(output, "shared-build-library");
         Knossos.NET.Knossos.globalSettings.basePath = library;
         var tasks = new TaskViewModel(); var builds = new FsoBuildsViewModel();
-        var queue = (Queue<TaskItemViewModel>)typeof(TaskViewModel).GetProperty("taskQueue",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
         var environment = (KnUtils.IsWindows ? "windows" : KnUtils.IsLinux ? "linux" : "macosx") + " && " +
             (KnUtils.CpuArch == "X64" ? "X86_64" : KnUtils.CpuArch == "Arm64" ? "ARM64" : "X86");
         var package = Pkg("platform", "required"); package.files = Array.Empty<ModFile>(); package.environment = environment;
@@ -711,7 +711,7 @@ static partial class Program
         var item = new FsoBuildItemViewModel(new FsoBuild(mod)); builds.StableItems.Add(item);
         TaskItemViewModel? firstTask = null, secondTask = null;
         using var first = new ModInstallOperation(t => firstTask = t); using var second = new ModInstallOperation(t => secondTask = t);
-        var blocker = new TaskItemViewModel(); queue.Enqueue(blocker);
+        var blocker = new TaskItemViewModel(); tasks.EnqueueTask(blocker);
         var firstInstall = builds.InstallDependencyAsync(Copy(mod), operation: first); Pump();
         var secondInstall = builds.InstallDependencyAsync(Copy(mod), operation: second); Pump();
         Check(!firstInstall.IsCompleted && !secondInstall.IsCompleted && firstTask != null && secondTask != null && !ReferenceEquals(firstTask, secondTask),
@@ -720,18 +720,18 @@ static partial class Program
         Directory.CreateDirectory(installed.fullPath); File.WriteAllText(Path.Combine(installed.fullPath, "fixture.exe"), "fixture only; never executed");
         installed.SaveJson(); var build = new FsoBuild(installed); Knossos.NET.Knossos.AddBuild(build);
         Check(build.IsValidBuild(), "shared-build fixture is compatible with this platform");
-        queue.Dequeue(); Pump(Task.WhenAll(firstInstall, secondInstall));
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(Task.WhenAll(firstInstall, secondInstall));
         Check(firstInstall.Result && secondInstall.Result && firstTask!.Info == "Already installed" && secondTask!.Info == "Already installed" &&
             Knossos.NET.Knossos.GetInstalledBuildsList("FSO").Count(b => b.version == "99.0.0") == 1,
             "each queued FSO request rechecks the installed build and reuses it without another download or duplicate registration");
         using var cancel = new ModInstallOperation(_ => { }); using var retain = new ModInstallOperation(_ => { });
-        queue.Enqueue(blocker);
+        tasks.EnqueueTask(blocker);
         var cancelBuild = builds.InstallDependencyAsync(Copy(mod), operation: cancel); Pump();
         var retainBuild = builds.InstallDependencyAsync(Copy(mod), operation: retain); Pump();
         cancel.Cancel(); Pump(cancelBuild);
-        Check(!cancelBuild.Result && !retainBuild.IsCompleted && queue.Peek() == blocker,
+        Check(!cancelBuild.Result && !retainBuild.IsCompleted && tasks.QueuedTasks[0] == blocker,
             "cancelling one shared-build request leaves another mod's request queued");
-        queue.Dequeue(); Pump(retainBuild);
+        tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(retainBuild);
         Check(retainBuild.Result && File.Exists(Path.Combine(installed.fullPath, "fixture.exe")), "remaining FSO request completes and keeps the installed executable");
     }
 
@@ -744,11 +744,9 @@ static partial class Program
             var library = Path.Combine(output, "hidden-engine-library");
             Knossos.NET.Knossos.globalSettings.basePath = library;
             var tasks = new TaskViewModel();
-            var queue = (Queue<TaskItemViewModel>)typeof(TaskViewModel).GetProperty("taskQueue",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
             var environment = (KnUtils.IsWindows ? "windows" : KnUtils.IsLinux ? "linux" : "macosx") + " && " +
                 (KnUtils.CpuArch == "X64" ? "X86_64" : KnUtils.CpuArch == "Arm64" ? "ARM64" : "X86");
-            DeveloperEngineShortcutChecks(tasks, queue, environment);
+            DeveloperEngineShortcutChecks(tasks, environment);
             var package = Pkg("platform-data", "required");
             package.environment = environment;
             package.files = Array.Empty<ModFile>();
@@ -756,14 +754,14 @@ static partial class Program
             var install = tasks.InstallModAsync(Copy(mod)); Pump(install);
             var installed = Knossos.NET.Knossos.GetInstalledBuild(mod.id, mod.version);
             Check(install.Result && installed?.modData != null && File.Exists(Path.Combine(installed.folderPath, "mod.json")) &&
-                queue.Count == 0 && tasks.IsSafeState(),
+                tasks.QueuedTasks.Count == 0 && tasks.IsSafeState(),
                 "engine installation without a tab or operation returns success and releases the queue");
 
             var existing = Knossos.NET.Knossos.GetInstalledBuild("FSO", "99.0.0")!;
             var request = Copy(existing.modData!); request.installed = false; request.fullPath = "";
             var reuse = tasks.InstallModAsync(Copy(request)); Pump(reuse);
-            Check(reuse.Result && queue.Count == 0 && tasks.IsSafeState(), "hidden engine tab returns success for an already installed compatible build");
-            var blocker = new TaskItemViewModel(); queue.Enqueue(blocker);
+            Check(reuse.Result && tasks.QueuedTasks.Count == 0 && tasks.IsSafeState(), "hidden engine tab returns success for an already installed compatible build");
+            var blocker = new TaskItemViewModel(); tasks.EnqueueTask(blocker);
             TaskItemViewModel? firstTask = null, secondTask = null;
             using var first = new ModInstallOperation(t => firstTask = t);
             using var second = new ModInstallOperation(t => secondTask = t);
@@ -777,10 +775,10 @@ static partial class Program
                 "hidden engine requests expose independent progress objects");
             first.Cancel(); Pump(firstInstall);
             Check(!firstInstall.Result && !secondInstall.IsCompleted && secondTask!.IsCancelled == false &&
-                queue.Peek() == blocker && queue.Count == 2,
+                tasks.QueuedTasks[0] == blocker && tasks.QueuedTasks.Count == 2,
                 "cancelling a hidden-tab engine request stops only that operation and removes its queued task");
-            queue.Dequeue(); Pump(secondInstall);
-            Check(secondInstall.Result && secondTask!.Info == "Already installed" && queue.Count == 0 && tasks.IsSafeState(),
+            tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(secondInstall);
+            Check(secondInstall.Result && secondTask!.Info == "Already installed" && tasks.QueuedTasks.Count == 0 && tasks.IsSafeState(),
                 "another hidden-tab request finishes after cancellation without an orphaned queue entry");
 
             package = Pkg("unsupported", "required");
@@ -792,8 +790,8 @@ static partial class Program
             string? error = null;
             var failure = tasks.InstallModAsync(incompatible, reportError: message => error = message, operation: failedOperation);
             Pump(failure);
-            Check(!failure.Result && !string.IsNullOrWhiteSpace(error) && failedTask?.IsCancelled == true &&
-                queue.Count == 0 && tasks.IsSafeState(),
+            Check(!failure.Result && !string.IsNullOrWhiteSpace(error) && failedTask is { IsFailed: true, IsCancelled: false } &&
+                tasks.QueuedTasks.Count == 0 && tasks.IsSafeState(),
                 "hidden-tab engine failure reaches the Properties error callback and releases the queue");
         }
         finally { FsoBuildsViewModel.Instance = previousBuilds; }
@@ -888,6 +886,7 @@ static partial class Program
         var output = Path.GetFullPath(Path.Combine("artifacts", "mod-versions-checks", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(output);
         if (args.Contains("--launch-options")) { LaunchOptionsChecks(output); LaunchViewChecks(output); }
+        else if (args.Contains("--tasks")) TaskSystemChecks(output);
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
         else if (args.Contains("--installed-size")) InstalledSizeChecks(output);
         else if (args.Contains("--libraries")) LibraryChecks(output);
@@ -901,7 +900,7 @@ static partial class Program
         else if (args.Contains("--vulkan-drivers")) VulkanDriverStoreChecks(output);
         else if (args.Contains("--repo-v2")) NebulaCatalogChecks(output,
             args.FirstOrDefault(arg => arg.StartsWith("--catalog-file=", StringComparison.Ordinal))?.Substring("--catalog-file=".Length));
-        else { CustomTcChecks(output); LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); EngineViewChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
+        else { CustomTcChecks(output); LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); EngineViewChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); TaskSystemChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

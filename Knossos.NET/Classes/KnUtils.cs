@@ -493,7 +493,6 @@ namespace Knossos.NET
         /// <param name="ignoreExtensions"></param>
         /// <returns></returns>
         /// <exception cref="DirectoryNotFoundException"></exception>
-        /// <exception cref="TaskCanceledException"></exception>
         public static async Task<bool> CopyDirectoryAsync(string sourceDir, string destinationDir, bool recursive, CancellationTokenSource cancelSource,
             Action<string>? progressCallback = null, string[]? ignoreExtensions = null)
         {
@@ -501,6 +500,7 @@ namespace Knossos.NET
             {
                 try
                 {
+                    if (cancelSource.IsCancellationRequested) return false;
                     var dir = new DirectoryInfo(sourceDir);
 
                     if (!dir.Exists)
@@ -512,10 +512,7 @@ namespace Knossos.NET
 
                     foreach (var file in dir.GetFiles())
                     {
-                        if (cancelSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
+                        if (cancelSource.IsCancellationRequested) return false;
                         //Skip Unix convention hidden files
                         if (file.Name.StartsWith("."))
                             continue;
@@ -534,10 +531,7 @@ namespace Knossos.NET
                     {
                         foreach (var subDir in dirs)
                         {
-                            if (cancelSource.IsCancellationRequested)
-                            {
-                                throw new TaskCanceledException();
-                            }
+                            if (cancelSource.IsCancellationRequested) return false;
                             //Skip Unix convention hidden folder too
                             if (subDir.Name.StartsWith("."))
                                 continue;
@@ -1457,10 +1451,9 @@ namespace Knossos.NET
                     {
                         Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.PrepareModPkg()", "Waiting for file to be closed to delete it: " + filePath);
                         await Task.Delay(100);
-                        if (cancellationToken != null && cancellationToken.IsCancellationRequested)
-                            throw new TaskCanceledException();
+                        if (cancellationToken?.IsCancellationRequested == true) return;
                     }
-                    File.Delete(filePath);
+                    if (cancellationToken?.IsCancellationRequested != true) File.Delete(filePath);
                 }
             }
             catch (Exception ex)

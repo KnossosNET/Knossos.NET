@@ -17,6 +17,16 @@ Knossos.NET is a C# and Avalonia 12 launcher for FreeSpace Open. The source in `
 - Await the answer before performing the action. Treat cancellation and dismissal as leaving the operation untouched. Use the active window as the dialog owner on Desktop and let the shared dialog handle the single-view overlay on Android.
 - Check new layouts at both desktop and phone widths. Keep cancellation, focus, and navigation usable on both platforms.
 
+## Tasks
+
+- Start top-level work through `TaskViewModel.RunTaskAsync`. Use the shared FIFO for library mutations and pass the existing `ModInstallOperation` for Properties and engine requests. Use unqueued execution for independent work such as a standalone download. Keep install identity and cancellation tokens attached to the task that owns the work.
+- For queued work, await `item.WaitForQueueAsync(token)` before touching files. A `false` result means cancellation. The runner releases the slot after awaited work and cleanup finish. Verification releases its slot before awaiting a repair that enters the same queue.
+- Follow [ExampleTask.cs](Knossos.NET/Classes/Tasks/ExampleTask.cs) for the task body. Use the supplied token for I/O, waits, and parallel workers. Await every child operation before cleaning up its files. Put cleanup in `finally` and dispose only cancellation sources owned by the current operation.
+- Success, failure, and cancellation are separate outcomes. Return from expected cancellation checkpoints with a cancellation result. Treat `OperationCanceledException` from awaited work as cancellation when the task token was requested. When a worker returns a failure result, propagate its detail to the parent. Keep full exception details in the log and use `CompleteTaskFailure` or `CompleteTaskCancellation` when a child needs its own terminal state.
+- Add or remove child rows through the Avalonia dispatcher. One recursive template displays the parent and its indented children. Use `ExtractChildArchiveAsync` for archive extraction so successful subtasks disappear and failures remain visible. A `false` result means cancellation and the caller should stop processing the archive. Keep the task panel in one column with vertical scrolling and check it in the compact Custom TC Home panel.
+- On Android, work registered with the runner keeps the launcher foreground service active until the last operation and its cleanup finish. The service lets the screen sleep and holds a partial wake lock while it runs. Android can restrict background startup and limit the service duration. Task state lives in the launcher process, so work interrupted by force-stop or process death must be started again.
+- Extend the headless task checks for behavior that needs coverage. Exercise success, an actionable failure, and a user cancellation. For queued and nested work, check cleanup ordering and the following task's ability to proceed.
+
 ## Validation
 
 Run these commands from the repository root. See the [README](README.md#build-from-source) for SDK and Android workload setup.

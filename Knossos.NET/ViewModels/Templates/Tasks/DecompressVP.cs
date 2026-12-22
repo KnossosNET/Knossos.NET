@@ -10,6 +10,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<bool> DecompressVP(FileInfo vpFile, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -18,21 +19,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ProgressBarMax = 1;
                     ProgressCurrent = 0;
                     ShowProgressText = false;
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
                     CancelButtonVisible = false;
                     Name = "Decompressing: " + vpFile.Name;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.DecompressVP()", "Starting to decompress VP file: " + vpFile.Name);
 
@@ -46,7 +37,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     File.Delete(vpFile.FullName);
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.DecompressVP()", "Decompress VP finished: " + vpFile.Name + " Processed Files: " + ProgressBarMax);
                     Info = "";
-                    IsCompleted = true;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return true;
                 }
@@ -55,35 +46,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                /*
-                    Task cancel requested by user
-                */
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.DecompressVP()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(DecompressVP));
             }
         }
     }

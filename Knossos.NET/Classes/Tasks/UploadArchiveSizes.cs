@@ -36,7 +36,7 @@ namespace Knossos.NET.Classes.Tasks
             localArchives ??= FindLocalArchives(upload);
             foreach (var files in missing)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                if (cancellationToken.IsCancellationRequested) return;
                 var candidates = localArchives[files.Key];
                 var size = candidates.Select(archive => archive.File.extractedsize).FirstOrDefault(value => value >= 0);
                 if (size == null)
@@ -44,6 +44,7 @@ namespace Knossos.NET.Classes.Tasks
                     foreach (var archive in candidates)
                     {
                         size = await ReadInstalledSizeAsync(archive, cancellationToken);
+                        if (cancellationToken.IsCancellationRequested) return;
                         if (size != null) break;
                     }
                 }
@@ -82,7 +83,7 @@ namespace Knossos.NET.Classes.Tasks
             {
                 foreach (var entry in entries)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (cancellationToken.IsCancellationRequested) return null;
                     var name = (entry.origName ?? entry.filename)?.Replace('\\', Path.DirectorySeparatorChar)
                         .Replace('/', Path.DirectorySeparatorChar);
                     if (string.IsNullOrEmpty(name) || !KnUtils.IsSubPath(folder, name)

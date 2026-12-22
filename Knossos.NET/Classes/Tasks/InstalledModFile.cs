@@ -51,7 +51,7 @@ namespace Knossos.NET.Classes.Tasks
                     AttributesToSkip = FileAttributes.ReparsePoint
                 }))
                 {
-                    token.ThrowIfCancellationRequested();
+                    if (token.IsCancellationRequested) return false;
                     var extension = Path.GetExtension(file);
                     if (extension.Equals(".vpc", StringComparison.OrdinalIgnoreCase) ||
                         includeLooseFiles && extension.Equals(".lz41", StringComparison.OrdinalIgnoreCase))

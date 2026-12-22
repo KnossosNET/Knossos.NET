@@ -14,6 +14,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         public async Task<bool> CompressMod(Mod mod, CancellationTokenSource? cancelSource = null, bool isSubTask = false, bool onlyIfNeeded = false)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -30,37 +31,27 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     }
 
                     ShowProgressText = false;
-                    await Dispatcher.UIThread.InvokeAsync(() => {
-                        TaskRoot.Add(this);
-                    });
                     ProgressBarMin = 0;
                     ProgressCurrent = 0;
                     Info = "In Queue";
 
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
                     if (!isSubTask)
                     {
-                        while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                        {
-                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                            await Task.Delay(1000);
-                        }
-                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                        if (!await WaitForQueueAsync(cancellationTokenSource.Token)) return CompleteTaskCancellation();
                         mod = Knossos.GetInstalledMod(mod.id, mod.version) ?? mod;
                         mod.modSettings.Load(mod.fullPath);
-                        if (onlyIfNeeded && !await Task.Run(() => InstalledModFile.NeedsCompressionChange(mod, true, cancellationTokenSource.Token), cancellationTokenSource.Token))
+                        if (onlyIfNeeded)
                         {
-                            Info = "Already compressed";
-                            IsCompleted = true;
-                            return true;
+                            var needsCompression = await Task.Run(() => InstalledModFile.NeedsCompressionChange(mod, true, cancellationTokenSource.Token));
+                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                            if (!needsCompression)
+                            {
+                                Info = "Already compressed";
+                                CompleteTaskSuccess();
+                                return true;
+                            }
                         }
                     }
 
@@ -94,21 +85,12 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             }
                         }
                         //Process
-                        await Dispatcher.UIThread.InvokeAsync(async () =>
-                        {
-                            var fileTask = new TaskItemViewModel();
-                            await Dispatcher.UIThread.InvokeAsync(() =>
-                            {
-                                TaskList.Insert(0, fileTask);
-                            });
-
-                            Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
-
-                            var result = await fileTask.CompressLosseFiles(allFilesInDataFolder, skipped, cancellationTokenSource);
-                            if (cancellationTokenSource.IsCancellationRequested) return;
-                            if (!result) throw new IOException("Could not convert all loose files.");
-                        }, DispatcherPriority.Background);
+                        var fileTask = new TaskItemViewModel();
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
+                        Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
+                        var result = await fileTask.CompressLosseFiles(allFilesInDataFolder, skipped, cancellationTokenSource);
                         if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                        if (!result) throw new IOException(fileTask.Info);
                     }
                     ProgressCurrent++;
                     Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
@@ -120,7 +102,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, vpTask));
                         var result = await vpTask.CompressVP(new FileInfo(file), cancellationTokenSource);
                         if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                        if (!result) throw new IOException("Could not convert " + Path.GetFileName(file));
+                        if (!result) throw new IOException(Path.GetFileName(file) + ": " + vpTask.Info);
                         ProgressCurrent++;
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                     }
@@ -133,7 +115,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (!mod.modSettings.TrySave())
                         throw new IOException("Could not save the mod compression settings.");
 
-                    IsCompleted = true;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     Info = string.Empty;
                     CancelButtonVisible = false;
@@ -145,24 +127,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                Info = "Task Cancelled";
-                IsCancelled = true;
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                Info = ex.Message;
-                IsCancelled = true;
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.CompressMod()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(CompressMod));
             }
             finally
             {
                 CancelButtonVisible = false;
-                if (cancelSource == null) cancellationTokenSource?.Dispose();
-                if (!isSubTask) TaskViewModel.Instance?.CompleteQueuedTask(this);
             }
         }
     }

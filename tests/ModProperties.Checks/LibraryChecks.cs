@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Knossos.NET.Classes.FS2Installer;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
@@ -191,6 +192,23 @@ static partial class Program
                 "a conflicting data file aborts the retail move with both libraries intact");
         }
         File.Delete(conflictingPath);
+
+        using (var cancellation = new CancellationTokenSource())
+        using (var exceptions = new CancellationExceptionObserver(typeof(Fs2RetailMove)))
+        {
+            var stagingProgress = false;
+            var move = Fs2RetailMove.MoveAsync(first, destination, cancellation.Token, _ =>
+            {
+                stagingProgress = true;
+                cancellation.Cancel();
+            });
+            Pump(move);
+            Check(!move.Result && stagingProgress && exceptions.Observed == null &&
+                File.Exists(Path.Combine(first, "mod.json")) && !File.Exists(Path.Combine(destination, "mod.json")) &&
+                !Directory.EnumerateDirectories(first, ".knossos-move-retail-*").Any() &&
+                !Directory.EnumerateDirectories(second, ".knossos-move-retail-*").Any(),
+                "cancelling the retail copy removes staging and keeps the original installation");
+        }
 
         using var properties = CreateMoveProperties(moveHost, installed);
         var retailMove = properties.MoveCommand.ExecuteAsync(null);

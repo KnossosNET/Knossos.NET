@@ -6,6 +6,7 @@ using AndroidX.Core.View;
 using Avalonia.Android;
 using Avalonia.Threading;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.ViewModels;
 using AndroidNet = global::Android.Net;
 
 namespace Knossos.NET.Android;
@@ -55,7 +56,7 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+        AndroidHelper.UpdateTaskActivity = LauncherTaskService.Update;
         //Window?.AddFlags(WindowManagerFlags.Fullscreen);
 
         Instance = this;
@@ -77,6 +78,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        LauncherTaskService.Update(TaskViewModel.Instance?.IsSafeState() == false);
         hideSystemUI();
 
         if (pendingApkInstallPath != null && PackageManager?.CanRequestPackageInstalls() == true)

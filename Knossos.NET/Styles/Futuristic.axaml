@@ -356,4 +356,31 @@
     <Setter Property="BorderThickness" Value="2,0,0,0"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
+  <Style Selector=".Futuristic TextBlock.taskTitle">
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector=".Futuristic TextBlock.taskStatus">
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticMuted}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector=".Futuristic TextBlock.taskStatus.completed">
+    <Setter Property="Foreground" Value="#9BE8BD"/>
+  </Style>
+  <Style Selector=".Futuristic TextBlock.taskStatus.failed">
+    <Setter Property="Foreground" Value="#FFACA8"/>
+  </Style>
+  <Style Selector=".Futuristic ProgressBar.taskProgress">
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
+  <Style Selector=".Futuristic Button.taskAction">
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Margin" Value="0,2,6,0"/>
+  </Style>
+  <Style Selector=".Futuristic Border.taskChildren">
+    <Setter Property="Margin" Value="3,2,0,0"/>
+    <Setter Property="Padding" Value="7,2,0,0"/>
+    <Setter Property="BorderThickness" Value="2,0,0,0"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
 </Styles>

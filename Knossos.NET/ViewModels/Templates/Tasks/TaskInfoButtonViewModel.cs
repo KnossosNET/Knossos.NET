@@ -1,57 +1,29 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using System.Linq;
 
 namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskInfoButtonViewModel : ViewModelBase
     {
-        internal TaskViewModel? TaskViewModel { get; set; }
-        [ObservableProperty]
-        internal int taskNumber = 0;
-        [ObservableProperty]
-        internal string tooltip = "";
-        [ObservableProperty]
-        internal bool animate = true;
+        private readonly TaskViewModel tasks;
+        [ObservableProperty] internal int taskNumber;
+        [ObservableProperty] internal string tooltip = "Open task list";
+        [ObservableProperty] internal bool animate;
 
-        public TaskInfoButtonViewModel() 
+        public TaskInfoButtonViewModel(TaskViewModel tasks)
         {
-            TaskNumber = 0;
+            this.tasks = tasks;
+            tasks.TaskList.CollectionChanged += (_, _) => Update();
+            tasks.ActivityChanged += Update;
+            Update();
         }
 
-        public TaskInfoButtonViewModel(TaskViewModel taskViewModel)
+        private void Update()
         {
-            TaskViewModel = taskViewModel;
-            TaskNumber = taskViewModel.NumberOfTasks();
-            System.Timers.Timer timer = new System.Timers.Timer();
-            timer.Interval = 1500;
-            timer.Elapsed += Update;
-            timer.Start();
-        }
-
-        private void Update(object? _, System.Timers.ElapsedEventArgs __)
-        {
-            if(TaskViewModel != null)
-            {
-                int tasks = TaskViewModel.NumberOfTasks();
-                TaskNumber = tasks;
-                
-                if (tasks > 0)
-                {
-                    Tooltip = "Open Task List\n\n" + TaskViewModel.GetRunningTaskString();
-                    if (!TaskViewModel.IsSafeState())
-                    {
-                        Animate = true;
-                    }
-                    else
-                    {
-                        Animate = false;
-                    }
-                }
-                else
-                {
-                    Tooltip = "Open Task List";
-                    Animate = false;
-                }
-            }
+            TaskNumber = tasks.TaskList.Count;
+            Animate = !tasks.IsSafeState();
+            var active = tasks.TaskList.Where(task => !task.IsFinished).Select(task => task.Name).ToArray();
+            Tooltip = active.Length == 0 ? "Open task list" : "Open task list\n\n" + string.Join("\n", active);
         }
     }
 }

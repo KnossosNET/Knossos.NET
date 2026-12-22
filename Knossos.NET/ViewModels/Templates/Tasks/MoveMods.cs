@@ -12,7 +12,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel
     {
-        internal async Task<bool> MoveModsAsync(TaskViewModel tasks, IReadOnlyList<Mod> requested, string library,
+        internal async Task<bool> MoveModsAsync(IReadOnlyList<Mod> requested, string library,
             CancellationTokenSource cancellation, Action<string> reportError)
         {
             var token = cancellation.Token;
@@ -21,19 +21,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             installID = requested[0].id;
             installVersion = requested.Count == 1 ? requested[0].version : null;
             Name = requested.Count == 1 ? $"Move {requested[0]}" : $"Move all versions of {requested[0].title}";
-            TooltipVisible = true;
+
             Tooltip = library;
             CancelButtonVisible = true;
             ProgressBarMax = requested.Count;
             Info = "In queue";
             int completed = 0;
 
+            bool CancelMove() => CompleteTaskCancellation(completed == 0 ? "Move cancelled" : $"Move cancelled after {completed} of {requested.Count} versions");
+
             try
             {
-                while (!Dispatcher.UIThread.Invoke(() => tasks.taskQueue.TryPeek(out var next) && ReferenceEquals(next, this)))
-                    await Task.Delay(250, token);
-
-                token.ThrowIfCancellationRequested();
+                if (!await WaitForQueueAsync(token)) return CancelMove();
                 var libraries = Knossos.GetLibraryPaths();
                 var moves = requested.Select(mod => Knossos.GetInstalledMod(mod.id, mod.version)
                     ?? throw new IOException($"{mod} is no longer installed."))
@@ -43,15 +42,16 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                 foreach (var (mod, destination) in moves)
                 {
-                    token.ThrowIfCancellationRequested();
+                    if (token.IsCancellationRequested) return CancelMove();
                     Info = $"Moving version {mod.version} ({completed + 1}/{moves.Length})";
                     var progressBeforeCopy = completed;
-                    await Task.Run(() => ModLibraryMove.MoveAsync(mod, library, destination, token,
+                    var moved = await Task.Run(() => ModLibraryMove.MoveAsync(mod, library, destination, token,
                         progress => Dispatcher.UIThread.Post(() =>
                         {
                             if (completed == progressBeforeCopy)
                                 ProgressCurrent = progressBeforeCopy + progress;
-                        })), token);
+                        })));
+                    if (!moved) return CancelMove();
 
                     mod.fullPath = destination + Path.DirectorySeparatorChar;
                     mod.folderName = Path.GetFileName(destination);
@@ -61,19 +61,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 }
 
                 Info = $"Moved to {library}";
-                IsCompleted = true;
+                CompleteTaskSuccess();
                 return true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                IsCancelled = true;
-                Info = completed == 0 ? "Move cancelled" : $"Move cancelled after {completed} of {requested.Count} versions";
-                return false;
+                return CancelMove();
             }
             catch (Exception ex)
             {
-                IsCancelled = true;
-                Info = completed == 0 ? $"Move failed: {ex.Message}" : $"Moved {completed} of {requested.Count} versions. {ex.Message}";
+                var message = TaskError.Describe(ex);
+                CompleteTaskFailure(completed == 0 ? message : $"Moved {completed} of {requested.Count} versions. {message}");
                 Log.Add(Log.LogSeverity.Error, nameof(MoveModsAsync), ex);
                 reportError(Info);
                 return false;
@@ -81,7 +79,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             finally
             {
                 CancelButtonVisible = false;
-                tasks.CompleteQueuedTask(this);
             }
         }
     }

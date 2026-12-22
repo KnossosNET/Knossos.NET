@@ -36,7 +36,7 @@ namespace Knossos.NET.Classes.Tasks
             get { lock (pendingVersions) return pendingVersions.Count != 0; }
         }
         internal void Track(TaskItemViewModel task) => Dispatcher.UIThread.Invoke(() => taskChanged?.Invoke(task));
-        public void Cancel() => cancellation.Cancel();
+        public void Cancel() => TaskItemViewModel.RequestCancellation(cancellation);
         public void Dispose()
         {
             if (disposed) return;

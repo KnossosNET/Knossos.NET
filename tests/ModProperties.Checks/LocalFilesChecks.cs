@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using Knossos.NET;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Tasks;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
 using Knossos.NET.Views;
@@ -25,8 +26,6 @@ static partial class Program
         Knossos.NET.Knossos.globalSettings.basePath = library;
         Knossos.NET.Knossos.globalSettings.modCompression = CompressionSettings.Manual;
         var tasks = new TaskViewModel();
-        var queue = (Queue<TaskItemViewModel>)typeof(TaskViewModel).GetProperty("taskQueue",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
         var taskList = (System.Collections.ObjectModel.ObservableCollection<TaskItemViewModel>)typeof(TaskViewModel)
             .GetProperty("TaskList", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tasks)!;
 
@@ -100,10 +99,10 @@ static partial class Program
             Pump();
             owner.CloseModalCommand.Execute(null);
             Pump(dismiss);
-            Check(queue.Count == 0 && !owner.Versions.IsApplying, "dismissing the scope dialog queues no operation");
+            Check(tasks.QueuedTasks.Count == 0 && !owner.Versions.IsApplying, "dismissing the scope dialog queues no operation");
 
             var blocker = new TaskItemViewModel();
-            queue.Enqueue(blocker);
+            tasks.EnqueueTask(blocker);
             var cancelled = ChangeCompression(owner, CompressionScope.Active);
             Pump();
             var activeTask = owner.Versions.ActiveTask;
@@ -121,9 +120,9 @@ static partial class Program
                 "reopening in Versions displays the same queued compression task");
             resumed.Versions.CancelOperationCommand.Execute(null);
             Pump(cancelled);
-            Check(queue.Count == 1 && ReferenceEquals(queue.Peek(), blocker) && !resumed.Versions.IsApplying && File.Exists(data),
+            Check(tasks.QueuedTasks.Count == 1 && ReferenceEquals(tasks.QueuedTasks[0], blocker) && !resumed.Versions.IsApplying && File.Exists(data),
                 "cancelling queued compression removes only that request");
-            queue.Dequeue();
+            tasks.CompleteQueuedTask(tasks.QueuedTasks[0]);
 
             resumed.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.Files);
             Pump(ChangeCompression(resumed, CompressionScope.Active));
@@ -182,6 +181,21 @@ static partial class Program
             Pump(bad);
             Check(!bad.Result && tasks.IsSafeState() && File.Exists(archive), "truncated VPC fails verification and releases the queue");
             File.WriteAllBytes(archive, originalArchive);
+
+            using (var exceptions = new CancellationExceptionObserver(typeof(TaskItemViewModel)))
+            {
+                using var operation = new ModInstallOperation(parent =>
+                    parent.TaskList.CollectionChanged += (_, _) => parent.CancelTaskCommand());
+                var cancelledConversion = tasks.ChangeModCompressionAsync(active, compress: false, operation);
+                Pump(cancelledConversion);
+                var parent = taskList[^1];
+                Check(!cancelledConversion.Result && parent is { IsCancelled: true, IsFailed: false } &&
+                    parent.TaskList.Single() is { IsCancelled: true, IsFailed: false } && tasks.IsSafeState() &&
+                    active.modSettings.isCompressed && File.Exists(loose) && File.Exists(archive),
+                    "cancelling at the start of loose-file decompression preserves the installed files");
+                Check(exceptions.Observed == null, "decompression returns cancellation to its parent without throwing: " + exceptions.Observed);
+            }
+
             var baselineTasks = taskList.Count;
             Pump(ChangeCompression(resumed, CompressionScope.All));
             Pump(resumed.Files.CurrentMeasurement);
@@ -217,7 +231,7 @@ static partial class Program
                 "decompressing all processes both compressed versions");
 
             Pump(resumed.Files.CurrentMeasurement);
-            queue.Enqueue(blocker);
+            tasks.EnqueueTask(blocker);
             var queued = ChangeCompression(resumed, CompressionScope.Active);
             Pump();
             Check(resumed.Versions.ActiveTask?.Info == "In Queue", "compression waits for its queue slot before converting files");
@@ -225,7 +239,7 @@ static partial class Program
             active.modSettings.isCompressed = true;
             active.modSettings.Save();
             var skipped = resumed.Versions.ActiveTask!;
-            queue.Dequeue();
+            tasks.CompleteQueuedTask(tasks.QueuedTasks[0]);
             Pump(queued);
             Check(skipped.Info == "Already compressed" && File.Exists(data),
                 "a version that changes state while queued is rechecked before any conversion");
