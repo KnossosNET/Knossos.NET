@@ -20,12 +20,13 @@ Add `Classes="Futuristic"` to a view root to opt into Futuristic.axaml, which is
 | TextBlock | heading, muted | Page title, secondary text |
 | Button | play, debug, editor, accent, danger | Action roles |
 | Button | navigation, selected | Sidebar entry and active state |
-| Button | mediaTab, selected | Underlined gallery tab |
+| Button | `tabHeader`, `selected` | Tab for switching the contents of a shared panel, as in Engines |
 | Button | thumbnail | Edge-to-edge media tile |
-| TabControl | `tabs primaryTabs` | Default for top-level tabs, including the Mod Editor and Community. Labels are 26px, semibold. |
-| TabControl | `tabs` | Secondary tabs inside a page. Labels are 15px. |
+| TabControl | `tabs` | Tabs for separate panels at any level, as in Develop and Community |
 
 Override the named brush resources to theme the design. Keep component layout in its view; reusable styles belong here. Hover, pressed, and disabled states are defined centrally.
+
+Use 16px medium labels, a 44px minimum target height, and a 2px accent underline on the selected tab. The `tabs` class wraps headers when their row runs out of space. Put `tabHeader` buttons in a `WrapPanel` and bind `Classes.selected` to the active section.
 
 ## Responsive layout
 

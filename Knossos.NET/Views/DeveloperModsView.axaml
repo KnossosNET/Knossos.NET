@@ -17,7 +17,7 @@
     </Style>
   </UserControl.Styles>
 
-  <TabControl Classes="tabs primaryTabs" Margin="12,6,12,12" SelectedIndex="{Binding TabIndex}">
+  <TabControl Classes="tabs" Margin="12" SelectedIndex="{Binding TabIndex}">
     <TabItem Header="{Binding EditorTabLabel}">
       <Grid Classes="EditorWorkspace" ColumnDefinitions="248,*" ColumnSpacing="12" Margin="0,8,0,0">
         <Border Classes="surface" Padding="10">

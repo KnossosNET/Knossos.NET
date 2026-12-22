@@ -112,10 +112,10 @@
         <Border x:Name="GalleryPanel" Grid.Column="1" Classes="surface" Padding="12" VerticalAlignment="Top">
           <StackPanel Spacing="12">
             <Grid ColumnDefinitions="*,*">
-              <Button Classes="mediaTab" Classes.selected="{Binding !ShowVideos}" Command="{Binding SelectMediaTabCommand}" CommandParameter="screenshots" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10">
+              <Button Classes="tabHeader" Classes.selected="{Binding !ShowVideos}" Command="{Binding SelectMediaTabCommand}" CommandParameter="screenshots" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10">
                 <TextBlock Text="{Binding ScreenshotTab}" TextWrapping="Wrap" TextAlignment="Center"/>
               </Button>
-              <Button Grid.Column="1" Classes="mediaTab" Classes.selected="{Binding ShowVideos}" Command="{Binding SelectMediaTabCommand}" CommandParameter="videos" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10">
+              <Button Grid.Column="1" Classes="tabHeader" Classes.selected="{Binding ShowVideos}" Command="{Binding SelectMediaTabCommand}" CommandParameter="videos" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10">
                 <TextBlock Text="{Binding VideoTab}" TextWrapping="Wrap" TextAlignment="Center"/>
               </Button>
             </Grid>

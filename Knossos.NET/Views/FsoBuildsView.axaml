@@ -19,13 +19,13 @@
   <Grid RowDefinitions="Auto,*" Margin="12" RowSpacing="12">
     <StackPanel Spacing="8">
       <WrapPanel>
-        <Button Classes="mediaTab" Classes.selected="{Binding IsStable}" Content="Stable" Command="{Binding SelectChannelCommand}"
+        <Button Classes="tabHeader" Classes.selected="{Binding IsStable}" Content="Stable" Command="{Binding SelectChannelCommand}"
                 CommandParameter="{x:Static fso:FsoStability.Stable}" ToolTip.Tip="Tested releases for regular play"/>
-        <Button Classes="mediaTab" Classes.selected="{Binding IsNightly}" Content="Nightly" Command="{Binding SelectChannelCommand}"
+        <Button Classes="tabHeader" Classes.selected="{Binding IsNightly}" Content="Nightly" Command="{Binding SelectChannelCommand}"
                 CommandParameter="{x:Static fso:FsoStability.Nightly}" ToolTip.Tip="Builds with the latest changes"/>
-        <Button Classes="mediaTab" Classes.selected="{Binding IsRc}" Content="RC" Command="{Binding SelectChannelCommand}"
+        <Button Classes="tabHeader" Classes.selected="{Binding IsRc}" Content="RC" Command="{Binding SelectChannelCommand}"
                 CommandParameter="{x:Static fso:FsoStability.RC}" ToolTip.Tip="Release candidate builds"/>
-        <Button Classes="mediaTab" Classes.selected="{Binding IsCustom}" Content="Custom" Command="{Binding SelectChannelCommand}"
+        <Button Classes="tabHeader" Classes.selected="{Binding IsCustom}" Content="Custom" Command="{Binding SelectChannelCommand}"
                 CommandParameter="{x:Static fso:FsoStability.Custom}" ToolTip.Tip="Project-specific and locally imported builds"/>
       </WrapPanel>
       <Border Classes="surface" Padding="10,4">

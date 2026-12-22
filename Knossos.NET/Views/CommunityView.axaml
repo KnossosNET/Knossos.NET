@@ -6,7 +6,7 @@
              x:Class="Knossos.NET.Views.CommunityView"
              x:DataType="vm:CommunityViewModel"
              Classes="Futuristic workspace">
-    <TabControl Classes="tabs primaryTabs" Margin="12,6,12,12">
+    <TabControl Classes="tabs" Margin="12">
         <TabItem Header="Resources">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                 <UniformGrid Columns="1" RowSpacing="8" ColumnSpacing="8" Margin="0,8,0,0"

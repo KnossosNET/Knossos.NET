@@ -72,6 +72,10 @@ partial class Program
             host.Show();
             Pump();
             Check(view.Bounds.Width > 660, "Engine page measures at desktop width");
+            var channelTabs = view.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("tabHeader")).ToArray();
+            Check(channelTabs.Length == 4 && channelTabs.All(tab => tab.FontSize == 16 && tab.Bounds.Height >= 44),
+                "Engine tabs use the shared Futuristic tab size");
+            var engineUnderline = channelTabs[0].BorderBrush;
 
             var toolbar = view.FindControl<WrapPanel>("EngineToolbar")!;
             var filter = toolbar.Children.OfType<CheckBox>().First();
@@ -122,6 +126,21 @@ partial class Program
                 Check(dialog.Bounds.Width > 660, $"{dialog.Title} measures at desktop width");
                 host.Width = 320;
             }
+
+            var community = new CommunityView { DataContext = new CommunityViewModel() };
+            host.Content = community;
+            Pump();
+            host.UpdateLayout();
+            var communityTabs = (TabControl)community.Content!;
+            var communityHeaders = communityTabs.Items.OfType<TabItem>().ToArray();
+            Check(communityHeaders.Length == 3 && communityHeaders.All(tab => tab.FontSize == 16 && tab.Bounds.Height >= 44 &&
+                  tab.Bounds.Right <= communityTabs.Bounds.Width), "Futuristic Community tabs fit the phone viewport");
+            communityTabs.SelectedIndex = 2;
+            Pump();
+            var activeHeader = communityHeaders[2].GetVisualDescendants().OfType<ContentPresenter>()
+                .Single(presenter => presenter.Name == "TabHeaderPresenter");
+            Check(activeHeader.BorderThickness == new Thickness(0, 0, 0, 2) &&
+                  Equals(activeHeader.BorderBrush, engineUnderline), "the selected Community tab uses the Engine underline");
             host.Close();
 
             foreach (var width in new[] { 900, 320 })
