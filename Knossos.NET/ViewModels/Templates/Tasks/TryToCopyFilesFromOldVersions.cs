@@ -1,5 +1,6 @@
 ﻿using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Tasks;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -90,7 +91,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         cancellationTokenSource = new CancellationTokenSource();
 
                     if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                        return CompleteTaskCancellation();
 
                     //Lets try all old versions
                     foreach (var oldVer in oldVersions)
@@ -180,7 +181,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         }
                                     }
                                     if (cancellationTokenSource.IsCancellationRequested)
-                                        throw new TaskCanceledException();
+                                        return CompleteTaskCancellation();
                                 }
 
                                 //we can know if the verify completed by checking the copySrcList
@@ -191,21 +192,30 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     for (int i = 0; i < copySrcList.Count(); i++)
                                     {
                                         //Make sure the dest folder structure exist
-                                        Directory.CreateDirectory(Path.GetDirectoryName(copyDstList[i])!);
-                                        //First lets try to hardlink, if one fails or it is disabled, revert to copy files
-                                        if (useHardlinks)
+                                        var destination = copyDstList[i];
+                                        var parent = Path.GetDirectoryName(destination)!;
+                                        InstalledModFile.CreateUnlinkedDirectory(mod.fullPath, parent);
+                                        var temporary = Path.Combine(parent, ".reuse-" + Guid.NewGuid().ToString("N"));
+                                        try
                                         {
-                                            Info = "Hardlink file: " + (i + 1).ToString() + " / " + copySrcList.Count() + " (" + Path.GetFileName(copyDstList[i]) + ")";
-                                            useHardlinks = HardLink.CreateFileLink(copySrcList[i], copyDstList[i]);
+                                            if (useHardlinks)
+                                            {
+                                                Info = "Hardlink file: " + (i + 1) + " / " + copySrcList.Count + " (" + Path.GetFileName(destination) + ")";
+                                                useHardlinks = HardLink.CreateFileLink(copySrcList[i], temporary);
+                                            }
+                                            if (!useHardlinks)
+                                            {
+                                                Info = "Copy file: " + (i + 1) + " / " + copySrcList.Count + " (" + Path.GetFileName(destination) + ")";
+                                                File.Copy(copySrcList[i], temporary);
+                                            }
+                                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                                            // The destination can share an inode with the active version.
+                                            File.Move(temporary, destination, overwrite: true);
                                         }
-                                        if (!useHardlinks)
-                                        {
-                                            Info = "Copy file: " + (i + 1).ToString() + " / " + copySrcList.Count() + " (" + Path.GetFileName(copyDstList[i]) + ")";
-                                            File.Copy(copySrcList[i], copyDstList[i], true);
-                                        }
+                                        finally { File.Delete(temporary); }
                                         ++ProgressCurrent;
                                         if (cancellationTokenSource.IsCancellationRequested)
-                                            throw new TaskCanceledException();
+                                            return CompleteTaskCancellation();
                                     }
                                     //If we get here without any exceptions it means it completed successfully
                                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.TryToCopyFilesFromOldVersions()", "All files needed for nebula file " + file.filename + " were copied from " + oldVer + ". Download from nebula was skipped successfully.");

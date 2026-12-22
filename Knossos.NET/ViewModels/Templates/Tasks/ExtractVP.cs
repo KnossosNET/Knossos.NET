@@ -1,4 +1,5 @@
 ﻿using System;
+using Knossos.NET.Classes.Tasks;
 using System.IO;
 using System.Threading.Tasks;
 using System.Threading;
@@ -8,8 +9,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
-        private async Task<bool> ExtractVP(FileInfo vpFile, CancellationTokenSource? cancelSource = null)
+        private async Task<bool> ExtractVP(FileInfo vpFile, CancellationTokenSource? cancelSource = null, string? stagingRoot = null)
         {
+            string? stagedOutput = null;
             try
             {
                 if (!TaskIsSet)
@@ -29,17 +31,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     CancelButtonVisible = false;
                     Name = "Extracting: " + vpFile.Name;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.ExtractVP()", "Starting to extractVP VP file: " + vpFile.Name);
 
+                    if (stagingRoot != null)
+                        stagedOutput = Directory.CreateDirectory(Path.Combine(stagingRoot, ".vp-" + Guid.NewGuid().ToString("N"))).FullName;
+                    var destination = vpFile.Directory!.FullName;
                     await Task.Run(async () => {
                         var vp = new VPContainer();
                         await vp.LoadVP(vpFile.FullName);
-                        await vp.ExtractVpAsync(vpFile.Directory!.FullName, extractCallback);
+                        await vp.ExtractVpAsync(stagedOutput ?? destination, extractCallback);
                     });
 
                     if (cancellationTokenSource.IsCancellationRequested)
@@ -49,8 +51,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             File.Delete(vpFile.FullName);
                         }
                         catch { }
-                        throw new TaskCanceledException();
+                        return CompleteTaskCancellation();
                     }
+                    if (stagedOutput != null && !InstalledModFile.PublishFiles(stagedOutput, destination, cancellationTokenSource.Token))
+                        return CompleteTaskCancellation();
                     File.Delete(vpFile.FullName);
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.ExtractVP()", "ExtractVP VP finished: " + vpFile.Name + " Processed Files: " + ProgressBarMax);
                     Info = "";
@@ -92,6 +96,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 }
                 Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.ExtractVP()", ex);
                 return false;
+            }
+            finally
+            {
+                if (stagedOutput != null) ModLibraryMove.CleanTemporaryDirectory(stagedOutput);
             }
         }
     }

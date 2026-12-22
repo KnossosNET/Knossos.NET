@@ -1,5 +1,6 @@
 using Knossos.NET.Classes.Mods;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
@@ -23,6 +24,17 @@ namespace Knossos.NET.Classes.Tasks
 
         internal static string Find(string expected) =>
             File.Exists(expected) ? expected : CompressedPath(expected);
+
+        internal static void CreateUnlinkedDirectory(string root, string path)
+        {
+            for (var folder = new DirectoryInfo(path); folder != null &&
+                KnUtils.IsSubPath(root, Path.GetRelativePath(root, folder.FullName)); folder = folder.Parent)
+            {
+                if (folder.Exists && (folder.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Cannot write package files through a linked directory.");
+            }
+            Directory.CreateDirectory(path);
+        }
 
         internal static bool NeedsCompressionChange(Mod mod, bool compress, CancellationToken token)
         {
@@ -54,34 +66,52 @@ namespace Knossos.NET.Classes.Tasks
                     ContainsCompressedFiles(Path.Combine(mod.fullPath, "data"), true, true);
         }
 
-        internal static void PublishRepair(string stagingFolder, string modFolder, CancellationToken token)
+        internal static bool PublishFiles(string stagingFolder, string modFolder, CancellationToken token, bool removeCompressedAlternates = false)
         {
-            foreach (var file in Directory.EnumerateFiles(stagingFolder, "*", new EnumerationOptions
+            if (!Directory.Exists(stagingFolder)) return true;
+            var directories = new Stack<DirectoryInfo>();
+            directories.Push(new DirectoryInfo(stagingFolder));
+            while (directories.TryPop(out var directory))
             {
-                RecurseSubdirectories = true,
-                AttributesToSkip = FileAttributes.ReparsePoint
-            }))
-            {
-                token.ThrowIfCancellationRequested();
-                var destination = Resolve(modFolder, Path.GetRelativePath(stagingFolder, file));
-                var parent = Path.GetDirectoryName(destination)!;
-                for (var folder = new DirectoryInfo(parent); folder != null &&
-                    KnUtils.IsSubPath(modFolder, Path.GetRelativePath(modFolder, folder.FullName)); folder = folder.Parent)
+                foreach (var entry in directory.EnumerateFileSystemInfos())
                 {
-                    if (folder.Exists && (folder.Attributes & FileAttributes.ReparsePoint) != 0)
-                        throw new IOException("Cannot repair files through a linked directory.");
+                    if (token.IsCancellationRequested) return false;
+                    var destination = Resolve(modFolder, Path.GetRelativePath(stagingFolder, entry.FullName));
+                    var linked = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
+                    if (linked && removeCompressedAlternates) continue;
+                    var parent = entry is DirectoryInfo && !linked ? destination : Path.GetDirectoryName(destination)!;
+                    CreateUnlinkedDirectory(modFolder, parent);
+                    if (linked)
+                    {
+                        // Keep relative links inside the extracted tree without following them.
+                        if (entry.LinkTarget is not { } target || Path.IsPathRooted(target) ||
+                            !KnUtils.IsSubPath(stagingFolder, Path.GetRelativePath(stagingFolder, Path.GetFullPath(target, directory.FullName))))
+                            throw new IOException("Cannot publish a link outside the extracted files.");
+                        if (entry is DirectoryInfo) Directory.Move(entry.FullName, destination);
+                        else File.Move(entry.FullName, destination, overwrite: true);
+                    }
+                    else if (entry is DirectoryInfo child)
+                    {
+                        directories.Push(child);
+                    }
+                    else
+                    {
+                        // Replace the directory entry so that the original content of any hardlink stays intact.
+                        File.Move(entry.FullName, destination, overwrite: true);
+                        if (removeCompressedAlternates) File.Delete(CompressedPath(destination));
+                    }
                 }
-                Directory.CreateDirectory(parent);
-                // Replacing the directory entry leaves any other hardlinks to the old file intact.
-                File.Move(file, destination, overwrite: true);
-                File.Delete(CompressedPath(destination));
             }
+            return true;
         }
 
-        internal static async Task<string> GetHashAsync(string actual, string expected, CancellationToken token)
+        internal static async Task<string?> GetHashAsync(string actual, string expected, CancellationToken token)
         {
             if (actual == expected)
-                return Convert.ToHexString(await KnUtils.ComputeFileSha256Async(actual, token));
+            {
+                var digest = await KnUtils.TryComputeFileSha256Async(actual, token);
+                return digest == null ? null : Convert.ToHexString(digest);
+            }
 
             using var sha = SHA256.Create();
             using var hash = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write);

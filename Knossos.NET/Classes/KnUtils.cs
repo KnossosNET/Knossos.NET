@@ -542,7 +542,8 @@ namespace Knossos.NET
                             if (subDir.Name.StartsWith("."))
                                 continue;
                             var newDestinationDir = Path.Combine(destinationDir, subDir.Name);
-                            await CopyDirectoryAsync(subDir.FullName, newDestinationDir, true, cancelSource, progressCallback, ignoreExtensions);
+                            if (!await CopyDirectoryAsync(subDir.FullName, newDestinationDir, true, cancelSource, progressCallback, ignoreExtensions))
+                                return false;
                         }
                     }
 
@@ -634,7 +635,8 @@ namespace Knossos.NET
         {
             try
             {
-                return Convert.ToHexStringLower(await ComputeFileSha256Async(fullPath, CancellationToken.None));
+                if (await TryComputeFileSha256Async(fullPath, CancellationToken.None) is { } hash)
+                    return Convert.ToHexStringLower(hash);
             }
             catch (Exception ex)
             {
@@ -643,11 +645,22 @@ namespace Knossos.NET
             return null;
         }
 
-        internal static async Task<byte[]> ComputeFileSha256Async(string path, CancellationToken token)
+        internal static async Task<byte[]?> TryComputeFileSha256Async(string path, CancellationToken token)
         {
+            if (token.IsCancellationRequested) return null;
             using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 bufferSize: 4096, options: FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return await SHA256.HashDataAsync(input, token).ConfigureAwait(false);
+            return await TryComputeSha256Async(input, token).ConfigureAwait(false);
+        }
+
+        internal static async Task<byte[]?> TryComputeSha256Async(Stream input, CancellationToken token)
+        {
+            if (token.IsCancellationRequested) return null;
+            var hash = SHA256.HashDataAsync(input, token).AsTask();
+            // Inspect the completed task without throwing for caller cancellation, then propagate real read failures.
+            await ((Task)hash).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (hash.IsCanceled && token.IsCancellationRequested) return null;
+            return await hash.ConfigureAwait(false);
         }
 
         /// <summary>
@@ -1051,6 +1064,7 @@ namespace Knossos.NET
                     if (cancellationTokenSource == null)
                         cancellationTokenSource = new CancellationTokenSource();
 
+                    if (cancellationTokenSource.IsCancellationRequested) return false;
                     progressCallback?.Invoke(0);
 
                     bool result = false;
@@ -1065,7 +1079,7 @@ namespace Knossos.NET
                             {
                                 Log.Add(Log.LogSeverity.Warning, "KnUtils.DecompressFile()", "Sharpcompress triggered an exception: " + ex.Message + ". Using SevenZip console utility instead.");
                             }
-                            if (!result)
+                            if (!result && !cancellationTokenSource.IsCancellationRequested)
                             {
                                 result = await DecompressFileSevenZip(compressedFilePath, destFolderPath, cancellationTokenSource, extractFullPath, progressCallback).ConfigureAwait(false);
                             }
@@ -1137,7 +1151,7 @@ namespace Knossos.NET
             try
             {
                 if (cancellationTokenSource.IsCancellationRequested)
-                    throw new TaskCanceledException();
+                    return false;
 
                 using (var fileStream = new ProgressStream(File.Open(compressedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read), progressCallback))
                 {
@@ -1202,10 +1216,7 @@ namespace Knossos.NET
                                         });
                                     }
                                 }
-                                if (cancellationTokenSource!.IsCancellationRequested)
-                                {
-                                    throw new TaskCanceledException();
-                                }
+                                if (cancellationTokenSource.IsCancellationRequested) return false;
                             }
                         }
                     }
@@ -1229,10 +1240,7 @@ namespace Knossos.NET
                                         }
                                         reader.WriteEntryToDirectory(destFolderPath, new ExtractionOptions() { ExtractFullPath = extractFullPath, Overwrite = true });
                                     }
-                                    if (cancellationTokenSource!.IsCancellationRequested)
-                                    {
-                                        throw new TaskCanceledException();
-                                    }
+                                    if (cancellationTokenSource.IsCancellationRequested) return false;
                                 }
                             }
                             else
@@ -1249,10 +1257,7 @@ namespace Knossos.NET
                                         }
                                         entry.WriteToDirectory(destFolderPath, new ExtractionOptions() { ExtractFullPath = extractFullPath, Overwrite = true });
                                     }
-                                    if (cancellationTokenSource!.IsCancellationRequested)
-                                    {
-                                        throw new TaskCanceledException();
-                                    }
+                                    if (cancellationTokenSource.IsCancellationRequested) return false;
                                 }
                             }
                         }
@@ -1507,6 +1512,10 @@ namespace Knossos.NET
                 return TopLevel.GetTopLevel(MainView.instance)!;
             throw new InvalidOperationException("Unable to resolve TopLevel/owner.");
         }
+
+        internal static Window? GetActiveWindow() =>
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
+                .FirstOrDefault(window => window.IsActive) ?? MainWindow.instance;
 
         /// <summary>
         /// Opens any file on the right application in the operative system

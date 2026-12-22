@@ -1,6 +1,7 @@
 ﻿using Avalonia.Threading;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.ModEditor;
+using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.Tasks;
@@ -22,10 +23,16 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool addOnly = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null, string? libraryPath = null)
         {
             string? modPath = null;
+            string? staging = null;
+            string? backup = null;
+            var published = false;
             var createdModDirectory = false;
             Mod? installed = null;
             Dictionary<string, bool>? developerActivation = null;
             ModReinstallBackup? reinstallBackup = null;
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
+            var cancellation = cancelSource ?? ownedCancellation!;
+            var installToken = cancellation.Token;
             // Capture removal authorization before waiting. Later installs may add other packages.
             var isDlc = mod.type == ModType.dlc;
             Mod? FindInstalled() => isDlc ? Knossos.GetInstalledDlc(mod.id, mod.version) : Knossos.GetInstalledMod(mod.id, mod.version);
@@ -36,16 +43,24 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 ? initial!.packages.Where(p => removePackages?.Contains(p.name) ?? mod.packages.Any(m => m.name == p.name && !m.isSelected)).Select(p => p.name)
                 : Array.Empty<string>());
             var requestedPackages = mod.packages.Where(p => p.isSelected).Select(p => p.name).ToHashSet();
-            void ApplyActivation(Mod target)
+            async Task<bool> CancelInstallationAsync()
             {
-                if (!target.devMode) return;
-                foreach (var pkg in target.packages)
+                CompleteTaskCancellation();
+                try
                 {
-                    if (preserveExisting && requestedPackages.Contains(pkg.name)) pkg.isEnabled = true;
-                    else if (!preserveExisting && packageActivation?.TryGetValue(pkg.name, out var enabled) == true) pkg.isEnabled = enabled;
+                    if (modPath != null && createdModDirectory)
+                        Directory.Delete(modPath, true);
                 }
-                target.SaveJson();
+                catch { }
+
+                if (!isDlc)
+                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
+                return false;
             }
+
+            bool GetActivation(ModPackage package) => preserveExisting
+                ? requestedPackages.Contains(package.name) || package.isEnabled
+                : packageActivation?.GetValueOrDefault(package.name, package.isEnabled) ?? package.isEnabled;
 
             try
             {
@@ -54,14 +69,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     TaskIsSet = true;
                     installVersion = mod.version;
                     installID = mod.id;
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
+                    cancellationTokenSource = cancellation;
                     CancelButtonVisible = true;
                     Name = "Downloading " + mod.ToString();
                     ShowProgressText = false;
@@ -75,14 +83,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     //Wait in Queue
                     while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
                     {
+                        if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
                         await Task.Delay(1000);
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
                     }
 
-                    cancellationTokenSource.Token.ThrowIfCancellationRequested();
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
 
                     if (!mod.devMode && !isDlc)
                     {
@@ -111,6 +116,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         Check if its installed, even on install task it could have been installed by another task that was in the queue
                     */
                     installed = FindInstalled();
+                    var registered = installed;
+                    if (installed != null && (!reinstallCurrentVersion || ReferenceEquals(mod, registered)))
+                    {
+                        // Keep the request and registered object independent of the staged files.
+                        mod = ModPackageCatalog.Copy(mod);
+                        foreach (var package in mod.packages) package.isSelected = requestedPackages.Contains(package.name);
+                    }
+                    installed?.ReLoadJson();
                     if (isDlc)
                     {
                         if (installed?.devMode == true)
@@ -122,11 +135,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (preserveExisting) mod.packages.RemoveAll(p => !p.isSelected);
                     if (installed != null)
                     {
-                        installed.ReLoadJson();
                         installed.modSettings.Load(installed.fullPath);
                         mod.modSettings = installed.modSettings;
                         mod.devMode = installed.devMode;
-                        if (installed.devMode) developerActivation = installed.packages.ToDictionary(p => p.name, p => p.isEnabled);
                         Name = "Modify " + mod.ToString();
                         compressMod = installed.modSettings.isCompressed;
                     }
@@ -154,17 +165,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         !KnUtils.IsSafePathComponent(mod.version) ||
                         (mod.parent != null && !KnUtils.IsSafePathComponent(mod.parent)))
                     {
-                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", "Refusing to install: mod has unsafe id/version/parent: id=" + mod.id + " version=" + mod.version + " parent=" + mod.parent);
-                        CancelTaskCommand();
-                        throw new TaskCanceledException();
+                        throw new InvalidDataException("The mod manifest contains an invalid ID, version, or parent.");
                     }
                     foreach (var pkg in mod.packages)
                     {
                         if (pkg.folder != null && !KnUtils.IsSafePathComponent(pkg.folder))
                         {
-                            Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", "Refusing to install: mod " + mod.id + " has unsafe package folder: " + pkg.folder);
-                            CancelTaskCommand();
-                            throw new TaskCanceledException();
+                            throw new InvalidDataException($"Invalid package folder in the mod manifest: '{pkg.folder}'.");
                         }
                     }
 
@@ -187,8 +194,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         }
                         else
                         {
-                            Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", "Unable to determine mod root pack " + mod.ToString() + " Type: " + mod.type + " Parent: " + mod.parent);
-                            throw new TaskCanceledException();
+                            throw new InvalidDataException($"Could not determine the parent of {mod}.");
                         }
                     }
 
@@ -200,13 +206,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         throw new IOException($"The library '{targetLibrary}' is unavailable. Check its connection or choose an available library.");
                     }
-                    modPath = installed == null
+                    var destination = installed == null
                         ? Path.Combine(targetLibrary, rootPack, modFolder)
                         : Path.TrimEndingDirectorySeparator(installed.fullPath);
-                    if (!Knossos.IsPathInLibrary(targetLibrary, modPath))
-                        throw new IOException($"The installation path '{modPath}' is outside the selected library.");
-                    if (installed == null && (Directory.Exists(modPath) || File.Exists(modPath)))
-                        throw new IOException($"The installation path '{modPath}' already exists.");
+                    modPath = destination;
+                    if (!Knossos.IsPathInLibrary(targetLibrary, destination))
+                        throw new IOException($"The installation path '{destination}' is outside the selected library.");
+                    if (installed == null && (Directory.Exists(destination) || File.Exists(destination)))
+                        throw new IOException($"The installation path '{destination}' already exists.");
 
                     if (reinstallCurrentVersion)
                     {
@@ -222,129 +229,84 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         reinstallPkgs = mod.packages.Where(p => p.isSelected).ToList();
                     }
 
-                    /* Metadata update */
-                    bool metaUpdate = false;
-                    if (installed != null && !preserveExisting && Mod.IsMetaUpdate(mod, installed))
+                    bool ShouldInstall(ModPackage package) => (package.isSelected || mod.devMode) &&
+                        (installed == null || !installed.packages.Any(p => p.name == package.name) ||
+                         reinstallPkgs?.Any(p => p.name == package.name) == true);
+                    bool ShouldRemove(ModPackage package) => removals.Contains(package.name) &&
+                        mod.packages.Any(request => request.name == package.name);
+                    bool HasMetadataUpdate() => installed != null && !preserveExisting && Mod.IsMetaUpdate(mod, installed);
+
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
+                    ModLibraryMove.TreeSnapshot? installedFiles = null;
+                    if (installed != null && !reinstallCurrentVersion)
                     {
-                        metaUpdate = true;
-                        installed.lastUpdate = mod.lastUpdate;
-                        installed.firstRelease = mod.firstRelease;
-                        installed.releaseThread = mod.releaseThread;
-                        installed.title = mod.title;
-                        installed.description = mod.description;
-                        installed.modFlag = mod.modFlag;
-                        installed.videos = mod.videos;
-                        foreach (var pkg in installed.packages)
+                        var changesActivation = installed.devMode && installed.packages.Any(p => GetActivation(p) != p.isEnabled);
+                        var removesPackages = !installed.devMode && installed.packages.Any(ShouldRemove);
+                        if (!changesActivation && !removesPackages && !HasMetadataUpdate() && !mod.packages.Any(ShouldInstall))
                         {
-                            var other = mod.packages.FirstOrDefault(p => p.name == pkg.name);
-                            if (other != null)
-                            {
-                                pkg.dependencies = other.dependencies;
-                            }
+                            Info = string.Empty;
+                            IsCompleted = true;
+                            CancelButtonVisible = false;
+                            return true;
                         }
-                        installed.SaveJson();
-                        installed.tile = mod.tile;
-                        installed.banner = mod.banner;
-                        var msg = new TaskItemViewModel();
-                        msg.ShowMsg("Metadata was updated", null);
-                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, msg));
+
+                        if (Knossos.LibraryPathComparer.Equals(destination, targetLibrary))
+                            throw new IOException("The installed mod needs its own folder within the library to update its packages.");
+                        Info = "Preparing installed files";
+                        staging = Path.Combine(Path.GetDirectoryName(destination)!, ModLibraryMove.TemporaryDirectoryPrefix + Guid.NewGuid().ToString("N"));
+                        modPath = Path.Combine(staging, "replacement");
+                        installedFiles = await Task.Run(() => ModLibraryMove.CopyTree(destination, modPath, installToken, preferHardlinks: allowHardlinks));
+                        if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
+
+                        installed = new Mod(modPath + Path.DirectorySeparatorChar, Path.GetFileName(destination));
+                        if (installed.id != mod.id || installed.version != mod.version)
+                            throw new IOException("The installed mod manifest does not match the requested version.");
+                        if (isDlc && installed.devMode)
+                            throw new InvalidOperationException("This DLC version is already present as a developer project.");
+                        mod.devMode = installed.devMode;
+                        mod.modSettings = installed.modSettings;
+                        compressMod = installed.modSettings.isCompressed;
                     }
 
-                    /* Delete pkgs */
-                    if (installed != null && !installed.devMode && !reinstallCurrentVersion)
+                    if (installed is { devMode: true }) developerActivation = installed.packages.ToDictionary(p => p.name, p => p.isEnabled);
+                    bool metaUpdate = HasMetadataUpdate();
+                    var catalogPackages = metaUpdate ? mod.packages.ToArray() : Array.Empty<ModPackage>();
+                    if (staging != null && installed is { devMode: false })
                     {
-                        bool save = false;
-                        foreach (var modpkg in mod.packages.ToList())
+                        foreach (var package in installed.packages.Where(ShouldRemove).ToArray())
                         {
-                            var installedPkg = installed.packages.FirstOrDefault(p => p.name == modpkg.name);
-                            if (removals.Contains(modpkg.name) && installedPkg != null)
+                            var removal = new TaskItemViewModel();
+                            removal.ShowMsg("Deleting pkg: " + package.name, null, Brushes.Red);
+                            await Dispatcher.UIThread.InvokeAsync(() => TaskList.Add(removal));
+                            foreach (var file in package.filelist ?? Array.Empty<ModFilelist>())
                             {
-                                int delCount = 0;
-                                var newTask = new TaskItemViewModel();
-                                Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.InstallMod(delete mod file)", "Deleting package: " + modpkg.name + " MOD: " + mod);
-                                Dispatcher.UIThread.Invoke(() =>
+                                if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
+                                if (file.filename != null && KnUtils.IsSubPath(modPath, file.filename))
                                 {
-                                    newTask.ShowMsg("Deleting pkg: " + modpkg.name, null, Brushes.Red);
-                                    TaskList.Add(newTask);
-                                });
-                                foreach (var file in installedPkg.filelist ?? Array.Empty<ModFilelist>())
-                                {
-                                    try
-                                    {
-                                        if (file.filename != null && KnUtils.IsSubPath(installed.fullPath, file.filename) && File.Exists(Path.Combine(installed.fullPath, file.filename)))
-                                        {
-                                            File.Delete(installed.fullPath + Path.DirectorySeparatorChar + file.filename);
-                                            delCount++;
-                                        }
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod(delete mod file)", ex);
-                                    }
+                                    var path = Path.Combine(modPath, file.filename);
+                                    if (File.Exists(path)) File.Delete(path);
                                 }
-                                Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.InstallMod(delete mod file)", "Files deleted: " + delCount);
-                                installed.packages.Remove(installedPkg);
-                                mod.packages.Remove(modpkg);
-                                save = true;
                             }
-                        }
-                        if (save)
-                        {
-                            installed.SaveJson();
+                            installed.packages.Remove(package);
+                            mod.packages.RemoveAll(p => p.name == package.name);
                         }
                     }
 
                     int vPExtractionNeeded = 0;
-
+                    mod.packages.RemoveAll(p => !ShouldInstall(p));
                     for (int i = mod.packages.Count - 1; i >= 0; i--)
                     {
-                        bool alreadyInstalled = false;
-                        if (installed != null)
+                        var package = mod.packages[i];
+                        if (package.files == null) continue;
+                        if (mod.devMode)
                         {
-                            foreach (var pkg in installed.packages)
+                            foreach (var file in package.files)
                             {
-                                if (pkg.name == mod.packages[i].name)
-                                {
-                                    if (reinstallPkgs == null || !reinstallPkgs.Where(re => re.name == mod.packages[i].name).Any())
-                                    {
-                                        alreadyInstalled = true;
-                                        continue;
-                                    }
-                                }
+                                file.dest = package.folder + Path.DirectorySeparatorChar + file.dest;
+                                if (package.isVp) vPExtractionNeeded++;
                             }
                         }
-
-                        if (mod.packages[i].isSelected && !alreadyInstalled || !alreadyInstalled && mod.devMode)
-                        {
-                            if (mod.packages[i].files != null)
-                            {
-                                if (mod.devMode)
-                                {
-                                    foreach (var file in mod.packages[i].files!)
-                                    {
-                                        file.dest = mod.packages[i].folder + Path.DirectorySeparatorChar + file.dest;
-                                        if (mod.packages[i].isVp)
-                                            vPExtractionNeeded++;
-                                    }
-                                }
-                                files.AddRange(mod.packages[i].files!);
-                            }
-                        }
-                        else
-                        {
-                            mod.packages.RemoveAt(i);
-                        }
-                    }
-
-
-                    /* Is there is nothing new to install just end the task */
-                    if (installed != null && mod.packages.Count == 0 && files.Count == 0 && !metaUpdate && !reinstallCurrentVersion)
-                    {
-                        if (installed != null) ApplyActivation(installed);
-                        Info = string.Empty;
-                        IsCompleted = true;
-                        CancelButtonVisible = false;
-                        return true;
+                        files.AddRange(package.files);
                     }
 
                     Directory.CreateDirectory(modPath);
@@ -385,10 +347,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         catch { }
                     }
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
 
                     //Do not load old versions if it is a clean install
                     var oldVersions = cleanInstall ? new List<Mod>() : isDlc
@@ -408,12 +367,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                          File starts to download, File finishes downloading, Decompression starts, Decompression ends, Image download completed
                     */
                     mod.fullPath = modPath + Path.DirectorySeparatorChar;
-                    await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = Knossos.globalSettings.maxConcurrentSubtasks, CancellationToken = cancellationTokenSource.Token }, async (file, token) =>
+                    var isolateArchives = staging != null || stageRepairFiles;
+                    var downloads = Parallel.ForEachAsync(files, new ParallelOptions
                     {
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
+                        MaxDegreeOfParallelism = Knossos.globalSettings.maxConcurrentSubtasks,
+                        CancellationToken = installToken
+                    }, async (file, token) =>
+                    {
+                        if (token.IsCancellationRequested) return;
 
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
@@ -424,7 +385,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             //Search for files in old versions
                             var copyTask = new TaskItemViewModel();
                             await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, copyTask));
-                            copiedFromOldVersion = await copyTask.TryToCopyFilesFromOldVersions(mod, oldVersions, file, mod.packages.FirstOrDefault(p => p.files != null && p.files.Contains(file)), compressMod, allowHardlinks, cancellationTokenSource);
+                            copiedFromOldVersion = await copyTask.TryToCopyFilesFromOldVersions(mod, oldVersions, file, mod.packages.FirstOrDefault(p => p.files != null && p.files.Contains(file)), compressMod, allowHardlinks, cancellation);
+                            if (token.IsCancellationRequested) return;
                             if (!copiedFromOldVersion)
                             {
                                 await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(copyTask));
@@ -448,23 +410,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             }
                             if (string.IsNullOrEmpty(file.filename) || !KnUtils.IsSubPath(modPath, file.filename))
                             {
-                                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", $"Unsafe filename in mod '{mod.id}': {file.filename}");
-                                CancelTaskCommand();
-                                throw new TaskCanceledException();
+                                throw new InvalidDataException($"Invalid archive name in the mod manifest: '{file.filename}'.");
                             }
-                            var downloadRoot = stageRepairFiles ? Path.Combine(modPath, ".repair-" + Guid.NewGuid().ToString("N")) : modPath;
+                            var downloadRoot = isolateArchives ? Path.Combine(staging ?? modPath, ".archive-" + Guid.NewGuid().ToString("N")) : modPath;
                             Directory.CreateDirectory(downloadRoot);
                             try
                             {
                                 if (!KnUtils.IsSubPath(downloadRoot, file.dest)) throw new IOException("Invalid package destination.");
                                 Directory.CreateDirectory(Path.Combine(downloadRoot, file.dest));
                                 var fileFullPath = InstalledModFile.Resolve(downloadRoot, file.filename);
-                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellationTokenSource, applyMirrorPreferences: true);
+                                var result = await fileTask.DownloadFile(file.urls!, fileFullPath, "Downloading " + file.filename, false, null, cancellation, applyMirrorPreferences: true);
 
-                                if (cancellationTokenSource.IsCancellationRequested)
-                                {
-                                    throw new TaskCanceledException();
-                                }
+                                if (token.IsCancellationRequested) return;
 
                                 if (result.HasValue && result.Value)
                                 {
@@ -481,7 +438,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 {
                                     if (file.checksum[0].Equals("sha256", StringComparison.OrdinalIgnoreCase))
                                     {
-                                        var hashValue = Convert.ToHexString(await KnUtils.ComputeFileSha256Async(fileFullPath, token));
+                                        var hash = await KnUtils.TryComputeFileSha256Async(fileFullPath, token);
+                                        if (hash == null || token.IsCancellationRequested) return;
+                                        var hashValue = Convert.ToHexString(hash);
                                         if (!hashValue.Equals(file.checksum[1], StringComparison.OrdinalIgnoreCase))
                                             throw new Exception("The downloaded file hash was incorrect, expected: " + file.checksum[1] + " Calculated Hash: " + hashValue);
                                         fileTask.Info = " Checksum OK!";
@@ -493,38 +452,31 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     }
                                 }
 
-                                if (cancellationTokenSource.IsCancellationRequested)
-                                {
-                                    throw new TaskCanceledException();
-                                }
+                                if (token.IsCancellationRequested) return;
 
                                 //Decompress
                                 var decompressTask = new TaskItemViewModel();
                                 await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, decompressTask));
-                                var decompResult = await decompressTask.DecompressNebulaFile(fileFullPath, file.filename, Path.Combine(downloadRoot, file.dest), cancellationTokenSource);
+                                var decompResult = await decompressTask.DecompressNebulaFile(fileFullPath, file.filename, Path.Combine(downloadRoot, file.dest), cancellation);
+                                if (token.IsCancellationRequested) return;
                                 if (!decompResult)
                                 {
-                                    Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", "Error while decompressing the file " + fileFullPath);
-                                    CancelTaskCommand();
-                                    throw new TaskCanceledException();
+                                    throw new IOException("Error while decompressing the file " + fileFullPath);
                                 }
                                 File.Delete(fileFullPath);
-                                if (stageRepairFiles) InstalledModFile.PublishRepair(downloadRoot, modPath, token);
+                                if (isolateArchives && !InstalledModFile.PublishFiles(downloadRoot, modPath, token, removeCompressedAlternates: stageRepairFiles)) return;
                             }
                             finally
                             {
-                                if (stageRepairFiles) Directory.Delete(downloadRoot, recursive: true);
+                                if (isolateArchives) Directory.Delete(downloadRoot, recursive: true);
                             }
                             ++ProgressCurrent;
                         }
 
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
                     });
+                    if (!await WaitForInstallWorkersAsync(downloads)) return await CancelInstallationAsync();
                     files.Clear();
 
                     //Unload the checksum data we loaded for old versions
@@ -543,67 +495,63 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         -Compress Mod if we had to
                     */
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
 
                     //Download Tile image
-                    if (!string.IsNullOrEmpty(mod.tile) && (installed == null || metaUpdate))
+                    if ((installed == null || metaUpdate) && Uri.TryCreate(mod.tile, UriKind.Absolute, out var tileUri))
                     {
-                        Directory.CreateDirectory(modPath + Path.DirectorySeparatorChar + "kn_images");
-                        var uri = new Uri(mod.tile);
-                        using (var fs = await KnUtils.GetRemoteResourceStream(mod.tile))
+                        InstalledModFile.CreateUnlinkedDirectory(modPath, Path.Combine(modPath, "kn_images"));
+                        var imagePath = Path.Combine("kn_images", Path.GetFileName(tileUri.LocalPath));
+                        using (var fs = await KnUtils.GetRemoteResourceStream(tileUri.OriginalString))
                         {
                             var tileTask = new TaskItemViewModel();
                             await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, tileTask));
                             tileTask.ShowMsg("Getting tile image", null);
                             if (fs != null)
                             {
-                                using (var destImg = new FileStream(modPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + Path.GetFileName(uri.LocalPath), FileMode.Create, FileAccess.Write))
+                                var installedImage = Path.Combine(modPath, imagePath);
+                                File.Delete(installedImage);
+                                using (var destImg = new FileStream(installedImage, FileMode.CreateNew, FileAccess.Write))
                                 {
                                     await fs.CopyToAsync(destImg);
                                     fs.Close();
                                     destImg.Close();
                                 }
+                                if (installed != null) installed.tile = imagePath;
                             }
                         }
-                        mod.tile = "kn_images" + Path.DirectorySeparatorChar + Path.GetFileName(uri.LocalPath);
+                        mod.tile = imagePath;
                     }
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
 
                     //Download Banner
-                    if (!string.IsNullOrEmpty(mod.banner) && (installed == null || metaUpdate))
+                    if ((installed == null || metaUpdate) && Uri.TryCreate(mod.banner, UriKind.Absolute, out var bannerUri))
                     {
-                        Directory.CreateDirectory(modPath + Path.DirectorySeparatorChar + "kn_images");
-                        Directory.CreateDirectory(modPath + Path.DirectorySeparatorChar + "kn_images");
-                        var uri = new Uri(mod.banner);
-                        using (var fs = await KnUtils.GetRemoteResourceStream(mod.banner))
+                        InstalledModFile.CreateUnlinkedDirectory(modPath, Path.Combine(modPath, "kn_images"));
+                        var imagePath = Path.Combine("kn_images", Path.GetFileName(bannerUri.LocalPath));
+                        using (var fs = await KnUtils.GetRemoteResourceStream(bannerUri.OriginalString))
                         {
                             var bannerTask = new TaskItemViewModel();
                             await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, bannerTask));
                             bannerTask.ShowMsg("Getting banner image", null);
                             if (fs != null)
                             {
-                                using (var destImg = new FileStream(modPath + Path.DirectorySeparatorChar + "kn_images" + Path.DirectorySeparatorChar + Path.GetFileName(uri.LocalPath), FileMode.Create, FileAccess.Write))
+                                var installedImage = Path.Combine(modPath, imagePath);
+                                File.Delete(installedImage);
+                                using (var destImg = new FileStream(installedImage, FileMode.CreateNew, FileAccess.Write))
                                 {
                                     await fs.CopyToAsync(destImg);
                                     fs.Close();
                                     destImg.Close();
                                 }
+                                if (installed != null) installed.banner = imagePath;
                             }
                         }
-                        mod.banner = "kn_images" + Path.DirectorySeparatorChar + Path.GetFileName(uri.LocalPath);
+                        mod.banner = imagePath;
                     }
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
 
                     //Download Screenshots
                     if (mod.screenshots != null && mod.screenshots.Any() && installed == null)
@@ -612,10 +560,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         var scList = new List<string>();
                         foreach (var sc in mod.screenshots)
                         {
-                            if (cancellationTokenSource.IsCancellationRequested)
-                            {
-                                throw new TaskCanceledException();
-                            }
+                            if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
                             var uri = new Uri(sc);
                             using (var fs = await KnUtils.GetRemoteResourceStream(sc))
                             {
@@ -637,10 +582,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         mod.screenshots = scList.ToArray();
                     }
 
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
                     ++ProgressCurrent;
                     Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                     mod.fullPath = modPath + Path.DirectorySeparatorChar;
-                    mod.folderName = Path.GetFileName(modPath);
+                    mod.folderName = Path.GetFileName(destination);
                     mod.installed = true;
                     mod.inNebula = true;
 
@@ -648,13 +594,26 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         //mark all pkgs as enabled
                         mod.packages?.ForEach(pkg => pkg.isEnabled = true);
-                        if (isDlc && !mod.TrySaveJson())
+                        if (!mod.TrySaveJson())
                             throw new IOException("Could not write the installed release metadata.");
-                        if (!isDlc) mod.SaveJson();
                     }
                     else
                     {
-                        installed.ReLoadJson();
+                        if (metaUpdate)
+                        {
+                            installed.lastUpdate = mod.lastUpdate;
+                            installed.firstRelease = mod.firstRelease;
+                            installed.releaseThread = mod.releaseThread;
+                            installed.title = mod.title;
+                            installed.description = mod.description;
+                            installed.modFlag = mod.modFlag;
+                            installed.videos = mod.videos;
+                            foreach (var pkg in installed.packages)
+                            {
+                                var other = catalogPackages.FirstOrDefault(p => p.name == pkg.name);
+                                if (other != null) pkg.dependencies = other.dependencies;
+                            }
+                        }
                         if (reinstallCurrentVersion)
                         {
                             installed.packages = mod.packages;
@@ -664,9 +623,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             installed.packages.AddRange(mod.packages);
                         }
                         //mark all pkgs as enabled
-                        installed.packages?.ForEach(pkg => pkg.isEnabled = developerActivation?.GetValueOrDefault(pkg.name, true) ?? true);
-                        ApplyActivation(installed);
-                        installed.SaveJson();
+                        foreach (var pkg in installed.packages)
+                        {
+                            pkg.isEnabled = developerActivation?.GetValueOrDefault(pkg.name, true) ?? true;
+                            if (installed.devMode) pkg.isEnabled = GetActivation(pkg);
+                        }
+                        if (!installed.TrySaveJson())
+                            throw new IOException("Could not write the installed release metadata.");
                         mod.ClearUnusedData();
                     }
 
@@ -675,18 +638,16 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     //We have to compress?
                     if (compressMod)
                     {
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
+                        if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
 
                         var cpTask = new TaskItemViewModel();
                         await Dispatcher.UIThread.InvokeAsync(() =>
                         {
                             TaskList.Insert(0, cpTask);
                         });
-                        var compressionSucceeded = await cpTask.CompressMod(mod, cancellationTokenSource, true);
-                        if (!compressionSucceeded && (reinstallCurrentVersion || stageRepairFiles))
+                        var compressionSucceeded = await cpTask.CompressMod(mod, cancellation, true);
+                        if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
+                        if (!compressionSucceeded && (staging != null || reinstallCurrentVersion || stageRepairFiles))
                             throw new InvalidOperationException("Compression did not complete.");
                         ProgressCurrent++;
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
@@ -695,26 +656,82 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     //ExtractVPs if needed
                     if (mod.devMode)
                     {
-                        var vpFiles = Directory.GetFiles(modPath, "*.*", SearchOption.AllDirectories).Where(file => Regex.IsMatch(file.ToLower(), @"^.+\.(vp|vpc)$"));
-                        await Parallel.ForEachAsync(vpFiles, new ParallelOptions { MaxDegreeOfParallelism = Knossos.globalSettings.maxConcurrentSubtasks }, async (vp, token) =>
+                        var vpFiles = Directory.GetFiles(modPath, "*", new EnumerationOptions
                         {
+                            RecurseSubdirectories = true,
+                            AttributesToSkip = FileAttributes.ReparsePoint
+                        }).Where(file => Regex.IsMatch(file.ToLowerInvariant(), @"^.+\.(vp|vpc)$"));
+                        var extraction = Parallel.ForEachAsync(vpFiles, new ParallelOptions
+                        {
+                            MaxDegreeOfParallelism = Knossos.globalSettings.maxConcurrentSubtasks,
+                            CancellationToken = installToken
+                        }, async (vp, token) =>
+                        {
+                            if (token.IsCancellationRequested) return;
                             var extractTask = new TaskItemViewModel();
                             await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, extractTask));
-                            var extractResult = await extractTask.ExtractVP(new FileInfo(vp), cancellationTokenSource);
+                            var extractResult = await extractTask.ExtractVP(new FileInfo(vp), cancellation, staging);
+                            if (token.IsCancellationRequested) return;
                             if (!extractResult)
                             {
+                                if (staging != null) throw new IOException("Could not extract VP file " + vp);
                                 Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", "Error while extracting vp file " + vp);
                             }
                             ++ProgressCurrent;
                             Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                         });
+                        if (!await WaitForInstallWorkersAsync(extraction)) return await CancelInstallationAsync();
                     }
 
+                    if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
                     try
                     {
                         File.Delete(mod.fullPath + Path.DirectorySeparatorChar + "knossos_net_download.token");
                     }
                     catch { }
+
+                    if (staging != null)
+                    {
+                        Info = "Finishing package changes";
+                        var changedPath = await Task.Run(() => installedFiles!.FindChangedPath(installToken));
+                        if (installToken.IsCancellationRequested) return await CancelInstallationAsync();
+                        if (changedPath != null)
+                            throw new IOException($"'{changedPath}' changed during installation. Try again after closing any applications using it.");
+                        if (!ReferenceEquals(registered, FindInstalled()) ||
+                            !Knossos.LibraryPathComparer.Equals(Knossos.GetLibraryForPath(destination), targetLibrary))
+                            throw new IOException("The installed mod or its library changed during installation. Try again.");
+
+                        var previousFolder = Path.Combine(staging, "previous-installation");
+                        Directory.Move(destination, previousFolder);
+                        backup = previousFolder;
+                        try
+                        {
+                            Directory.Move(modPath, destination);
+                            published = true;
+                        }
+                        catch
+                        {
+                            try { Directory.Move(backup, destination); }
+                            catch (Exception ex)
+                            {
+                                throw new IOException($"Could not restore the installed mod. The previous installation is at '{backup}'.", ex);
+                            }
+                            throw;
+                        }
+
+                        mod.fullPath = destination + Path.DirectorySeparatorChar;
+                        registered!.ReLoadJson();
+                        registered.modSettings.Load(registered.fullPath);
+                        mod.modSettings = registered.modSettings;
+                        CancelButtonVisible = false;
+                    }
+
+                    if (metaUpdate)
+                    {
+                        var message = new TaskItemViewModel();
+                        message.ShowMsg("Metadata was updated", null);
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, message));
+                    }
 
                     //Remove Mod card, unmark update available, re-run dependencies checks
                     if (isDlc && installed == null)
@@ -832,6 +849,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         await Knossos.RefreshCustomLauncherAsync(refreshCatalog: true).ConfigureAwait(false);
                     Info = string.Empty;
                     IsCompleted = true;
+                    if (published) IsCancelled = false;
                     CancelButtonVisible = false;
 
                     return true;
@@ -843,32 +861,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             }
             catch (OperationCanceledException)
             {
-                /*
-                    Task cancel requested by user
-                */
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Cancel Requested";
-                await Task.Delay(2000); //give time for child tasks to cancel first
-                Info = "Task Cancelled";
-                try
-                {
-                    /* If a error ocurred while updating do not delete the whole mod */
-                    if (modPath != null && createdModDirectory)
-                    {
-                        Directory.Delete(modPath, true);
-                    }
-                }
-                catch { }
-                if (!isDlc)
-                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                return false;
+                return await CancelInstallationAsync();
             }
             catch (Exception ex)
             {
@@ -900,11 +893,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 catch { }
                 if (!isDlc)
                     await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id), DispatcherPriority.Background);
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
                 Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallMod()", ex);
                 return false;
             }
@@ -919,7 +907,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         if (installed != null) installed.modSettings.Load(installed.fullPath);
                     }
                 }
-                finally { TaskViewModel.Instance?.CompleteQueuedTask(this); }
+                finally
+                {
+                    if (staging != null && (published || backup == null || !Directory.Exists(backup)))
+                        ModLibraryMove.CleanTemporaryDirectory(staging);
+                    if (ReferenceEquals(cancellationTokenSource, cancellation)) cancellationTokenSource = null;
+                    TaskViewModel.Instance?.CompleteQueuedTask(this);
+                }
             }
         }
     }

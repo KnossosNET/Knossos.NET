@@ -1123,7 +1123,7 @@ namespace Knossos.NET
                         Log.Add(Log.LogSeverity.Information, "Knossos.AutoUpdateBuilds()", "Checking for new stable FSO builds.");
 
                         var bestInstalled = GetInstalledBuildsList("FSO", FsoStability.Stable).MaxBy(x => new SemanticVersion(x.version));
-                        var bestNebula = FsoBuildsViewModel.Instance.StableItems.Where(x => !x.IsInstalled && x.build != null).MaxBy(x => new SemanticVersion(x.build!.version));
+                        var bestNebula = FsoBuildsViewModel.Instance.StableItems.Where(x => !x.IsInstalled && x.IsNativeCompatible).MaxBy(x => new SemanticVersion(x.Build.version));
 
                         if ((bestInstalled == null && bestNebula != null) || (bestInstalled != null && bestNebula != null && 
                             new SemanticVersion(bestNebula!.build!.version) > new SemanticVersion(bestInstalled!.version)))
@@ -1140,7 +1140,7 @@ namespace Knossos.NET
                         Log.Add(Log.LogSeverity.Information, "Knossos.AutoUpdateBuilds()", "Checking for new nightly FSO builds.");
 
                         var bestInstalled = GetInstalledBuildsList("FSO", FsoStability.Nightly).MaxBy(x => new SemanticVersion(x.version));
-                        var bestNebula = FsoBuildsViewModel.Instance.NightlyItems.Where(x => !x.IsInstalled && x.build != null).MaxBy(x => new SemanticVersion(x.build!.version));
+                        var bestNebula = FsoBuildsViewModel.Instance.NightlyItems.Where(x => !x.IsInstalled && x.IsNativeCompatible).MaxBy(x => new SemanticVersion(x.Build.version));
 
                         if ((bestInstalled == null && bestNebula != null) || (bestInstalled != null && bestNebula != null &&
                             new SemanticVersion(bestNebula!.build!.version) > new SemanticVersion(bestInstalled!.version)))
@@ -1157,8 +1157,8 @@ namespace Knossos.NET
                         Log.Add(Log.LogSeverity.Information, "Knossos.AutoUpdateBuilds()", "Checking for new RC FSO builds.");
 
                         var bestInstalled = GetInstalledBuildsList("FSO", FsoStability.RC).MaxBy(x => new SemanticVersion(x.version));
-                        var bestNebula = FsoBuildsViewModel.Instance.RcItems.Where(x => !x.IsInstalled && x.build != null).MaxBy(x => new SemanticVersion(x.build!.version));
-                        var bestNebulaStable = FsoBuildsViewModel.Instance.StableItems.Where(x => x.build != null).MaxBy(x => new SemanticVersion(x.build!.version));
+                        var bestNebula = FsoBuildsViewModel.Instance.RcItems.Where(x => !x.IsInstalled && x.IsNativeCompatible).MaxBy(x => new SemanticVersion(x.Build.version));
+                        var bestNebulaStable = FsoBuildsViewModel.Instance.StableItems.Where(x => x.IsNativeCompatible).MaxBy(x => new SemanticVersion(x.Build.version));
 
                         if (bestNebulaStable != null && bestInstalled != null && bestNebula != null && 
                             new SemanticVersion(bestNebula!.build!.version) > new SemanticVersion(bestInstalled!.version))

@@ -83,9 +83,12 @@ namespace Knossos.NET.Classes.Tasks
             var backup = Path.Combine(Path.GetDirectoryName(source)!, TemporaryDirectoryPrefix + Guid.NewGuid().ToString("N"));
             try
             {
-                Copy(source, staging, token, progress);
+                var snapshot = CopyTree(source, staging, token, progress);
                 token.ThrowIfCancellationRequested();
                 CheckLibrary(library, Knossos.GetLibraryPaths());
+                if (snapshot?.FindChangedPath(token) is { } changedPath)
+                    throw new IOException($"'{changedPath}' changed during the move. Try again after closing any applications using it.");
+                token.ThrowIfCancellationRequested();
                 Directory.Move(staging, destination);
                 try
                 {
@@ -105,61 +108,114 @@ namespace Knossos.NET.Classes.Tasks
             }
         }
 
-        private static void Copy(string source, string staging, CancellationToken token, Action<float> progress)
+        internal static TreeSnapshot? CopyTree(string source, string staging, CancellationToken token, Action<float>? progress = null, bool preferHardlinks = false)
         {
-            var files = new List<FileInfo>();
-            var directories = new Stack<DirectoryInfo>();
-            var visitedDirectories = new List<DirectoryInfo>();
-            directories.Push(new DirectoryInfo(source));
-            while (directories.TryPop(out var directory))
+            var entries = ReadTree(source, token);
+            if (entries == null) return null;
+            if (!entries.ContainsKey("."))
+                throw new DirectoryNotFoundException($"The source folder '{source}' is unavailable.");
+            foreach (var (relativePath, entry) in entries)
             {
-                token.ThrowIfCancellationRequested();
-                _ = directory.LastWriteTimeUtc;
-                visitedDirectories.Add(directory);
-                Directory.CreateDirectory(Path.Combine(staging, Path.GetRelativePath(source, directory.FullName)));
-                foreach (var entry in directory.EnumerateFileSystemInfos())
-                {
-                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                        throw new IOException($"Cross-volume moves cannot copy the linked path '{entry.FullName}'.");
-                    if (entry is DirectoryInfo child)
-                        directories.Push(child);
-                    else if (entry is FileInfo file)
-                        files.Add(file);
-                }
+                if (token.IsCancellationRequested) return null;
+                if (entry.IsLink)
+                    throw new IOException($"Cannot copy the linked path '{Path.Combine(source, relativePath)}'.");
+                if (entry.IsDirectory)
+                    Directory.CreateDirectory(Path.Combine(staging, relativePath));
             }
 
             // Native file copies preserve modes needed by scripts and other developer files.
-            var bytes = Math.Max(1, files.Sum(file => file.Length));
+            var bytes = Math.Max(1, entries.Values.Sum(entry => entry.Length));
             long written = 0;
             var lastPercent = -1;
-            foreach (var file in files)
+            foreach (var (relativePath, file) in entries.Where(pair => !pair.Value.IsDirectory))
             {
-                token.ThrowIfCancellationRequested();
-                var target = Path.Combine(staging, Path.GetRelativePath(source, file.FullName));
-                file.CopyTo(target);
+                if (token.IsCancellationRequested) return null;
+                var originalFile = Path.Combine(source, relativePath);
+                var stagedFile = Path.Combine(staging, relativePath);
+                if (!preferHardlinks || !Helpers.HardLink.CreateFileLink(originalFile, stagedFile, logFailure: false))
+                    File.Copy(originalFile, stagedFile);
                 written += file.Length;
                 var percent = (int)Math.Min(99, 100.0 * written / bytes);
                 if (percent != lastPercent)
                 {
-                    progress(percent / 100f);
+                    progress?.Invoke(percent / 100f);
                     lastPercent = percent;
                 }
             }
+            return new TreeSnapshot(source, entries);
+        }
 
-            foreach (var file in files)
+        private static Dictionary<string, TreeEntry>? ReadTree(string source, CancellationToken token)
+        {
+            var entries = new Dictionary<string, TreeEntry>(StringComparer.Ordinal);
+            var pending = new Stack<FileSystemInfo>();
+            pending.Push(new DirectoryInfo(source));
+            while (pending.TryPop(out var info))
             {
-                var current = new FileInfo(file.FullName);
-                if (!current.Exists || current.Length != file.Length || current.LastWriteTimeUtc != file.LastWriteTimeUtc)
-                    throw new IOException($"'{file.FullName}' changed during the move. Try again after closing any applications using it.");
+                if (token.IsCancellationRequested) return null;
+                info.Refresh();
+                if (!info.Exists) continue;
+
+                var isLink = (info.Attributes & FileAttributes.ReparsePoint) != 0;
+                var relativePath = Path.GetRelativePath(source, info.FullName);
+                if (info is DirectoryInfo directory)
+                {
+                    // The directory listing tracks additions and removals independently of directory timestamps.
+                    entries.Add(relativePath, new TreeEntry(IsDirectory: true, IsLink: isLink));
+                    if (!isLink)
+                        foreach (var child in directory.EnumerateFileSystemInfos())
+                        {
+                            if (token.IsCancellationRequested) return null;
+                            pending.Push(child);
+                        }
+                }
+                else if (info is FileInfo file)
+                {
+                    entries.Add(relativePath, isLink ? new TreeEntry(IsDirectory: false, IsLink: true) :
+                        new TreeEntry(IsDirectory: false, IsLink: false, file.Length, file.LastWriteTimeUtc));
+                }
             }
-            foreach (var directory in visitedDirectories)
+            return entries;
+        }
+
+        internal readonly record struct TreeEntry(bool IsDirectory, bool IsLink, long Length = 0, DateTime LastWriteTimeUtc = default);
+
+        internal sealed class TreeSnapshot(string source, Dictionary<string, TreeEntry> entries)
+        {
+            internal string? FindChangedPath(CancellationToken token)
             {
-                if (Directory.GetLastWriteTimeUtc(directory.FullName) != directory.LastWriteTimeUtc)
-                    throw new IOException($"'{directory.FullName}' changed during the move. Try again after closing any applications using it.");
+                Dictionary<string, TreeEntry>? current;
+                try
+                {
+                    current = ReadTree(source, token);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    return source;
+                }
+                catch (FileNotFoundException ex)
+                {
+                    return ex.FileName ?? source;
+                }
+
+                if (current == null) return null;
+                foreach (var (path, entry) in entries)
+                {
+                    if (token.IsCancellationRequested) return null;
+                    if (!current.TryGetValue(path, out var actual) || entry != actual)
+                        return Path.GetFullPath(Path.Combine(source, path));
+                }
+                foreach (var path in current.Keys)
+                {
+                    if (token.IsCancellationRequested) return null;
+                    if (!entries.ContainsKey(path))
+                        return Path.GetFullPath(Path.Combine(source, path));
+                }
+                return null;
             }
         }
 
-        private static void CleanTemporaryDirectory(string path)
+        internal static void CleanTemporaryDirectory(string path)
         {
             try
             {

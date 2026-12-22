@@ -156,6 +156,26 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="6"/>
   </Style>
+  <Style Selector=".Futuristic Border.statusTag">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="6,2"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusTag TextBlock">
+    <Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusTag.success TextBlock">
+    <Setter Property="Foreground" Value="#B1E8BB"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusTag.warning TextBlock">
+    <Setter Property="Foreground" Value="#FFC78A"/>
+  </Style>
+  <Style Selector=".Futuristic ListBox.engineList ListBoxItem">
+    <Setter Property="Padding" Value="0,0,0,8"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+  </Style>
   <Style Selector=".Futuristic Button">
     <Setter Property="MinHeight" Value="44"/>
     <Setter Property="Padding" Value="16,10"/>
@@ -167,7 +187,7 @@
     <Setter Property="FontWeight" Value="Medium"/>
     <Setter Property="Cursor" Value="Hand"/>
   </Style>
-  <Style Selector=".Futuristic Button:pointerover /template/ ContentPresenter">
+  <Style Selector=".Futuristic Button:pointerover /template/ ContentPresenter, .Futuristic TabControl.tabs > TabItem:pointerover /template/ ContentPresenter#TabHeaderPresenter">
     <Setter Property="Background" Value="#3C5367"/>
     <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
     <Setter Property="Foreground" Value="White"/>
@@ -248,13 +268,18 @@
     <Setter Property="CornerRadius" Value="4"/>
     <Setter Property="FontWeight" Value="Medium"/>
   </Style>
-  <Style Selector=".Futuristic Button.mediaTab">
+  <Style Selector=".Futuristic Button.tabHeader, .Futuristic TabControl.tabs > TabItem">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="BorderThickness" Value="0,0,0,2"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+    <Setter Property="FontSize" Value="16"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Padding" Value="16,10"/>
+    <Setter Property="MinHeight" Value="44"/>
   </Style>
-  <Style Selector=".Futuristic Button.mediaTab.selected">
+  <Style Selector=".Futuristic Button.tabHeader.selected, .Futuristic TabControl.tabs > TabItem:selected">
     <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
     <Setter Property="Foreground" Value="White"/>
   </Style>
@@ -286,20 +311,25 @@
   <Style Selector=".Futuristic StackPanel.narrow Button.thumbnail">
     <Setter Property="Padding" Value="0"/>
   </Style>
+  <Style Selector=".Futuristic TabControl.tabs">
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+    </Setter>
+  </Style>
   <Style Selector=".Futuristic TabControl.tabs > TabItem">
-    <Setter Property="Foreground" Value="{DynamicResource FuturisticMuted}"/>
-    <Setter Property="Padding" Value="10,7"/>
-    <Setter Property="FontSize" Value="15"/>
-    <Setter Property="MinHeight" Value="32"/>
-  </Style>
-  <Style Selector=".Futuristic TabControl.tabs > TabItem:selected">
-    <Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
-  </Style>
-  <Style Selector=".Futuristic TabControl.tabs.primaryTabs > TabItem">
-    <Setter Property="FontSize" Value="26"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Padding" Value="16,8"/>
-    <Setter Property="MinHeight" Value="50"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="TabHeaderPresenter" Content="{TemplateBinding Header}"
+                          ContentTemplate="{TemplateBinding HeaderTemplate}" Padding="{TemplateBinding Padding}"
+                          Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+    </Style>
   </Style>
   <Style Selector=".Futuristic TextBox.editorField">
     <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>

@@ -1,63 +1,67 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-             x:Class="Knossos.NET.Views.FsoBuildsView"
-			 xmlns:v="using:Knossos.NET.Views.Templates.Fso"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:FsoBuildsViewModel">
-
-	<Design.DataContext>
-		<vm:FsoBuildsViewModel/>
-	</Design.DataContext>
-
-	<Grid RowDefinitions="Auto,*">
-		<TabControl Margin="0,0,0,5" Grid.Row="1">
-			<TabItem Header="Stable Builds" VerticalContentAlignment="Center" ToolTip.Tip="Well tested builds for the average player">
-				<ListBox ItemsSource="{Binding StableItems}" Background="{StaticResource BackgroundColorTertiary}">
-					<ListBox.ItemTemplate>
-						<DataTemplate>
-							<v:FsoBuildItemView Margin="-5" VerticalContentAlignment="Center" Content="{Binding}"/>
-						</DataTemplate>
-					</ListBox.ItemTemplate>
-				</ListBox>
-			</TabItem>
-			<TabItem Header="Nightly Builds" ToolTip.Tip="Builds with the latest features">
-				<Grid RowDefinitions="*,Auto">
-					<ListBox Grid.Row="0" ItemsSource="{Binding NightlyItems}" Background="{StaticResource BackgroundColorTertiary}">
-						<ListBox.ItemTemplate>
-							<DataTemplate>
-								<v:FsoBuildItemView Margin="-5" VerticalContentAlignment="Center" Content="{Binding}"/>
-							</DataTemplate>
-						</ListBox.ItemTemplate>
-					</ListBox>
-					<Button Command="{Binding LoadAllNightlies}" IsVisible="{Binding !AllNightliesLoaded}" HorizontalAlignment="Center" Margin="0,5,0,10" Grid.Row="1">Load All Nightlies</Button>
-					<Button Command="{Binding CleanNightlies}"  HorizontalAlignment="Right" Margin="0,5,0,10" Background="DarkRed" Grid.Row="1">Clean Installed Nightlies</Button>
-				</Grid>
-			</TabItem>
-			<TabItem Header="RC Builds" ToolTip.Tip="Release Candidate builds, used in pre-stable release testing">
-				<ListBox ItemsSource="{Binding RcItems}" Background="{StaticResource BackgroundColorTertiary}">
-					<ListBox.ItemTemplate>
-						<DataTemplate>
-							<v:FsoBuildItemView Margin="-5" VerticalContentAlignment="Center" Content="{Binding}"/>
-						</DataTemplate>
-					</ListBox.ItemTemplate>
-				</ListBox>
-			</TabItem>
-			<TabItem Header="Custom Builds" ToolTip.Tip="Builds for testing specific new features or bugfixes">
-				<Grid RowDefinitions="Auto,*">
-					<Button Command="{Binding CommandAddUserBuild}" FontWeight="Bold" HorizontalAlignment="Right" Classes="Settings" Margin="0,0,0,5">Import Local Build</Button>
-					<ListBox Grid.Row="1" ItemsSource="{Binding CustomItems}" Background="{StaticResource BackgroundColorTertiary}">
-						<ListBox.ItemTemplate>
-							<DataTemplate>
-								<v:FsoBuildItemView Margin="-5" VerticalContentAlignment="Center" Content="{Binding}"/>
-							</DataTemplate>
-						</ListBox.ItemTemplate>
-					</ListBox>
-				</Grid>
-			</TabItem>
-		</TabControl>
-	</Grid>
-	
+             xmlns:fso="using:Knossos.NET.Classes.Fso"
+             xmlns:items="using:Knossos.NET.ViewModels.Templates.Fso"
+             xmlns:views="using:Knossos.NET.Views.Templates.Fso"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             x:Class="Knossos.NET.Views.FsoBuildsView" x:DataType="vm:FsoBuildsViewModel"
+             Classes="Futuristic" Background="{DynamicResource FuturisticBackdrop}">
+  <UserControl.Styles>
+    <Style Selector="CheckBox.toolbarFilter">
+      <Setter Property="MinHeight" Value="44"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <!-- Center the Fluent indicator grid inside the taller hit area. -->
+      <Style Selector="^ /template/ Grid#RootGrid > Grid">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*" Margin="12" RowSpacing="12">
+    <StackPanel Spacing="8">
+      <WrapPanel>
+        <Button Classes="tabHeader" Classes.selected="{Binding IsStable}" Content="Stable" Command="{Binding SelectChannelCommand}"
+                CommandParameter="{x:Static fso:FsoStability.Stable}" ToolTip.Tip="Tested releases for regular play"/>
+        <Button Classes="tabHeader" Classes.selected="{Binding IsNightly}" Content="Nightly" Command="{Binding SelectChannelCommand}"
+                CommandParameter="{x:Static fso:FsoStability.Nightly}" ToolTip.Tip="Builds with the latest changes"/>
+        <Button Classes="tabHeader" Classes.selected="{Binding IsRc}" Content="RC" Command="{Binding SelectChannelCommand}"
+                CommandParameter="{x:Static fso:FsoStability.RC}" ToolTip.Tip="Release candidate builds"/>
+        <Button Classes="tabHeader" Classes.selected="{Binding IsCustom}" Content="Custom" Command="{Binding SelectChannelCommand}"
+                CommandParameter="{x:Static fso:FsoStability.Custom}" ToolTip.Tip="Project-specific and locally imported builds"/>
+      </WrapPanel>
+      <Border Classes="surface" Padding="10,4">
+        <WrapPanel x:Name="EngineToolbar" ItemSpacing="10" LineSpacing="4">
+          <CheckBox Classes="toolbarFilter" Content="Show incompatible builds" IsChecked="{Binding ShowIncompatible}"
+                    ToolTip.Tip="Include all platforms and builds with unknown compatibility"/>
+          <CheckBox Classes="toolbarFilter" Content="Include FRED via Wine" IsChecked="{Binding IncludeWine}"
+                    IsVisible="{Binding CanShowWine}" IsEnabled="{Binding !ShowIncompatible}"
+                    ToolTip.Tip="Include Windows builds with a Wine-compatible FRED package. Wine is required."/>
+          <Button Content="Load older nightlies" Command="{Binding LoadAllNightliesCommand}"
+                  IsVisible="{Binding CanLoadNightlies}"/>
+          <Button Classes="danger" Content="Clean installed nightlies" Command="{Binding CleanNightliesCommand}"
+                  IsVisible="{Binding IsNightly}"/>
+          <Button Classes="accent" Command="{Binding AddUserBuildCommand}" IsVisible="{Binding IsCustom}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Width="18" Height="18" Data="{StaticResource FuturisticFolderIcon}"/>
+              <TextBlock Text="Import local build"/>
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+      </Border>
+      <TextBlock Classes="muted" Text="Checking Windows builds for FRED compatibility…" IsVisible="{Binding IsCheckingWine}" TextWrapping="Wrap"/>
+      <TextBlock Classes="muted" Text="Nebula could not verify some Windows builds." IsVisible="{Binding HasUnverifiedWine}" TextWrapping="Wrap"/>
+    </StackPanel>
+    <Grid Grid.Row="1">
+      <ListBox ItemsSource="{Binding VisibleItems}" Classes="engineList"
+               Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="items:FsoBuildItemViewModel">
+            <views:FsoBuildItemView/>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Border Classes="surface" Padding="16" IsVisible="{Binding IsEmpty}" VerticalAlignment="Top">
+        <TextBlock Classes="muted" Text="No builds match the current filters." TextWrapping="Wrap"/>
+      </Border>
+    </Grid>
+  </Grid>
 </UserControl>

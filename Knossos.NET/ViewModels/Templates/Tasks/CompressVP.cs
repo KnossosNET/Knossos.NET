@@ -29,19 +29,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     CancelButtonVisible = false;
                     Name = "Compressing: " + vpFile.Name;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.CompressVP()", "Starting to compress VP file: " + vpFile.Name);
 
-                    await Task.Run(async () => {
+                    var saved = await Task.Run(async () => {
                         var vp = new VPContainer();
                         await vp.LoadVP(vpFile.FullName);
+                        if (cancellationTokenSource.IsCancellationRequested) return false;
                         vp.EnableCompression();
-                        await vp.SaveAsAsync(vpFile.FullName + "c", compressionCallback, cancellationTokenSource);
+                        return await WaitForInstallWorkersAsync(vp.SaveAsAsync(vpFile.FullName + "c", compressionCallback, cancellationTokenSource));
                     });
+                    if (!saved) return CompleteTaskCancellation();
 
                     File.Delete(vpFile.FullName);
 

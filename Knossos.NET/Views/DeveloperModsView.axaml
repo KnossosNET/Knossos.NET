@@ -17,7 +17,7 @@
     </Style>
   </UserControl.Styles>
 
-  <TabControl Classes="tabs primaryTabs" Margin="12,6,12,12" SelectedIndex="{Binding TabIndex}">
+  <TabControl Classes="tabs" Margin="12" SelectedIndex="{Binding TabIndex}">
     <TabItem Header="{Binding EditorTabLabel}">
       <Grid Classes="EditorWorkspace" ColumnDefinitions="248,*" ColumnSpacing="12" Margin="0,8,0,0">
         <Border Classes="surface" Padding="10">
@@ -49,9 +49,9 @@
             <TextBlock Grid.Row="3" Classes="muted" Text="No matching projects" IsVisible="{Binding !HasVisibleMods}"
                        TextWrapping="Wrap" Margin="8" VerticalAlignment="Center" HorizontalAlignment="Center"/>
             <WrapPanel Grid.Row="4" Orientation="Horizontal" IsVisible="{Binding NebulaAvailable}">
-              <Button Command="{Binding InstallLatestStable}" IsVisible="{Binding !StableInstalled}" Margin="0,0,4,0"
+              <Button Command="{Binding InstallLatestStableCommand}" IsVisible="{Binding !StableInstalled}" Margin="0,0,4,0"
                       Content="Stable FSO" ToolTip.Tip="Install latest stable FSO"/>
-              <Button Command="{Binding InstallLatestNightly}" IsVisible="{Binding !NightlyInstalled}"
+              <Button Command="{Binding InstallLatestNightlyCommand}" IsVisible="{Binding !NightlyInstalled}"
                       Content="Nightly FSO" ToolTip.Tip="Install latest nightly FSO"/>
             </WrapPanel>
           </Grid>

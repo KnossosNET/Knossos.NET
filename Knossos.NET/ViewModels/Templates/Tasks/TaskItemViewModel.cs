@@ -299,9 +299,27 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         }
 
         /* Button Commands */
+        private bool CompleteTaskCancellation()
+        {
+            IsCompleted = false;
+            IsCancelled = true;
+            CancelButtonVisible = false;
+            Info = "Task Cancelled";
+            return false;
+        }
+
+        private static async Task<bool> WaitForInstallWorkersAsync(Task workers)
+        {
+            // Wait for every worker to release its files before cleaning up the installation.
+            await workers.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (workers.IsCanceled) return false;
+            await workers.ConfigureAwait(false);
+            return true;
+        }
+
         public void CancelTaskCommand()
         {
-            if (!IsCompleted)
+            if (!IsCompleted && !IsCancelled)
             {
                 cancellationTokenSource?.Cancel();
                 IsCancelled = true;

@@ -141,12 +141,11 @@ static partial class Program
             var filter = view.GetVisualDescendants().OfType<ComboBox>()
                 .Single(box => AutomationProperties.GetName(box) == "Filter project type");
             var editor = dev.ModEditor!;
-            var primaryTabs = view.GetVisualDescendants().OfType<TabControl>()
-                .Single(tabs => tabs.Classes.Contains("primaryTabs"));
+            var primaryTabs = (TabControl)view.Content!;
             var headers = primaryTabs.Items.OfType<TabItem>().ToArray();
-            Check(headers.Length == 3 && headers.All(tab => tab.FontSize == 26 && tab.Bounds.Height >= 50)
+            Check(headers.Length == 3 && headers.All(tab => tab.FontSize == 16 && tab.Bounds.Height >= 44)
                 && headers.Sum(tab => tab.Bounds.Width) <= primaryTabs.Bounds.Width,
-                "the large primary tabs fit the 1280x720 viewport");
+                "the Futuristic Develop tabs fit the 1280x720 viewport");
 
             Check(editor.ActiveVersion == latest && projects.SelectedItem == latest
                 && !Knet.globalSettings.devEditorVersions.ContainsKey(main.id),
@@ -222,8 +221,8 @@ static partial class Program
             window.CaptureRenderedFrame()!.Save(Path.Combine(output, "editor-1280x720.png"), PngBitmapEncoderOptions.Default);
             TabControl EditorTabs() => view.GetVisualDescendants().OfType<DevModEditorView>().Single()
                 .GetVisualDescendants().OfType<TabControl>().Single();
-            Check(EditorTabs().Items.OfType<TabItem>().All(tab => tab.FontSize == 15),
-                "editor sections use 15-point tabs");
+            Check(EditorTabs().Items.OfType<TabItem>().All(tab => tab.FontSize == 16),
+                "editor sections use the shared 16-pixel Futuristic tabs");
             EditorTabs().SelectedIndex = 1;
             Pump();
             Check(view.GetVisualDescendants().OfType<DevModDetailsView>().Any(v => v.IsEffectivelyVisible),

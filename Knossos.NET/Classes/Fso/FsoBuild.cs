@@ -779,6 +779,9 @@ namespace Knossos.NET.Classes.Fso
         /// <returns>true if valid, false otherwise</returns>
         public static bool IsEnviromentStringValidInstall(string? enviroment)
         {
+            if (BuildPlatform.Parse(enviroment) is { } platform)
+                return platform.IsNative;
+
             if (enviroment == null || enviroment.Trim() == string.Empty)
             {
                 return false;
@@ -1079,7 +1082,7 @@ namespace Knossos.NET.Classes.Fso
                             var fi = new FileInfo(file);
                             if (fi != null && (fi.Name.ToLower().Contains("fs2_open") || fi.Name.ToLower().Contains("fred2_open") || fi.Name.ToLower().Contains("qtfred")))
                             {
-                                return exe.Name + "/Contents/MacOS/" + fi.Name;
+                                return Path.GetRelativePath(pathName, fi.FullName);
                             }
                         }
                     }
@@ -1573,7 +1576,7 @@ namespace Knossos.NET.Classes.Fso
                 //Fred2 on Linux over Wine exception
                 //Note: this will only be valid if the exec arch matches the host cpu arch, otherwise DetermineScoreFromArch() will return 0 anyway.
                 //Example: 32 bits Fred2.exe will get 0 score on a x64 cpu
-                if (KnUtils.IsLinux && env == FsoExecEnvironment.Windows && (type == FsoExecType.Fred2 || type == FsoExecType.Fred2Debug))
+                if (new BuildPlatform(env, arch).CanUseWine && (type == FsoExecType.Fred2 || type == FsoExecType.Fred2Debug))
                 {
                     useWine = true;
                 }

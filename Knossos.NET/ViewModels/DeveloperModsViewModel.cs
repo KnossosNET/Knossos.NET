@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Views;
@@ -9,6 +11,7 @@ using System.Linq;
 using Avalonia.Threading;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels
 {
@@ -327,42 +330,32 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        public void InstallLatestNightly()
+        [RelayCommand]
+        private Task InstallLatestNightlyAsync() => InstallLatestBuildAsync(LatestNightly, "nightly");
+
+        [RelayCommand]
+        private Task InstallLatestStableAsync() => InstallLatestBuildAsync(LatestStable, "stable");
+
+        private async Task InstallLatestBuildAsync(string version, string stability)
         {
-            if (LatestNightly != ""){
-                var nightly = new Mod();
-                nightly.id = "FSO";
-                nightly.version = LatestNightly;
-                nightly.type = ModType.engine;
-                nightly.stability = "nightly";
+            if (string.IsNullOrEmpty(version) || TaskViewModel.Instance is not { } tasks) return;
 
-                MainViewModel.Instance!.FsoBuildsView!.RelayInstallBuild(nightly);
-
-                var installed = Knossos.GetInstalledBuild("FSO", LatestNightly);
-                if (installed != null){
-                    LatestNightly = "";
-                    UpdateBuildInstallButtons();
-                }
+            var release = new Mod { id = "FSO", version = version, type = ModType.engine, stability = stability };
+            string? error = null;
+            void ReportError(string message) => error = message;
+            try
+            {
+                var installed = MainViewModel.Instance?.FsoBuildsView is { } builds
+                    ? await builds.InstallDependencyAsync(release, reportError: ReportError)
+                    : await tasks.InstallBuild(new FsoBuild(release), null, reportError: ReportError) != null;
+                if (installed) UpdateBuildInstallButtons();
             }
-        }
-
-        public void InstallLatestStable()
-        {
-            if (LatestStable != ""){
-                var stable = new Mod();
-                stable.id = "FSO";
-                stable.version = LatestStable;
-                stable.type = ModType.engine;
-                stable.stability = "stable";
-
-                MainViewModel.Instance!.FsoBuildsView!.RelayInstallBuild(stable);
-
-                var installed = Knossos.GetInstalledBuild("FSO", LatestStable);
-                if (installed != null){
-                    LatestStable = "";
-                    UpdateBuildInstallButtons();
-                }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Error, nameof(InstallLatestBuildAsync), ex);
+                error = ex.Message;
             }
+            if (error != null) MessageBox.Notify(KnUtils.GetActiveWindow(), error, "Engine build installation failed");
         }
 
         internal async void OpenAddToolGuide()

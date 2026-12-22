@@ -60,8 +60,6 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal int copyProgress = 0;
         [ObservableProperty]
-        internal int maxFiles = 100;
-        [ObservableProperty]
         internal bool isCopying;
 
         [ObservableProperty]
@@ -82,6 +80,8 @@ namespace Knossos.NET.ViewModels
         private string buildId = string.Empty;
         private string? folderPath = null;
         private KnossosWindow? window = null;
+        private CancellationTokenSource? copyCancellation;
+        private Window? Owner => (window == null ? null : TopLevel.GetTopLevel(window) as Window) ?? KnUtils.GetActiveWindow();
 
         public AddUserBuildViewModel() => SelectedLibrary = LibraryPaths.FirstOrDefault();
 
@@ -103,6 +103,10 @@ namespace Knossos.NET.ViewModels
             {
                 if (await OpenDir() is { } sourceFolder)
                 {
+                    Stage2 = false;
+                    Release = DebugFile = Fred2 = Fred2Debug = QtFred = QtFredDebug = BuildVersion = string.Empty;
+                    X86 = X64 = AVX = AVX2 = Arm32 = Arm64 = Riscv32 = Riscv64 = false;
+                    CollapseData = CollapseArch = CollapseExecs = false;
                     folderPath = sourceFolder;
                     ScanResults = "Folder:\n" + folderPath;
                     List<string> execs;
@@ -116,7 +120,7 @@ namespace Knossos.NET.ViewModels
                     }
                     else
                     {
-                        execs = Directory.GetDirectories(folderPath, "*.AppImage", SearchOption.AllDirectories).ToList();
+                        execs = Directory.GetFiles(folderPath, "*.AppImage", SearchOption.AllDirectories).ToList();
                         var fileList = Directory.GetFiles(folderPath, "*.*", SearchOption.AllDirectories);
                         var filesNoExt = fileList.Where(path => Path.GetExtension(path).Length == 0 )?.ToList();
                         if(filesNoExt != null && filesNoExt.Any())
@@ -193,24 +197,26 @@ namespace Knossos.NET.ViewModels
                         }
                     }
                     Stage2 = true;
-                    buildId = @"user_build_" + KnUtils.GetTimestamp(DateTime.Now);
+                    buildId = "user_build_" + KnUtils.GetTimestamp(DateTime.Now) + "_" + Guid.NewGuid().ToString("N")[..8];
                     UpdateBuildNewPath();
                 }
             }catch(Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "AddUserBuildViewModel.OpenFolderCommand()", ex);
+                MessageBox.Notify(Owner, ex.Message, "Unable to scan the selected folder");
             }
         }
 
         private void ParseArch(string filename)
         {
-            if(filename.ToLower().Contains("x86"))
-            {
-                X86 = true;
-            }
-            if (filename.ToLower().Contains("x64"))
+            filename = Path.GetFileName(filename).ToLowerInvariant();
+            if (filename.Contains("x64") || filename.Contains("x86_64"))
             {
                 X64 = true;
+            }
+            else if (filename.Contains("x86"))
+            {
+                X86 = true;
             }
             if (filename.ToLower().Contains("avx2"))
             {
@@ -252,11 +258,11 @@ namespace Knossos.NET.ViewModels
             options.AllowMultiple = false;
             options.Title = "Select the folder containing the FSO execs files";
 
-            var topmostWindow = KnUtils.GetTopLevel();
+            var topmostWindow = (window == null ? null : TopLevel.GetTopLevel(window)) ?? KnUtils.GetTopLevel();
 
             var result = await topmostWindow.StorageProvider.OpenFolderPickerAsync(options);
             if (result != null && result.Count > 0)
-                return result[0].Path.LocalPath.ToString();
+                return result[0].TryGetLocalPath();
             else
                 return null;
         }
@@ -337,15 +343,16 @@ namespace Knossos.NET.ViewModels
                 FilePickerOpenOptions options = new FilePickerOpenOptions();
                 options.AllowMultiple = false;
                 options.Title = "Select the executable file";
-                options.SuggestedStartLocation = await KnUtils.GetTopLevel().StorageProvider.TryGetFolderFromPathAsync(folderRoot);
-
-                var topmostWindow = KnUtils.GetTopLevel();
+                var topmostWindow = (window == null ? null : TopLevel.GetTopLevel(window)) ?? KnUtils.GetTopLevel();
+                options.SuggestedStartLocation = await topmostWindow.StorageProvider.TryGetFolderFromPathAsync(folderRoot);
 
                 var result = await topmostWindow.StorageProvider.OpenFilePickerAsync(options);
 
-                if (result != null && result.Count > 0)
+                if (result is { Count: > 0 } && result[0].TryGetLocalPath() is { } path)
                 {
-                    return Path.GetRelativePath(folderRoot, result[0].Path.LocalPath.ToString());
+                    var relative = Path.GetRelativePath(folderRoot, path);
+                    if (KnUtils.IsSubPath(folderRoot, relative)) return relative;
+                    MessageBox.Notify(Owner, "Select an executable inside the source folder.", "Executable outside the source folder");
                 }
             }
             return null;
@@ -353,203 +360,104 @@ namespace Knossos.NET.ViewModels
 
         internal async void AddCommand()
         {
-            if(IsCopying || !Verify())
+            if (IsCopying || folderPath is not { } source || !Verify()) return;
+
+            var library = SelectedLibrary;
+            var destination = BuildNewPath;
+            if (library == null || !Knossos.GetLibraryPaths().Contains(library, Knossos.LibraryPathComparer) ||
+                !Directory.Exists(library))
             {
+                MessageBox.Notify(Owner, "Choose an available library before importing this build.", "Library unavailable");
                 return;
             }
-            
-            if (folderPath != null)
+
+            if (!Knossos.IsPathInLibrary(library, destination) ||
+                KnUtils.IsSubPath(source, Path.GetRelativePath(source, destination)))
             {
-                var library = SelectedLibrary;
-                var destination = BuildNewPath;
-                if (library == null || !Knossos.GetLibraryPaths().Contains(library, Knossos.LibraryPathComparer) ||
-                    !Directory.Exists(library))
-                {
-                    await MessageBox.Show(MainWindow.instance, "Choose an available library before importing this build.",
-                        "Library unavailable", MessageBox.MessageBoxButtons.OK);
-                    return;
-                }
-                if (!Knossos.IsPathInLibrary(library, destination) ||
-                    KnUtils.IsSubPath(folderPath, Path.GetRelativePath(folderPath, destination)))
-                {
-                    await MessageBox.Show(MainWindow.instance, "The destination must be inside the selected library and outside the source folder.",
-                        "Invalid import destination", MessageBox.MessageBoxButtons.OK);
-                    return;
-                }
-
-                CollapseData = true;
-                CollapseExecs = true;
-                CollapseArch = true;
-                if(await CopyBuildAsync(folderPath, destination))
-                {
-                    Mod mod = new Mod();
-                    mod.fullPath = destination + Path.DirectorySeparatorChar;
-                    mod.folderName = buildId;
-                    mod.firstRelease = mod.lastUpdate = DateTime.Now.Year.ToString("0000") + "-" + DateTime.Now.Month.ToString("00") + "-" + DateTime.Now.Day.ToString("00");
-                    mod.installed = true;
-                    mod.id = buildId;
-                    mod.title = BuildName;
-                    mod.description = BuildName;
-                    mod.type = ModType.engine;
-                    mod.stability = "stable";
-                    mod.modFlag.Add(buildId);
-                    mod.version = BuildVersion;
-
-                    var package = new ModPackage();
-                    package.name = "user_build";
-                    package.status = "required";
-                    package.environment = "";
-                    if(KnUtils.IsWindows)
-                    {
-                        package.environment += "windows";
-                    }
-                    else
-                    {
-                        if (KnUtils.IsLinux)
-                        {
-                            package.environment += "linux";
-                        }
-                        else
-                        {
-                            if (KnUtils.IsMacOS)
-                            {
-                                package.environment += "macosx";
-                            }
-                        }
-                    }
-                    if(X86)
-                    {
-                        package.environment += " && x86";
-                    }
-                    if (X64)
-                    {
-                        package.environment += " && x86_64";
-                    }
-                    if (AVX)
-                    {
-                        package.environment += " && avx";
-                    }
-                    if (AVX2)
-                    {
-                        package.environment += " && avx2";
-                    }
-                    if (Arm32)
-                    {
-                        package.environment += " && arm32";
-                    }
-                    if (Arm64)
-                    {
-                        package.environment += " && arm64";
-                    }
-                    if (Riscv32)
-                    {
-                        package.environment += " && riscv32";
-                    }
-                    if (Riscv64)
-                    {
-                        package.environment += " && riscv64";
-                    }
-                    package.folder = buildId;
-                    package.isVp = false;
-                    package.executables = new List<ModExecutable>();
-                    package.checkNotes = "";
-                    var properties = new ModProperties();
-                    properties.arm64 = Arm64;
-                    properties.arm32 = Arm32;
-                    properties.riscv32 = Riscv32;
-                    properties.riscv64 = Riscv64;
-                    if (!Arm32 && !Arm64)
-                    {
-                        if (!AVX && !AVX2)
-                        {
-                            properties.sse2 = true;
-                            properties.avx = false;
-                            properties.avx2 = false;
-                        }
-                        else
-                        {
-                            properties.sse2 = false;
-                            if (!AVX2)
-                                properties.avx = true;
-                            else
-                                properties.avx2 = true;
-                        }
-                    }
-                    properties.x64 = X64;
-
-                    if(Release != string.Empty)
-                    {
-                        var newFile = new ModExecutable();
-                        newFile.file = FsoBuild.GetRealExeName(folderPath, Release);
-                        newFile.properties= properties;
-                        package.executables.Add(newFile);
-                    }
-                    if (DebugFile != string.Empty)
-                    {
-                        var newFile = new ModExecutable();
-                        newFile.file = FsoBuild.GetRealExeName(folderPath, DebugFile);
-                        newFile.label = "FastDebug";
-                        newFile.properties = properties;
-                        package.executables.Add(newFile);
-                    }
-                    if (Fred2 != string.Empty)
-                    {
-                        var newFile = new ModExecutable();
-                        newFile.file = FsoBuild.GetRealExeName(folderPath, Fred2);
-                        newFile.label = "FRED2";
-                        newFile.properties = properties;
-                        package.executables.Add(newFile);
-                    }
-                    if (Fred2Debug != string.Empty)
-                    {
-                        var newFile = new ModExecutable();
-                        newFile.file = FsoBuild.GetRealExeName(folderPath, Fred2Debug);
-                        newFile.label = "Fred FastDebug";
-                        newFile.properties = properties;
-                        package.executables.Add(newFile);
-                    }
-                    if (QtFred != string.Empty)
-                    {
-                        var newFile = new ModExecutable();
-                        newFile.file = FsoBuild.GetRealExeName(folderPath, QtFred);
-                        newFile.label = "QTFred";
-                        newFile.properties = properties;
-                        package.executables.Add(newFile);
-                    }
-                    if (QtFredDebug != string.Empty)
-                    {
-                        var newFile = new ModExecutable();
-                        newFile.file = FsoBuild.GetRealExeName(folderPath, QtFredDebug);
-                        newFile.label = "QTFred FastDebug";
-                        newFile.properties = properties;
-                        package.executables.Add(newFile);
-                    }
-                    mod.packages.Add(package);
-                    mod.SaveJson();
-
-                    var userBuild = new FsoBuild(mod);
-                    Knossos.AddBuild(userBuild);
-                    FsoBuildsViewModel.Instance?.AddBuildToUi(userBuild);
-
-                    Dispatcher.UIThread.Invoke(() => { window?.Close(); });
-                }
-                else
-                {
-                    CollapseData = false;
-                    CollapseExecs = false;
-                    CollapseArch = false;
-                    await MessageBox.Show(null, "An error has ocurred while copying files", "Filecopy error", MessageBox.MessageBoxButtons.OK);
-                }
+                MessageBox.Notify(Owner, "The destination must be inside the selected library and outside the source folder.", "Invalid import destination");
+                return;
             }
+
+            var os = KnUtils.IsWindows ? FsoExecEnvironment.Windows :
+                KnUtils.IsLinux ? FsoExecEnvironment.Linux :
+                KnUtils.IsMacOS ? FsoExecEnvironment.MacOSX : FsoExecEnvironment.Android;
+            var architecture = X64 ? (AVX2 ? FsoExecArch.x64_avx2 : AVX ? FsoExecArch.x64_avx : FsoExecArch.x64) :
+                X86 ? (AVX2 ? FsoExecArch.x86_avx2 : AVX ? FsoExecArch.x86_avx : FsoExecArch.x86) :
+                Arm64 ? FsoExecArch.arm64 : Arm32 ? FsoExecArch.arm32 :
+                Riscv64 ? FsoExecArch.riscv64 : FsoExecArch.riscv32;
+            var environment = FsoBuild.GetEnviromentString(architecture, os);
+            var properties = FsoBuild.FillProperties(environment);
+            var executables = new (string File, string? Label)[]
+            {
+                (Release, null),
+                (DebugFile, "FastDebug"),
+                (Fred2, "FRED2"),
+                (Fred2Debug, "Fred FastDebug"),
+                (QtFred, "QTFred"),
+                (QtFredDebug, "QTFred FastDebug")
+            }.Where(entry => !string.IsNullOrEmpty(entry.File)).Select(entry => new ModExecutable
+            {
+                file = FsoBuild.GetRealExeName(source, entry.File),
+                label = entry.Label,
+                properties = properties
+            }).ToList();
+
+            if (executables.Any(executable => executable.file is not { } path ||
+                !KnUtils.IsSubPath(source, path) || !File.Exists(Path.Combine(source, path))))
+            {
+                MessageBox.Notify(Owner, "Each selected executable must exist inside the source folder.", "Executable unavailable");
+                return;
+            }
+
+            var date = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var mod = new Mod
+            {
+                folderName = buildId,
+                firstRelease = date,
+                lastUpdate = date,
+                installed = true,
+                id = buildId,
+                title = BuildName,
+                description = BuildName,
+                modSource = ModSource.local,
+                type = ModType.engine,
+                stability = "stable",
+                modFlag = new() { buildId },
+                version = BuildVersion,
+                packages = new()
+                {
+                    new ModPackage
+                    {
+                        name = "user_build",
+                        status = "required",
+                        folder = buildId,
+                        environment = environment,
+                        executables = executables
+                    }
+                }
+            };
+            if (!await CopyBuildAsync(source, destination, mod)) return;
+
+            var userBuild = new FsoBuild(mod);
+            Knossos.AddBuild(userBuild);
+            FsoBuildsViewModel.Instance?.AddBuildToUi(userBuild);
+            DeveloperModsViewModel.Instance?.UpdateListedFsoBuildVersionsInEditor();
+            MainViewModel.Instance?.RunModStatusChecks();
+            window?.Close();
         }
 
-        private async Task<bool> CopyBuildAsync(string source, string destination)
+        internal void CloseCommand() => window?.Close();
+
+        internal void CancelCopyCommand() => copyCancellation?.Cancel();
+
+        private async Task<bool> CopyBuildAsync(string source, string destination, Mod mod)
         {
             // The payload stays below the library scanner's discovery depth while copying.
             var staging = Path.Combine(Path.GetDirectoryName(destination)!, ".import-" + Guid.NewGuid().ToString("N"));
             var payload = Path.Combine(staging, "build");
             string[] ignoreList = { ".pdb", ".lib", ".exp", ".a", ".map", ".vp", ".vpc" };
             using var cancellation = new CancellationTokenSource();
+            copyCancellation = cancellation;
             IsCopying = true;
             CopyProgress = 0;
             try
@@ -557,13 +465,28 @@ namespace Knossos.NET.ViewModels
                 if (Directory.Exists(destination) || File.Exists(destination))
                     throw new IOException($"The destination folder '{destination}' already exists.");
                 if (!await KnUtils.CopyDirectoryAsync(source, payload, true, cancellation, copyCallback, ignoreList))
-                    return false;
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    throw new IOException("Unable to copy the build files.");
+                }
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (mod.packages[0].executables!.Any(executable => !File.Exists(Path.Combine(payload, executable.file!))))
+                    throw new IOException("A selected executable was excluded from the copy.");
+                mod.fullPath = payload;
+                if (!mod.TrySaveJson()) throw new IOException("Unable to save the build manifest.");
+                cancellation.Token.ThrowIfCancellationRequested();
                 Directory.Move(payload, destination);
+                mod.fullPath = destination + Path.DirectorySeparatorChar;
                 return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
             }
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, nameof(CopyBuildAsync), ex);
+                MessageBox.Notify(Owner, ex.Message, "Import failed");
                 return false;
             }
             finally
@@ -577,20 +500,22 @@ namespace Knossos.NET.ViewModels
                 {
                     Log.Add(Log.LogSeverity.Warning, nameof(CopyBuildAsync), ex);
                 }
+                copyCancellation = null;
                 IsCopying = false;
             }
         }
 
         private bool Verify()
         { 
-            if(!X86 && !X64 && !AVX && !Arm32 && !Arm64 && !Riscv32 && !Riscv64)
+            if (new[] { X86, X64, Arm32, Arm64, Riscv32, Riscv64 }.Count(selected => selected) != 1 ||
+                ((AVX || AVX2) && !X86 && !X64))
             {
-                MessageBox.Notify(MainWindow.instance, "You must select at least one cpu arch.", "Verify Fail");
+                MessageBox.Notify(Owner, "Choose one CPU architecture. AVX and AVX2 apply to x86 and x64 builds.", "Invalid architecture");
                 return false;
             }
             if(Release == string.Empty && DebugFile == string.Empty && Fred2 == string.Empty && Fred2Debug == string.Empty && QtFred == string.Empty && QtFredDebug == string.Empty)
             {
-                MessageBox.Notify(MainWindow.instance, "You must select at least one executable", "Verify Fail");
+                MessageBox.Notify(Owner, "Select at least one executable.", "Executable required");
                 return false;
             }
             try
@@ -599,22 +524,20 @@ namespace Knossos.NET.ViewModels
             }
             catch 
             {
-                MessageBox.Notify(MainWindow.instance, "Build version is not a valid semantic version string", "Verify Fail");
+                MessageBox.Notify(Owner, "Enter a semantic version for the build.", "Invalid build version");
                 return false;
             }
             if(BuildName.Trim() == string.Empty)
             {
-                MessageBox.Notify(MainWindow.instance, "Build name is empty", "Verify Fail");
+                MessageBox.Notify(Owner, "Enter a name for the build.", "Build name required");
                 return false;
             }
             return true;
         }
 
-        private async void copyCallback(string filename)
+        private void copyCallback(string filename)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                CopyProgress++;
-            });
+            Dispatcher.UIThread.Post(() => { if (IsCopying) CopyProgress++; });
         }
     }
 }

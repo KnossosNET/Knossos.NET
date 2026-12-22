@@ -1,14 +1,16 @@
-﻿using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Tasks;
+using Knossos.NET.ViewModels.Fso;
+using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
+using Knossos.NET.Views.Fso;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,413 +19,340 @@ namespace Knossos.NET.ViewModels.Templates.Fso
 {
     public partial class FsoBuildItemViewModel : ViewModelBase
     {
-        public FsoBuild? build;
-        public CancellationTokenSource? cancellationTokenSource = null;
-        private bool buildPkgsLoaded = false;
-        private readonly HashSet<ModInstallOperation> queuedOperations = new();
-        [ObservableProperty]
-        public string title = string.Empty;
-        [ObservableProperty]
-        public string? date;
-        [ObservableProperty]
-        internal string cpuArch = string.Empty;
-        [ObservableProperty]
-        internal string buildType = string.Empty;
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(CanDownload))]
-        internal bool isValid = false;
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(CanDownload))]
-        internal bool hasWriteAccess = false;
-        [ObservableProperty]
-        internal bool isInstalled = false;
-        [ObservableProperty]
-        internal bool isDownloading = false;
-        [ObservableProperty]
-        internal bool isDevMode = false;
-        [ObservableProperty]
-        internal bool isDetailsButtonVisible = true;
-        [ObservableProperty]
-        internal ObservableCollection<CheckBox> buildPkgs = new ObservableCollection<CheckBox>();
+        public FsoBuild build;
+        internal FsoBuild Build => build;
+        internal string Title => build.ToString();
+        internal string? Date => build.date;
+        internal bool IsInstalled => build.isInstalled;
+        internal bool IsDevMode => build.devMode;
+        internal bool CanInstall => !IsInstalled &&
+            (IsNativeCompatible || IsWineCompatible || IsWineCandidate || HasWriteAccess || CompatibilityUnknown);
+        internal bool CanModify => IsInstalled && !IsDevMode && build.modData is { modSource: not ModSource.local };
+        internal bool CanDelete => IsInstalled && !IsDevMode;
 
-        public bool CanDownload => IsValid || HasWriteAccess;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanInstall))]
+        private bool hasWriteAccess;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsBusy))]
+        private bool isDownloading;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsBusy))]
+        private bool isPreparing;
+        [ObservableProperty] private TaskItemViewModel? activeTask;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasStatus))]
+        private string? status;
+        [ObservableProperty] private string platforms = string.Empty;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsNativeCompatible), nameof(IsIncompatible))]
+        private string compatibility = string.Empty;
+        [ObservableProperty] private string executableTypes = string.Empty;
 
-        public FsoBuildItemViewModel() 
-        {
-            IsValid = true;
-            Title = "Test Build Title";
-            Date = "19/12/20";
-            CpuArch = "Architecture: x86";
-            BuildType = "Builds: Release, Fred2";
-        }
+        internal bool IsBusy => IsPreparing || IsDownloading;
+        internal bool HasStatus => !string.IsNullOrWhiteSpace(Status);
+        internal bool IsNativeCompatible { get; private set; }
+        internal bool IsWineCompatible { get; private set; }
+        internal bool IsWineCandidate { get; private set; }
+        private bool CompatibilityUnknown { get; set; }
+        internal bool IsIncompatible => !IsNativeCompatible && !IsWineCompatible && !IsWineCandidate && !CompatibilityUnknown;
 
-        public FsoBuildItemViewModel (FsoBuild build)
+        private Mod? catalogRelease;
+        private readonly Dictionary<ModInstallOperation, TaskItemViewModel?> operations = new();
+
+        public FsoBuildItemViewModel(FsoBuild build)
         {
             this.build = build;
-            title = build.ToString();
-            UpdateDisplayData(build);
+            RefreshBuild();
         }
 
-        private void UpdateDisplayData(FsoBuild build, bool skipInstalledCheck = false)
+        internal void SetCatalogRelease(Mod release)
         {
-            Date = build.date;
-            IsInstalled = build.isInstalled;
-            IsValid = false;
-            CpuArch = "Architecture: ";
-            BuildType = "Builds: ";
-            if (build.id == "FSO")
+            catalogRelease = release;
+            if (IsInstalled && build.modData is { } installed) installed.inNebula = true;
+            RefreshBuild();
+        }
+
+        private void RefreshBuild()
+        {
+            var published = catalogRelease?.CatalogCompatibility ?? build.modData?.CatalogCompatibility;
+            var packages = build.modData?.packages;
+            var availablePackages = catalogRelease?.packages is { Count: > 0 } available ? available : packages;
+            var platformNames = (published ?? availablePackages?.Select(package => package.environment).OfType<string>().ToArray() ?? Array.Empty<string>())
+                .Select(BuildPlatform.Parse).OfType<BuildPlatform>()
+                .Concat(build.executables.Where(exe => exe.env != FsoExecEnvironment.Unknown).Select(exe => new BuildPlatform(exe.env, exe.arch)))
+                .Distinct().Select(platform => platform.ToString()).Order(StringComparer.Ordinal).ToArray();
+
+            var catalogPlatforms = published?.Select(BuildPlatform.Parse).ToArray();
+            IsWineCandidate = false;
+            if (IsInstalled)
             {
-                //No detail button on official FSO builds
-                IsDetailsButtonVisible = false;
+                IsNativeCompatible = build.executables.Any(exe => exe.isValid && !exe.useWine);
+                IsWineCompatible = build.executables.Any(exe => exe.isValid && exe.useWine);
+                CompatibilityUnknown = false;
+            }
+            else if (packages is { Count: > 0 })
+            {
+                IsNativeCompatible = packages.Any(package => FsoBuild.IsEnviromentStringValidInstall(package.environment));
+                IsWineCompatible = packages.Any(BuildPlatform.IsWinePackage);
+                CompatibilityUnknown = false;
             }
             else
             {
-                IsDetailsButtonVisible = true;
+                IsNativeCompatible = catalogPlatforms?.Any(platform => platform is { IsNative: true }) == true;
+                IsWineCompatible = false;
+                IsWineCandidate = catalogPlatforms?.Any(platform => platform is { CanUseWine: true }) == true;
+                CompatibilityUnknown = catalogPlatforms is not { Length: > 0 } || catalogPlatforms.Any(platform => platform == null);
             }
 
-            IsDevMode = build.devMode;
+            Platforms = platformNames.Length == 0 ? "Platforms not listed" : string.Join("  ·  ", platformNames);
+            RefreshCompatibilityLabel();
+            ExecutableTypes = string.Join("  ·  ", build.executables.Where(exe => exe.isValid)
+                .Select(exe => exe.useWine ? $"{exe.type} (Wine)" : exe.type.ToString()).Distinct());
 
-            if (IsInstalled || skipInstalledCheck)
-            {
-                foreach (var exe in build.executables)
-                {
-                    if (exe.isValid)
-                    {
-                        IsValid = true;
-                        switch (exe.arch)
-                        {
-                            case FsoExecArch.x86: if (!CpuArch.Contains("X86")) CpuArch += "X86   ";
-                                                  if (!CpuArch.Contains("SSE2")) CpuArch += "SSE2   "; break;
-                            case FsoExecArch.x64: if (!CpuArch.Contains("X64")) CpuArch += "X64   ";
-                                                  if (!CpuArch.Contains("SSE2")) CpuArch += "SSE2   "; break;
-                            case FsoExecArch.x86_avx2: if (!CpuArch.Contains("X86")) CpuArch += "X86   "; if (!CpuArch.Contains("AVX2 ")) CpuArch += "AVX2   "; break;
-                            case FsoExecArch.x64_avx2: if (!CpuArch.Contains("X64")) CpuArch += "X64   "; if (!CpuArch.Contains("AVX2 ")) CpuArch += "AVX2   "; break;
-                            case FsoExecArch.x86_avx: if (!CpuArch.Contains("X86")) CpuArch += "X86   "; if (!CpuArch.Contains("AVX ")) CpuArch += "AVX   "; break;
-                            case FsoExecArch.x64_avx: if (!CpuArch.Contains("X64")) CpuArch += "X64   "; if (!CpuArch.Contains("AVX ")) CpuArch += "AVX   "; break;
-                            case FsoExecArch.arm32: if (!CpuArch.Contains("ARM32")) CpuArch += "ARM32   "; break;
-                            case FsoExecArch.arm64: if (!CpuArch.Contains("ARM64")) CpuArch += "ARM64   "; break;
-                            case FsoExecArch.riscv32: if (!CpuArch.Contains("RISCV32")) CpuArch += "RISCV32   "; break;
-                            case FsoExecArch.riscv64: if (!CpuArch.Contains("RISCV64")) CpuArch += "RISCV64   "; break;
-                        }
-
-                        if (!BuildType.Split(" ").Contains(exe.type.ToString()))
-                        {
-                            if(!exe.useWine)
-                                BuildType += exe.type.ToString() + "  ";
-                            else
-                                BuildType += exe.type.ToString() + " (Wine)  ";
-                        }
-                    }
-                }
-            }
-            else
-            {
-                IsValid = true;
-            }
+            OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(Date));
+            OnPropertyChanged(nameof(IsInstalled));
+            OnPropertyChanged(nameof(IsDevMode));
+            OnPropertyChanged(nameof(CanModify));
+            OnPropertyChanged(nameof(CanDelete));
         }
 
-        private async Task UpdateBuildCompatibility(Mod mod)
+        private void RefreshCompatibilityLabel()
         {
-            await mod.LoadFulLNebulaData().ConfigureAwait(false);
-            var hasWriteAccess = Nebula.userIsLoggedIn &&
-                (await Nebula.GetEditableModIDs().ConfigureAwait(false))?.Contains(mod.id) == true;
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                HasWriteAccess = hasWriteAccess;
-                UpdateDisplayData(new FsoBuild(mod), true);
-            });
+            Compatibility = IsNativeCompatible ? "Compatible" :
+                IsWineCompatible ? "FRED via Wine" :
+                IsWineCandidate ? "Possible FRED support via Wine" :
+                CompatibilityUnknown ? "Compatibility unknown" : "Incompatible";
+            OnPropertyChanged(nameof(CanInstall));
         }
 
-        internal async void ViewBuildDetails()
+        public bool CompareIdAndVersionToMod(Mod mod) => mod.id == build.id && mod.version == build.version;
+
+        internal async Task<bool> VerifyWineAsync(CancellationToken token)
         {
-            if (build != null)
-            {
-                if (build.modData != null)
-                {
-                    await UpdateBuildCompatibility(build.modData).ConfigureAwait(false);
-                    await Dispatcher.UIThread.InvokeAsync(async () => {
-                        var dialog = new ModPropertiesView();
-                        dialog.DataContext = ModPropertiesViewModel.GetOrCreate(build.modData, dialog);
-                        await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
-                    }).ConfigureAwait(false);
-                }
-                else
-                {
-                    await MessageBox.Show(MainWindow.instance, "An error has ocurred while trying to display build details.", "Modjson is null", MessageBox.MessageBoxButtons.OKCancel);
-                }
-            }
+            var current = build;
+            if (IsBusy) return true;
+            var release = await Nebula.GetBuildManifestForWineAsync(current.id, current.version, token);
+            if (!ReferenceEquals(build, current) || IsBusy || token.IsCancellationRequested) return true;
+            if (release == null) return false;
+            IsWineCandidate = false;
+            IsNativeCompatible = release.packages.Any(package => FsoBuild.IsEnviromentStringValidInstall(package.environment));
+            IsWineCompatible = release.packages.Any(BuildPlatform.IsWinePackage);
+            CompatibilityUnknown = false;
+            RefreshCompatibilityLabel();
+            return true;
         }
 
-        internal async void DeleteBuildCommand()
+        private void ApplyManifest(Mod release)
         {
-            if (build != null)
-            {
-                var resp = await MessageBox.Show(MainWindow.instance, "Deleting FSO build: " + build.ToString() + ". This can't be undone.", "Delete FSO build", MessageBox.MessageBoxButtons.OKCancel);
-                if(resp == MessageBox.MessageBoxResult.OK)
-                {
-                    Log.Add(Log.LogSeverity.Information, "FsoBuildItemViewModel.DeleteBuildCommand()", "Deleting FSO build " + build.ToString());
-                    await FsoBuildsViewModel.Instance!.DeleteBuild(build,this);
-                }
-            }
+            release.fullDataLoaded = true;
+            release.CatalogCompatibility ??= build.modData?.CatalogCompatibility;
+            build = new FsoBuild(release);
+            RefreshBuild();
         }
 
-        public bool CompareIdAndVersionToMod(Mod mod)
+        [RelayCommand]
+        private async Task ViewInfo()
         {
-            if(mod.id == build!.id && mod.version == build.version)
-            { 
-                return true; 
-            }
-            return false;
+            var dialog = new BuildInfoView();
+            using var info = new BuildInfoViewModel(this);
+            dialog.DataContext = info;
+            var show = dialog.ShowDialog<BuildInfoView>(KnUtils.GetActiveWindow());
+            _ = info.LoadAsync(build.modData, build.id, build.version);
+            await show;
         }
 
-        internal void CancelDownloadCommand()
+        [RelayCommand]
+        private async Task DeleteBuild()
         {
-            cancellationTokenSource?.Cancel();
-            foreach (var operation in queuedOperations.ToArray()) operation.Cancel();
-            IsDownloading = false;
+            if (!CanDelete || IsBusy || ModInstallOperation.IsVersionPending(build.id, build.version)) return;
+            var answer = await MessageBox.Show(KnUtils.GetActiveWindow(), $"Delete {build} and its installed files?",
+                "Delete engine build", MessageBox.MessageBoxButtons.YesNo);
+            if (answer == MessageBox.MessageBoxResult.Yes && !ModInstallOperation.IsVersionPending(build.id, build.version) &&
+                FsoBuildsViewModel.Instance is { } builds)
+                await builds.DeleteBuild(build, this);
+        }
+
+        [RelayCommand]
+        private void CancelDownload()
+        {
+            foreach (var operation in operations.Keys.ToArray()) operation.Cancel();
+        }
+
+        public async Task<bool> DownloadBuildExternalAsync(Mod mod, bool cleanupOldVersions = false,
+            Action<string>? reportError = null, ModInstallOperation? operation = null)
+        {
+            if (operation == null && (IsInstalled || IsBusy)) return IsInstalled;
+            if (operation?.Token.IsCancellationRequested == true) return false;
+            using var ownOperation = operation == null ? new ModInstallOperation(_ => { }, new[] { mod }) : null;
+            return await RunInstallAsync(mod, operation ?? ownOperation!, cleanupOldVersions: cleanupOldVersions, reportError: reportError);
         }
 
         public async void DownloadBuildExternal(Mod mod, bool cleanupOldVersions = false)
-            => await DownloadBuildExternalAsync(mod, cleanupOldVersions);
-
-        public async Task<bool> DownloadBuildExternalAsync(Mod mod, bool cleanupOldVersions = false, Action<string>? reportError = null, ModInstallOperation? operation = null)
         {
-            if (operation != null) return await DownloadQueuedBuildAsync(mod, cleanupOldVersions, reportError, operation);
-            if (IsInstalled) return true;
-            if (IsDownloading || build == null || TaskViewModel.Instance == null) return false;
-            IsDownloading = true;
-            cancellationTokenSource = new CancellationTokenSource();
-            try
+            await Dispatcher.UIThread.InvokeAsync(() => DownloadBuildExternalAsync(mod, cleanupOldVersions));
+        }
+
+        internal void TrackTask(ModInstallOperation operation, TaskItemViewModel task)
+        {
+            if (operations.ContainsKey(operation))
             {
-                if (!await mod.LoadFulLNebulaData()) return false;
-                var installedBuild = await TaskViewModel.Instance.InstallBuild(build, this, mod, null, cleanupOldVersions, reportError: reportError);
-                if (installedBuild == null) return false;
-                IsInstalled = true;
-                build = installedBuild;
-                UpdateDisplayData(installedBuild, true);
-                return true;
-            }
-            finally
-            {
-                IsDownloading = queuedOperations.Count > 0;
-                cancellationTokenSource.Dispose();
-                cancellationTokenSource = null;
+                operations[operation] = task;
+                ActiveTask ??= task;
             }
         }
 
-        private async Task<bool> DownloadQueuedBuildAsync(Mod mod, bool cleanupOldVersions, Action<string>? reportError, ModInstallOperation operation)
+        private async Task<bool> RunInstallAsync(Mod mod, ModInstallOperation operation,
+            List<ModPackage>? changes = null, bool installInDevMode = false, string? libraryPath = null,
+            IReadOnlySet<(string Name, string? Folder)>? selectedPackages = null,
+            bool cleanupOldVersions = false, Action<string>? reportError = null)
         {
-            if (build == null || TaskViewModel.Instance == null) return false;
-            operation.Token.ThrowIfCancellationRequested();
-            queuedOperations.Add(operation);
+            if (TaskViewModel.Instance is not { } tasks) return false;
+            operations.Add(operation, null);
             IsDownloading = true;
+            IsPreparing = false;
+            Status = null;
+            FsoBuildsViewModel.Instance?.RefreshVisibleItems();
             try
             {
-                if (!await mod.LoadFulLNebulaData()) return false;
-                var result = await TaskViewModel.Instance.InstallBuild(build, this, mod, cleanupOldVersions: cleanupOldVersions,
-                    reportError: reportError, operation: operation);
+                if (changes == null && !await mod.LoadFulLNebulaData())
+                {
+                    Status = "The build manifest could not be loaded.";
+                    reportError?.Invoke(Status);
+                    return false;
+                }
+                if (operation.Token.IsCancellationRequested) return false;
+
+                var result = await tasks.InstallBuild(build, this, mod, changes, cleanupOldVersions, installInDevMode,
+                    error => { Status = error; reportError?.Invoke(error); }, operation, libraryPath, selectedPackages);
                 if (result == null) return false;
+
+                catalogRelease ??= changes == null ? mod : null;
                 build = result;
-                UpdateDisplayData(result, true);
+                RefreshBuild();
                 return true;
             }
             finally
             {
-                queuedOperations.Remove(operation);
-                IsDownloading = queuedOperations.Count > 0 || cancellationTokenSource != null;
+                operations.Remove(operation);
+                ActiveTask = operations.Values.FirstOrDefault(task => task != null);
+                IsDownloading = operations.Count > 0;
+                FsoBuildsViewModel.Instance?.RefreshVisibleItems();
             }
         }
 
-        internal async void DownloadBuildCommand()
+        [RelayCommand]
+        private Task Install() => ConfigurePackagesAsync(modify: false);
+
+        [RelayCommand]
+        private Task ModifyPackages() => ConfigurePackagesAsync(modify: true);
+
+        private async Task ConfigurePackagesAsync(bool modify)
         {
-            if (build == null)
+            if (IsBusy || (modify ? !CanModify : !CanInstall)) return;
+            IsPreparing = true;
+            Status = null;
+            bool delete = false;
+            try
             {
-                return;
-            }
-
-            if (build.modData == null)
-            {
-                await MessageBox.Show(MainWindow.instance, "There was an error while getting build data, check the logs.", "Get modjson failed", MessageBox.MessageBoxButtons.OK);
-                return;
-            }
-
-            await UpdateBuildCompatibility(build.modData).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(async () => {
-                var (result, libraryPath) = await MessageBox.ShowWithLibrary(MainWindow.instance,
-                    HasWriteAccess
-                        ? $"You have developer access to {build}.\n\nChoose normal mode to install a package for your computer, or developer mode to install all platform packages for editing and uploading."
-                        : $"This will download and install {build}. Do you want to continue?",
-                    "Install FSO engine build",
-                    HasWriteAccess ? MessageBox.MessageBoxButtons.InstallBuildModes : MessageBox.MessageBoxButtons.YesNo);
-                if (result is not (MessageBox.MessageBoxResult.Yes or MessageBox.MessageBoxResult.InstallNormal or MessageBox.MessageBoxResult.InstallDeveloper))
-                    return;
-
-                bool installInDevMode = result == MessageBox.MessageBoxResult.InstallDeveloper;
-
-                //Only an explicit developer-mode install may bypass OS/CPU compatibility.
-                if (!IsValid && !installInDevMode)
+                var remote = await Nebula.GetModData(build.id, build.version);
+                if (!modify && remote == null)
                 {
-                    await MessageBox.Show(MainWindow.instance, "This build does not have any executables compatible with your operating system or CPU arch.", "Build is not valid for this computer", MessageBox.MessageBoxButtons.OK);
+                    Status = "The build manifest could not be loaded from Nebula.";
                     return;
                 }
 
-                IsDownloading = true;
-                cancellationTokenSource = new CancellationTokenSource();
-                FsoBuild? newBuild = await TaskViewModel.Instance?.InstallBuild(build, this, build.modData,
-                    installInDevMode: installInDevMode, libraryPath: libraryPath)!;
-                if (newBuild != null)
+                // Refine the catalog's Wine candidate using the actual executable list.
+                if (!modify)
                 {
-                    //Install completed
-                    IsInstalled = true;
-                    build = newBuild;
-                    UpdateDisplayData(newBuild);
-                }
-                IsDownloading = false;
-                cancellationTokenSource?.Dispose();
-                cancellationTokenSource = null;
-            }).ConfigureAwait(false);
-        }
-
-        internal async void LoadPkgData()
-        {
-            if(!buildPkgsLoaded && IsInstalled && build != null && build.modData != null)
-            {
-                try
-                {
-                    build.modData.ReLoadJson();
-                    foreach (var pkg in build.modData.packages)
+                    ApplyManifest(remote!);
+                    if (!CanInstall)
                     {
-                        var ckb = new CheckBox();
-                        ckb.Content = KnUtils.EscapeUnderscores(pkg.name);
-                        ckb.IsChecked = true;
-                        ckb.DataContext = pkg;
-                        BuildPkgs.Add(ckb);
+                        Status = "No packages are compatible with this device.";
+                        return;
                     }
-
-                    var nebulaModData = await Nebula.GetModData(build.id, build.version);
-                    if (nebulaModData != null)
-                    {
-                        foreach (var nebulaPkg in nebulaModData.packages)
-                        {
-                            string pkgName = KnUtils.EscapeUnderscores(nebulaPkg.name);
-                            if (BuildPkgs.FirstOrDefault(b => (string)b.Content! == pkgName) == null )
-                            {
-                                var ckb = new CheckBox();
-                                ckb.Content = pkgName;
-                                ckb.IsChecked = false;
-                                ckb.DataContext = nebulaPkg;
-                                if(!FsoBuild.IsEnviromentStringValidInstall(nebulaPkg.environment))
-                                {
-                                    ckb.IsEnabled = false;
-                                    //Fred2 over Wine exception
-                                    try
-                                    {
-                                        if (nebulaPkg.executables != null && KnUtils.IsLinux && nebulaPkg.environment != null && nebulaPkg.environment.ToLower().Contains("windows"))
-                                        {
-                                            foreach (var exec in nebulaPkg.executables)
-                                            {
-                                                var label = FsoBuild.GetExecType(exec.label);
-                                                if (label == FsoExecType.Fred2 || label == FsoExecType.Fred2Debug)
-                                                {
-                                                    var props = FsoBuild.FillProperties(nebulaPkg.environment);
-                                                    var arch = FsoBuild.GetExecArch(props);
-                                                    var score = FsoBuild.DetermineScoreFromArch(arch);
-                                                    if (score > 0)
-                                                    {
-                                                        ToolTip.SetTip(ckb, "This pkg contains Fred2 that can run over Wine.");
-                                                        ckb.IsEnabled = true;
-                                                        break;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } 
-                                    catch (Exception ex) 
-                                    {
-                                        Log.Add(Log.LogSeverity.Error, "FsoBuildItemViewModel.LoadPkgData(Fred2 over wine)", ex);
-                                    }
-                                }
-                                BuildPkgs.Add(ckb);
-                            }
-                        }
-                    }
-
-                    buildPkgsLoaded = true;
                 }
-                catch (Exception ex)
-                {
-                    Log.Add(Log.LogSeverity.Error, "FsoBuildItemViewModel.LoadPkgData()", ex);
-                }
-            }
-        }
 
-        internal async void ModifyBuild()
-        {
-            if(BuildPkgs.Any() && IsInstalled && build != null && build.modData != null)
-            {
-                try
+                string? library = null;
+                if (!modify)
                 {
-                    //No pkgs enabled, delete
-                    if (BuildPkgs.FirstOrDefault(b => b.IsEnabled) == null)
+                    var libraries = Knossos.GetLibraryPaths();
+                    if (libraries.Count == 0)
                     {
-                        DeleteBuildCommand();
+                        Status = "Choose a library in Settings before installing an engine build.";
                         return;
                     }
 
-                    List<ModPackage> pkgs = new List<ModPackage>();
-
-                    foreach (var ckb in BuildPkgs)
+                    library = libraries[0];
+                    var mode = MessageBox.MessageBoxResult.Continue;
+                    const string developerPrompt = "Choose a normal installation to select platform packages, or developer mode to install all packages for editing.";
+                    if (libraries.Count > 1)
                     {
-                        if (ckb.IsEnabled)
-                        {
-                            var pkg = ckb.DataContext as ModPackage;
-
-                            if (pkg != null && ckb.IsChecked.HasValue)
-                            {
-                                var installedPkg = build.modData.packages.FirstOrDefault(p => p.name == pkg.name && p.folder == pkg.folder);
-                                if (installedPkg != null)
-                                {
-                                    if (!ckb.IsChecked.Value)
-                                    {
-                                        //Installed and unselected
-                                        pkg.isSelected = false;
-                                        pkgs.Add(pkg);
-                                    }
-                                }
-                                else
-                                {
-                                    //Not installed and selected
-                                    if (ckb.IsChecked.Value)
-                                    {
-                                        pkg.isSelected = true;
-                                        pkgs.Add(pkg);
-                                    }
-                                }
-                            }
-                        }
+                        (mode, library) = await MessageBox.ShowWithLibrary(KnUtils.GetActiveWindow(),
+                            HasWriteAccess ? developerPrompt : $"Choose where to install {build}. You can review the packages next.",
+                            "Install engine build", HasWriteAccess ? MessageBox.MessageBoxButtons.InstallBuildModes : MessageBox.MessageBoxButtons.ContinueCancel,
+                            libraries);
+                    }
+                    else if (HasWriteAccess)
+                    {
+                        mode = await MessageBox.Show(KnUtils.GetActiveWindow(), developerPrompt, "Engine installation mode",
+                            MessageBox.MessageBoxButtons.InstallBuildModes);
                     }
 
-                    if (pkgs.Any())
+                    if (mode == MessageBox.MessageBoxResult.InstallDeveloper)
                     {
-                        IsDownloading = true;
-                        cancellationTokenSource = new CancellationTokenSource();
-                        FsoBuild? newBuild = await TaskViewModel.Instance?.InstallBuild(build!, this, build!.modData, pkgs)!;
-                        if (newBuild != null)
-                        {
-                            Knossos.RemoveBuild(build!);
-                            build = newBuild;
-                            UpdateDisplayData(newBuild);
-                            Knossos.AddBuild(newBuild);
-                        }
-                        IsDownloading = false;
-                        cancellationTokenSource?.Dispose();
-                        cancellationTokenSource = null;
+                        using var operation = new ModInstallOperation(_ => { }, new[] { remote! });
+                        await RunInstallAsync(remote!, operation, installInDevMode: true, libraryPath: library);
+                        return;
                     }
-                }catch(Exception ex)
+                    if (mode is not (MessageBox.MessageBoxResult.InstallNormal or MessageBox.MessageBoxResult.Continue)) return;
+                }
+
+                var local = modify ? new Mod(build.folderPath, build.modData!.folderName, ModType.engine) : null;
+                if (local != null && !CompareIdAndVersionToMod(local))
                 {
-                    Log.Add(Log.LogSeverity.Error, "FsoBuildItemViewModel.ModifyBuild()", ex);
+                    Status = "The installed build manifest could not be read.";
+                    return;
+                }
+                var packageView = new BuildPackagesView();
+                var selection = new BuildPackagesViewModel(packageView, Title, remote, local);
+                if (!modify && !selection.Packages.Any(package => package.CanSelect))
+                {
+                    Status = "No packages are compatible with this device.";
+                    return;
+                }
+                packageView.DataContext = selection;
+                await packageView.ShowDialog<BuildPackagesView>(KnUtils.GetActiveWindow());
+                if (!selection.Accepted) return;
+
+                if (local != null)
+                {
+                    delete = selection.Packages.All(package => !package.IsSelected);
+                    if (delete) return;
+                    var changes = selection.GetChanges();
+                    if (changes.Count == 0) return;
+
+                    using var operation = new ModInstallOperation(_ => { }, new[] { local });
+                    await RunInstallAsync(local, operation, changes);
+                }
+                else if (remote != null)
+                {
+                    using var operation = new ModInstallOperation(_ => { }, new[] { remote });
+                    await RunInstallAsync(remote, operation, libraryPath: library, selectedPackages: selection.GetSelectedPackages());
                 }
             }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Error, nameof(ConfigurePackagesAsync), ex);
+                Status = ex.Message;
+            }
+            finally
+            {
+                IsPreparing = false;
+                if (delete) await DeleteBuild();
+                FsoBuildsViewModel.Instance?.RefreshVisibleItems();
+            }
         }
-
     }
 }

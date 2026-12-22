@@ -274,32 +274,36 @@ namespace Knossos.NET.ViewModels
         /// <param name="installInDevMode">Opt in to developer mode for a new install; requires write access.</param>
         /// <param name="libraryPath">Destination chosen for a manual install.</param>
         /// <returns>FsoBuild class of the installed build or null if failed or cancelled</returns>
-        public async Task<FsoBuild?> InstallBuild(FsoBuild build, FsoBuildItemViewModel? sender, Mod? modJson=null, List<ModPackage>? modifyPkgs = null, bool cleanupOldVersions = false, bool installInDevMode = false, Action<string>? reportError = null, ModInstallOperation? operation = null, string? libraryPath = null)
+        public async Task<FsoBuild?> InstallBuild(FsoBuild build, FsoBuildItemViewModel? sender, Mod? modJson=null, List<ModPackage>? modifyPkgs = null, bool cleanupOldVersions = false, bool installInDevMode = false, Action<string>? reportError = null, ModInstallOperation? operation = null, string? libraryPath = null, IReadOnlySet<(string Name, string? Folder)>? selectedPackages = null)
         {
             if(Knossos.GetKnossosLibraryPath() == null)
             {
-                await Dispatcher.UIThread.InvokeAsync(async () =>
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    await MessageBox.Show(MainWindow.instance, "KnossosNET Library Folder path is not set! Before installing mods go to settings and select a Library Folder.", "Error", MessageBox.MessageBoxButtons.OK);
+                    const string message = "Choose a library in Settings before installing an engine build.";
+                    if (reportError != null) reportError(message);
+                    else MessageBox.Notify(KnUtils.GetActiveWindow(), message, "Library required");
                 });
                 return null;
             }
             using var scopedCancellation = operation != null
                 ? CancellationTokenSource.CreateLinkedTokenSource(operation.Token)
-                : sender?.cancellationTokenSource == null ? new CancellationTokenSource() : null;
+                : new CancellationTokenSource();
             var newTask = new TaskItemViewModel();
             operation?.Track(newTask);
             Dispatcher.UIThread.Invoke(() =>
             {
+                if (operation != null) sender?.TrackTask(operation, newTask);
                 TaskList.Add(newTask);
                 taskQueue.Enqueue(newTask);
             });
-            var res = await newTask.InstallBuild(build, sender,scopedCancellation ?? sender?.cancellationTokenSource,modJson, modifyPkgs, cleanupOldVersions, installInDevMode, reportError, libraryPath).ConfigureAwait(false);
+            var res = await newTask.InstallBuild(build, scopedCancellation, modJson, modifyPkgs, cleanupOldVersions,
+                installInDevMode, reportError, libraryPath, selectedPackages).ConfigureAwait(false);
             if (res != null && Knossos.inSingleTCMode)
             {
                 try
                 {
-                    TaskList.Remove(newTask);
+                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(newTask));
                 }
                 catch (Exception ex)
                 {
