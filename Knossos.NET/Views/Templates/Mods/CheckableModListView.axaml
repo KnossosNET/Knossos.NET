@@ -12,6 +12,8 @@
 		<vm:CheckableModListViewModel/>
 	</Design.DataContext>
 	
-	<CheckBox IsChecked="{Binding ModChecked}" IsEnabled="{Binding ModCheckEnabled}"><TextBlock Text="{Binding ModName}"/></CheckBox>
+	<CheckBox IsChecked="{Binding ModChecked}" IsEnabled="{Binding ModCheckEnabled}">
+		<TextBlock Text="{Binding ModName}" TextWrapping="Wrap"/>
+	</CheckBox>
 	
 </UserControl>

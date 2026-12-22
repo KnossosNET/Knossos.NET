@@ -74,6 +74,74 @@
   <Style Selector="UserControl.Futuristic">
     <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
   </Style>
+  <Style Selector=":is(ContentControl).Futuristic.workspace">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackdrop}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+    <Setter Property="FontSize" Value="14"/>
+  </Style>
+  <Style Selector=".Futuristic :is(Panel).page">
+    <Setter Property="Margin" Value="12"/>
+  </Style>
+  <Style Selector=".Futuristic TextBlock.sectionHeading">
+    <Setter Property="FontSize" Value="17"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector=".Futuristic TextBlock.warning">
+    <Setter Property="Foreground" Value="#FFC970"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector=".Futuristic Expander.section">
+    <Setter Property="Theme" Value="{StaticResource FuturisticExpander}"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+  </Style>
+  <Style Selector=".Futuristic Expander.section /template/ ToggleButton#PART_Toggle:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
+  <Style Selector=".Futuristic.settingsPage WrapPanel.settingRow">
+    <Setter Property="ItemSpacing" Value="8"/>
+    <Setter Property="LineSpacing" Value="4"/>
+    <Setter Property="MinHeight" Value="44"/>
+  </Style>
+  <Style Selector=".Futuristic.settingsPage TextBlock.settingLabel">
+    <Setter Property="Width" Value="204"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector=".Futuristic Border.windowCard">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackdrop}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="ClipToBounds" Value="True"/>
+  </Style>
+  <Style Selector=".Futuristic Grid.windowTitle">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
+  </Style>
+  <Style Selector=".Futuristic Grid.windowTitle TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+  </Style>
+  <Style Selector=".Futuristic.workspace CheckBox">
+    <Setter Property="MinHeight" Value="44"/>
+  </Style>
+  <Style Selector=".Futuristic.workspace ToggleSwitch">
+    <Setter Property="MinHeight" Value="44"/>
+  </Style>
+  <Style Selector=".Futuristic.workspace ComboBox">
+    <Setter Property="MinHeight" Value="44"/>
+  </Style>
+  <Style Selector=".Futuristic.workspace TextBox.field">
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+  </Style>
+  <Style Selector=".Futuristic.workspace NumericUpDown">
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+  </Style>
   <Style Selector=".Futuristic TextBlock.muted">
     <Setter Property="Foreground" Value="{DynamicResource FuturisticMuted}"/>
   </Style>
@@ -134,6 +202,14 @@
   <Style Selector=".Futuristic Button.danger">
     <Setter Property="Background" Value="#792F35"/>
     <Setter Property="BorderBrush" Value="#AF5057"/>
+  </Style>
+  <Style Selector=".Futuristic Button.linkCard">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="12"/>
   </Style>
   <Style Selector=".Futuristic Button.navigation">
     <Setter Property="Background" Value="Transparent"/>
@@ -210,16 +286,16 @@
   <Style Selector=".Futuristic StackPanel.narrow Button.thumbnail">
     <Setter Property="Padding" Value="0"/>
   </Style>
-  <Style Selector=".Futuristic TabControl.editorTabs > TabItem">
+  <Style Selector=".Futuristic TabControl.tabs > TabItem">
     <Setter Property="Foreground" Value="{DynamicResource FuturisticMuted}"/>
     <Setter Property="Padding" Value="10,7"/>
     <Setter Property="FontSize" Value="15"/>
     <Setter Property="MinHeight" Value="32"/>
   </Style>
-  <Style Selector=".Futuristic TabControl.editorTabs > TabItem:selected">
+  <Style Selector=".Futuristic TabControl.tabs > TabItem:selected">
     <Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
   </Style>
-  <Style Selector=".Futuristic TabControl.editorTabs.primaryTabs > TabItem">
+  <Style Selector=".Futuristic TabControl.tabs.primaryTabs > TabItem">
     <Setter Property="FontSize" Value="26"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="Padding" Value="16,8"/>

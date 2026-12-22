@@ -1,4 +1,5 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Avalonia.Controls;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
@@ -30,10 +31,13 @@ namespace Knossos.NET.ViewModels
                 if (modIndex != value)
                 {
                     this.SetProperty(ref modIndex, value);
+                    OnPropertyChanged(nameof(HasSelectedMod));
                     LoadCFG();
                 }
             }
         }
+
+        public bool HasSelectedMod => ModIndex >= 0 && ModIndex < ListOfMods.Count;
 
         internal MultiCfg Cfg = new MultiCfg();
 
@@ -107,7 +111,7 @@ namespace Knossos.NET.ViewModels
                     Port = Knossos.globalSettings.standaloneServerSettings.Value.port;
                     PxoChannel = Knossos.globalSettings.standaloneServerSettings.Value.pxoChannel ?? "#Eleh";
                 }
-                if (ModIndex >= 0 && Cfg.LoadData(ListOfMods[ModIndex]))
+                if (HasSelectedMod && Cfg.LoadData(ListOfMods[ModIndex]))
                 {
                     UsePxo = Cfg.UsePXO;
                     Name = Cfg.Name;
@@ -140,7 +144,7 @@ namespace Knossos.NET.ViewModels
         {
             try
             {
-                if (ModIndex >= 0)
+                if (HasSelectedMod)
                 {
                     Cfg.UsePXO = UsePxo;
                     Cfg.Name = Name;
@@ -177,6 +181,9 @@ namespace Knossos.NET.ViewModels
         /// </summary>
         internal void OpenCFG()
         {
+            if (!HasSelectedMod)
+                return;
+
             try
             {
                 if (!File.Exists(Path.Combine(ListOfMods[ModIndex].fullPath, "data", "multi.cfg")))
@@ -202,6 +209,9 @@ namespace Knossos.NET.ViewModels
         /// </summary>
         internal void LaunchServer()
         {
+            if (!HasSelectedMod)
+                return;
+
             if (BuildType < 1)
                 Knossos.PlayMod(ListOfMods[ModIndex], FsoExecType.Release, true, Cfg.Port);
             else
@@ -212,11 +222,14 @@ namespace Knossos.NET.ViewModels
         /// <summary>
         /// Opens Launch Options in Mod Properties.
         /// </summary>
-        internal async void OpenModSettings()
+        internal async void OpenModSettings(KnossosWindow owner)
         {
+            if (!HasSelectedMod)
+                return;
+
             var dialog = new ModPropertiesView();
             dialog.DataContext = ModPropertiesViewModel.GetOrCreate(ListOfMods[ModIndex], dialog, ModPropertiesViewModel.MenuPageEntry.Options);
-            await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
+            await dialog.ShowDialog<ModPropertiesView?>(TopLevel.GetTopLevel(owner) as Window);
         }
     }
 }

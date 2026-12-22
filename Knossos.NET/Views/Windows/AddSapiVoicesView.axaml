@@ -1,31 +1,34 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        xmlns:vm="using:Knossos.NET.ViewModels"
         x:Class="Knossos.NET.Views.AddSapiVoicesView"
-	    xmlns:v="using:Knossos.NET.Views"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:AddSapiVoicesViewModel"
-		Icon="/Assets/knossos-icon.ico"
-		WindowStartupLocation="CenterScreen"
-        Title="How to add new SAPI voices to Windows" 
-		SizeToContent="WidthAndHeight" 
-		CanResize="False">
-	
-	<Design.DataContext>
-		<vm:AddSapiVoicesViewModel/>
-	</Design.DataContext>
-	<StackPanel MaxWidth="500" Background="{StaticResource BackgroundColorPrimary}">
-		<TextBlock Margin="10" TextWrapping="Wrap">Freespace 2 Open uses Windows SAPI as TTS engine. SAPI is now legacy and Windows 10/11 uses a new TTS system. Most of the voices for the new system can still be used by SAPI and FSO. In order to use it you will need to copy the registry entries, KnossosNET can do this for you.</TextBlock>
-		<Label Margin="10">First download the new voices for Windows in Speech Settings menu.</Label>
-		<Button Classes="Secondary" Command="{Binding OpenSpeechSettings}" Margin="10,0,0,0">Open Speech Settings</Button>
-		<Label Margin="10,0,0,0" FontSize="12" FontWeight="Bold">Recommended: Microsoft David (US) and Microsoft Mark (US) are the best ones.</Label>
-		<TextBlock TextWrapping="Wrap" Margin="10">Once the voices have finished installing click on the following button to copy the OneCore registry keys to the SAPI one</TextBlock>
-		<TextBlock TextWrapping="Wrap" Margin="10">The first time you do this a backup of the original SAPI keys will be saved to the KnossosNET data folder in case you ever need it.</TextBlock>
-		<TextBlock TextWrapping="Wrap" Margin="10">Your user must have admin rights in order to work.</TextBlock>
-		<Button Classes="Secondary" Command="{Binding CopyKeys}" Margin="10,0,0,0">Copy Registry Keys</Button>
-		<TextBlock TextWrapping="Wrap" Margin="10">Thats it! Press "Reload Data" button on the settings tab to update the list of installed voices</TextBlock>
-		<TextBlock TextWrapping="Wrap" Margin="10">Note: if you install more voices after copying the registry keys, you will need to copy the registry keys again in order to be available for SAPI.</TextBlock>
-	</StackPanel>
+        x:DataType="vm:AddSapiVoicesViewModel"
+        Classes="Futuristic workspace"
+        Icon="/Assets/knossos-icon.ico"
+        WindowStartupLocation="CenterOwner"
+        Title="Windows SAPI Voices" Width="540" Height="530">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Classes="page" Spacing="12">
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="FreeSpace Open uses Windows SAPI for text-to-speech. Knossos.NET can copy the registry entries that make installed OneCore voices available to SAPI."/>
+            <Border Classes="surface" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="sectionHeading" Text="Install voices"/>
+                    <TextBlock TextWrapping="Wrap" Text="Download voices in Windows Speech Settings. Try Microsoft David or Microsoft Mark for US English."/>
+                    <Button Command="{Binding OpenSpeechSettings}">Open Speech Settings</Button>
+                </StackPanel>
+            </Border>
+            <Border Classes="surface" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="sectionHeading" Text="Copy registry keys"/>
+                    <TextBlock TextWrapping="Wrap" Text="After the voices finish installing, copy the OneCore keys to SAPI. Knossos.NET saves a backup of the original keys in its data folder the first time."/>
+                    <TextBlock Classes="warning" Text="This action requires administrator rights."/>
+                    <Button Classes="accent" Command="{Binding CopyKeys}" CommandParameter="{Binding $parent[Window]}">
+                        Copy Registry Keys
+                    </Button>
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Select Reload Data in Settings to update the voice list. Repeat the copy when you add more voices."/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </Window>

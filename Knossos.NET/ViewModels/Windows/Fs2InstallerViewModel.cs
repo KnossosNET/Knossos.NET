@@ -51,7 +51,9 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal string installText = string.Empty;
         private string? gogExe = null;
-        private KnossosWindow? window;
+        private readonly KnossosWindow? window;
+        private TopLevel InstallerTopLevel => TopLevel.GetTopLevel(window) ?? KnUtils.GetTopLevel();
+        private Window? Owner => InstallerTopLevel as Window;
         // GOG installer sources. Desktop: a real path. Sandboxed (Android/iOS): storage
         // handles for the .exe and its .bin slice(s), accessed as streams (no file paths).
         private IStorageFile? gogExeFile = null;
@@ -91,7 +93,7 @@ namespace Knossos.NET.ViewModels
             if (library == null || !IsInstallationLibraryAvailable(library))
             {
                 LoadInstallationLibraries();
-                await MessageBox.Show(MainWindow.instance,
+                await MessageBox.Show(Owner,
                     "Select an available library or add one in Global Settings before installing FreeSpace 2 Retail.",
                     "Library unavailable", MessageBox.MessageBoxButtons.OK);
                 return;
@@ -306,7 +308,7 @@ namespace Knossos.NET.ViewModels
                     {
                         InstallText = "Installation failed.";
                         var cleanupMessage = cleanupFailed ? " Some incomplete files could not be removed. See the log for details." : "";
-                        MessageBox.Notify(MainWindow.instance, $"Installation failed: {ex.Message}.{cleanupMessage}", "FS2 installation failed");
+                        MessageBox.Notify(Owner, $"Installation failed: {ex.Message}.{cleanupMessage}", "FS2 installation failed");
                     }));
                 }
                 finally
@@ -324,7 +326,7 @@ namespace Knossos.NET.ViewModels
         {
             if (!CanSelectSource)
                 return;
-            var top = KnUtils.GetTopLevel();
+            var top = InstallerTopLevel;
             // Sandboxed platforms (Android/Browser) have no usable file paths, so we
             // pick the FOLDER (which grants access to both the .exe and its .bin siblings).
             // Desktop keeps the familiar .exe file picker (path-based).
@@ -362,7 +364,7 @@ namespace Knossos.NET.ViewModels
                     await FindGogFilesInFolder(folders[0]);
                     if (gogExeFile == null)
                     {
-                        await MessageBox.Show(MainWindow.instance, "No .exe installer was found in that folder.", "Installer not found", MessageBox.MessageBoxButtons.OK);
+                        await MessageBox.Show(Owner, "No .exe installer was found in that folder.", "Installer not found", MessageBox.MessageBoxButtons.OK);
                         return;
                     }
                 }
@@ -392,7 +394,7 @@ namespace Knossos.NET.ViewModels
                     gogExe = null;
                     gogExeFile = null;
                     gogBins.Clear();
-                    await MessageBox.Show(MainWindow.instance, "Unable to find all the required Freespace 2 files in gog installer.", "Files not found", MessageBox.MessageBoxButtons.OK);
+                    await MessageBox.Show(Owner, "Unable to find all the required Freespace 2 files in gog installer.", "Files not found", MessageBox.MessageBoxButtons.OK);
                     return;
                 }
                 ProgressMax = total;
@@ -436,7 +438,7 @@ namespace Knossos.NET.ViewModels
             try
             {
                 IsSelectingSource = true;
-                var result = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                var result = await InstallerTopLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
                     AllowMultiple = false,
                     Title = "Select a compressed file containing FreeSpace 2 retail data"
@@ -455,7 +457,7 @@ namespace Knossos.NET.ViewModels
                 var missing = required.Where(name => !found.Contains(name)).ToArray();
                 if (missing.Length > 0)
                 {
-                    await MessageBox.Show(MainWindow.instance,
+                    await MessageBox.Show(Owner,
                         $"Unable to find all the required FreeSpace 2 files in this archive. Missing: {string.Join(", ", missing)}",
                         "Files not found", MessageBox.MessageBoxButtons.OK);
                     return;
@@ -469,7 +471,7 @@ namespace Knossos.NET.ViewModels
             {
                 Log.Add(Log.LogSeverity.Error, "Fs2InstallerViewModel.LoadCompressedFileCommand()", ex);
                 ResetSource();
-                await MessageBox.Show(MainWindow.instance,
+                await MessageBox.Show(Owner,
                     $"Unable to read the compressed file. It may be damaged, encrypted, or use an unsupported format or compression method. {ex.Message}",
                     "Cannot open compressed file", MessageBox.MessageBoxButtons.OK);
             }
@@ -592,7 +594,7 @@ namespace Knossos.NET.ViewModels
             try
             {
                 IsSelectingSource = true;
-                var result = await KnUtils.GetTopLevel().StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                var result = await InstallerTopLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
                 {
                     AllowMultiple = false,
                     Title = "Select your Freespace 2 retail folder"
@@ -605,7 +607,7 @@ namespace Knossos.NET.ViewModels
                 await ProcessFolder(result[0]);
                 if (!required.All(name => filePaths.Any(file => string.Equals(file.Name, name, StringComparison.OrdinalIgnoreCase))))
                 {
-                    await MessageBox.Show(MainWindow.instance, "Unable to find all the required Freespace 2 files in this directory.", "Files not found", MessageBox.MessageBoxButtons.OK);
+                    await MessageBox.Show(Owner, "Unable to find all the required Freespace 2 files in this directory.", "Files not found", MessageBox.MessageBoxButtons.OK);
                     return;
                 }
                 ProgressMax = filePaths.Count;

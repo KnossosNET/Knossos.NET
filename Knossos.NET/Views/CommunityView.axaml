@@ -1,99 +1,106 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-			 x:Class="Knossos.NET.Views.CommunityView"
-			 xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:CommunityViewModel">
+             xmlns:converters="using:Avalonia.Data.Converters"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             xmlns:models="using:Knossos.NET.Classes.Community"
+             x:Class="Knossos.NET.Views.CommunityView"
+             x:DataType="vm:CommunityViewModel"
+             Classes="Futuristic workspace">
+    <TabControl Classes="tabs primaryTabs" Margin="12,6,12,12">
+        <TabItem Header="Resources">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <UniformGrid Columns="1" RowSpacing="8" ColumnSpacing="8" Margin="0,8,0,0"
+                             VerticalAlignment="Top" SizeChanged="OnLinksSizeChanged">
+                    <Button Classes="linkCard" Command="{Binding JoinHLPDiscord}">
+                        <Grid ColumnDefinitions="32,*" ColumnSpacing="12">
+                            <Image Width="32" Height="32" Source="/Assets/general/discordicon.png"/>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="sectionHeading" Text="Hard Light Productions Discord"/>
+                                <TextBlock Classes="muted" TextWrapping="Wrap"
+                                           Text="Talk with the community’s modders, mission designers and scripters."/>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Button Classes="linkCard" Command="{Binding VisitHLPWiki}">
+                        <Grid ColumnDefinitions="32,*" ColumnSpacing="12">
+                            <Image Width="32" Height="32" Source="/Assets/knossos-icon.ico"/>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="sectionHeading" Text="Hard Light Productions Wiki"/>
+                                <TextBlock Classes="muted" TextWrapping="Wrap"
+                                           Text="Find modding documentation, mission design resources and details about the FreeSpace canon."/>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Button Classes="linkCard" Command="{Binding OpenFredTutorial}">
+                        <Grid ColumnDefinitions="32,*" ColumnSpacing="12">
+                            <Image Width="32" Height="32" Source="/Assets/general/fred.png"/>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="sectionHeading" Text="FRED tutorials"/>
+                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="Learn to build custom FreeSpace Open missions."/>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Button Classes="linkCard" Command="{Binding VisitScriptingRepo}">
+                        <Grid ColumnDefinitions="32,*" ColumnSpacing="12">
+                            <Image Width="32" Height="32" Source="/Assets/general/fsolua.png"/>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Classes="sectionHeading" Text="FSO scripting repository"/>
+                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="Download scripts that add features to mods and missions."/>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                </UniformGrid>
+            </ScrollViewer>
+        </TabItem>
 
-	<Design.DataContext>
-		<vm:CommunityViewModel/>
-	</Design.DataContext>
-
-	<TabControl>
-		<TabItem Header="Resources">
-			<ScrollViewer AllowAutoHide="False">
-                <StackPanel HorizontalAlignment="Left" MinWidth="680" MaxWidth="900" Margin="40,20,20,10">
-                    <Button HorizontalAlignment="Stretch" ToolTip.Tip="Hard Light Productions Discord - Permanent Invitation: https://discord.gg/cyhMBhMHzK"  Classes="CommunityLink">                          
-                            <WrapPanel Margin="10,10,15,10">
-                                <Image Margin="0,3,0,0" Height="64" Width="64" Source="/Assets/general/discordicon.png"/>
-                                <TextBlock FontSize="18" Margin="30,5,0,0" TextWrapping="Wrap">Join our discord!  With more than two thousand members and the collective wisdom of the community's modders, mission designers and scripters, you'll have everything you need to bring your FSO vision to life!</TextBlock>
-                            </WrapPanel> 
-                    </Button>
-                    <Button HorizontalAlignment="Stretch"  Command="{Binding VisitHLPWiki}" ToolTip.Tip="Hard-Light Productions wiki https://wiki.hard-light.net/index.php/Main_Page"  Margin="0,15,0,0" Classes="CommunityLink">
-                            <WrapPanel Margin="10,10,15,10">
-                                <Image Height="64" Width="64" Source="/Assets/knossos-icon.ico"/>
-                                <TextBlock FontSize="18" Margin="30,15,0,0" TextWrapping="Wrap">Our wiki has documentation for modding the game, additional resources for creating your own missions, and details about the Freespace canon.</TextBlock> 
-                            </WrapPanel>
-                    </Button>
-                    <Button HorizontalAlignment="Stretch"  Command="{Binding OpenFredTutorial}" ToolTip.Tip="Fred Tutorial Selection https://wiki.hard-light.net/index.php/FRED_tutorials"  Margin="0,15,0,0" Classes="CommunityLink">
-                            <WrapPanel Margin="10,10,15,10">
-                                <Image Height="64" Width="64" Source="/Assets/general/fred.png"/>
-                                <TextBlock FontSize="18" Margin="30,15,0,0" TextWrapping="Wrap">Learn how to make your own custom missions for FSO with this tutorial for our mission editor, called FRED.</TextBlock>
-                            </WrapPanel>
-                    </Button>
-                    <Button HorizontalAlignment="Stretch"  Command="{Binding VisitScriptingRepo}" ToolTip.Tip="Scripting Repository https://github.com/FSO-Scripters/fso-scripts"  Margin="0,15,0,0" Classes="CommunityLink">
-                            <WrapPanel Margin="10,10,15,10">
-                                <Image Height="64" Width="64" Source="/Assets/general/fsolua.png"/>
-                                <TextBlock FontSize="18" Margin="30,15,0,0" TextWrapping="Wrap">For advanced users, you can download custom scripts to use in your mods and missions that enable new features.</TextBlock> 
-                            </WrapPanel>
-                    </Button>
-                </StackPanel>
-			</ScrollViewer>
-		</TabItem>
-
-	    <TabItem Header="FAQ">
-			<ScrollViewer>
-                <StackPanel HorizontalAlignment="Left" MinWidth="680" Margin="30,0,20,10">
-                    <ItemsControl HorizontalAlignment="Stretch" ItemsSource="{Binding Categories}">
+        <TabItem Header="FAQ">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,8,0,0" Spacing="8">
+                    <TextBlock Classes="muted" Text="{Binding FaqStatus}" TextWrapping="Wrap"
+                               IsVisible="{Binding FaqStatus, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"/>
+                    <ItemsControl ItemsSource="{Binding Categories}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="10,10,0,0">
-                                    <Expander Classes="FAQ" Margin="10,0,0,0">
-                                        <Expander.Header>
-                                            <TextBlock MinWidth="600" MaxWidth="800" FontSize="24" Text="{Binding Name}"></TextBlock>
-                                        </Expander.Header>
-                                        <TreeView ItemsSource="{Binding Questions}">
-                                            <TreeView.ItemTemplate>
-                                                <TreeDataTemplate>
-                                                    <Button HorizontalAlignment="Stretch" Margin="0,15,0,5" Classes="CommunityInfo">
-                                                        <StackPanel Margin="10,10,10,10">
-                                                            <TextBlock Width="800" FontSize="18" Text="{Binding question}" TextWrapping="Wrap"></TextBlock>
-                                                            <TextBlock Width="800" Margin="0,10,0,5" FontSize="14" Text="{Binding Answer}" TextWrapping="Wrap"></TextBlock>
-                                                        </StackPanel>
-                                                    </Button>
-                                                </TreeDataTemplate>
-                                            </TreeView.ItemTemplate>
-                                        </TreeView>
-                                    </Expander>
-                                </StackPanel>
+                            <DataTemplate x:DataType="models:QuestionCategory">
+                                <Expander Classes="section" Margin="0,0,0,8">
+                                    <Expander.Header>
+                                        <TextBlock Classes="sectionHeading" Text="{Binding Name}"/>
+                                    </Expander.Header>
+                                    <ItemsControl ItemsSource="{Binding Questions}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:QuestionCategory+FAQQuestion">
+                                                <StackPanel Spacing="4" Margin="0,0,0,12">
+                                                    <TextBlock FontWeight="SemiBold" Text="{Binding question}" TextWrapping="Wrap"/>
+                                                    <SelectableTextBlock Text="{Binding Answer}" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
-			</ScrollViewer>
+            </ScrollViewer>
         </TabItem>
 
-		<TabItem Header="Bug Reporting">
-            <ScrollViewer HorizontalScrollBarVisibility="Visible">
-                <StackPanel Margin="40,20,20,10">
-                    <Button Command="{Binding VisitFSOIssues}" ToolTip.Tip="https://github.com/scp-fs2open/fs2open.github.com/issues"  Margin="20,15,0,0" Classes="CommunityLink">
-                        <WrapPanel Margin="10,10,15,10">
-                            <Image Height="64" Width="64" Source="/Assets/general/github.png"/>
-                            <TextBlock FontSize="18" Margin="30,15,0,0" Width="350" TextWrapping="Wrap">Freespace 2 Open Github Issues</TextBlock> 
-                        </WrapPanel>
+        <TabItem Header="Bug Reporting">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <UniformGrid Columns="1" RowSpacing="8" ColumnSpacing="8" Margin="0,8,0,0"
+                             VerticalAlignment="Top" SizeChanged="OnLinksSizeChanged">
+                    <Button Classes="linkCard" Command="{Binding VisitFSOIssues}">
+                        <Grid ColumnDefinitions="32,*" ColumnSpacing="12">
+                            <Image Width="32" Height="32" Source="/Assets/general/github.png"/>
+                            <TextBlock Grid.Column="1" Classes="sectionHeading" VerticalAlignment="Center" Text="FreeSpace Open issues"/>
+                        </Grid>
                     </Button>
-                    <Button Command="{Binding VisitKnossosNETIssues}" ToolTip.Tip="https://github.com/KnossosNET/Knossos.NET/issues"  Margin="20,15,0,0" Classes="CommunityLink">
-                        <WrapPanel Margin="10,10,15,10">
-                            <Image Height="64" Width="64" Source="/Assets/general/github.png"/>
-                            <TextBlock FontSize="18" Margin="30,15,0,0" Width="350" TextWrapping="Wrap">KnossosNET Github Issues</TextBlock> 
-                        </WrapPanel>
+                    <Button Classes="linkCard" Command="{Binding VisitKnossosNETIssues}">
+                        <Grid ColumnDefinitions="32,*" ColumnSpacing="12">
+                            <Image Width="32" Height="32" Source="/Assets/general/github.png"/>
+                            <TextBlock Grid.Column="1" Classes="sectionHeading" VerticalAlignment="Center" Text="Knossos.NET issues"/>
+                        </Grid>
                     </Button>
-                </StackPanel>
+                </UniformGrid>
             </ScrollViewer>
-		</TabItem>
-	</TabControl>
-
+        </TabItem>
+    </TabControl>
 </UserControl>

@@ -1,68 +1,74 @@
 <views:KnossosWindow xmlns="https://github.com/avaloniaui"
-               xmlns:views="using:Knossos.NET.Views"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="900"
-        x:Class="Knossos.NET.Views.Windows.ServerCreatorView"
-		xmlns:v="using:Knossos.NET.Views"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:ServerCreatorViewModel"
-		Icon="/Assets/knossos-icon.ico"
-		WindowStartupLocation="CenterOwner"
-		SizeToContent="Width"
-		MinHeight="400"
-	    MinWidth="400"
-        Title="PXO Standalone Server Creator">
-	
-	<Design.DataContext>
-		<vm:ServerCreatorViewModel/>
-	</Design.DataContext>
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:views="using:Knossos.NET.Views"
+                     xmlns:vm="using:Knossos.NET.ViewModels"
+                     x:Class="Knossos.NET.Views.Windows.ServerCreatorView"
+                     x:DataType="vm:ServerCreatorViewModel"
+                     Classes="Futuristic workspace"
+                     Icon="/Assets/knossos-icon.ico"
+                     Title="Standalone Server Creator"
+                     WindowWidth="800" WindowHeight="620">
+    <Grid Classes="page" RowDefinitions="*,Auto" RowSpacing="12">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <Grid x:Name="ServerLayout" ColumnDefinitions="*,0" RowDefinitions="Auto,Auto,Auto" RowSpacing="12"
+                  SizeChanged="OnServerLayoutSizeChanged">
+                <Border Classes="surface" Padding="12" VerticalAlignment="Top">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="sectionHeading" Text="Game"/>
+                        <TextBlock Text="Mod"/>
+                        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding ListOfMods}"
+                                  SelectedIndex="{Binding ModIndex}" AutomationProperties.Name="Mod"/>
+                        <TextBlock Classes="muted" Text="Install a mod before creating a standalone server."
+                                   IsVisible="{Binding !HasSelectedMod}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Build type"/>
+                        <ComboBox SelectedIndex="{Binding BuildType}" AutomationProperties.Name="Build type">
+                            <ComboBoxItem Content="Release"/>
+                            <ComboBoxItem Content="Debug"/>
+                        </ComboBox>
+                    </StackPanel>
+                </Border>
 
-	<ScrollViewer Background="{StaticResource BackgroundColorPrimary}" HorizontalScrollBarVisibility="Auto" AllowAutoHide="False"> 
-		<StackPanel>
-			<Label HorizontalAlignment="Center" FontWeight="Bold" FontSize="22">Select a mod</Label>
-			<ComboBox MinWidth="400" HorizontalAlignment="Center" SelectedIndex="{Binding ModIndex}" ItemsSource="{Binding ListOfMods}"></ComboBox>
-			
-			<Grid Margin="15" HorizontalAlignment="Center" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="Auto,Auto">
-				<Label Grid.Row="0" FontWeight="Bold" FontSize="18">Server Name</Label>
-				<TextBox Text="{Binding Name}" MinWidth="200" Grid.Row="0" Grid.Column="1"></TextBox>
-				
-				<Label Grid.Row="1" FontWeight="Bold" FontSize="18">Server Password</Label>
-				<TextBox Margin="0,5,0,5" Text="{Binding Password}" MinWidth="200" Grid.Row="1" Grid.Column="1"></TextBox>
-				
-				<Label Grid.Row="2" Grid.Column="0" FontWeight="Bold" FontSize="18">Use PXO?</Label>
-				<CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding UsePxo}"></CheckBox>
+                <Border x:Name="ServerConfiguration" Grid.Row="1" Classes="surface" Padding="12">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="sectionHeading" Text="Server configuration"/>
+                        <TextBlock Text="Server name"/>
+                        <TextBox Classes="field" Text="{Binding Name}" AutomationProperties.Name="Server name"/>
+                        <TextBlock Text="Server password"/>
+                        <TextBox Classes="field" Text="{Binding Password}" PasswordChar="●" AutomationProperties.Name="Server password"/>
+                        <TextBlock Text="Server port"/>
+                        <NumericUpDown Minimum="0" Value="{Binding Port}" Width="144" HorizontalAlignment="Left"
+                                       AutomationProperties.Name="Server port"/>
+                        <CheckBox IsChecked="{Binding UsePxo}">Use PXO</CheckBox>
+                        <StackPanel Spacing="4" IsVisible="{Binding UsePxo}">
+                            <TextBlock Text="PXO channel"/>
+                            <TextBox Classes="field" Text="{Binding PxoChannel}" AutomationProperties.Name="PXO channel"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
 
-				<Label IsVisible="{Binding UsePxo}" Grid.Row="3" Grid.Column="0" FontWeight="Bold" FontSize="18">PXO Channel</Label>
-				<TextBox IsVisible="{Binding UsePxo}" Text="{Binding PxoChannel}" MinWidth="200" Grid.Row="3" Grid.Column="1"></TextBox>
+                <Expander x:Name="AdvancedOptions" Grid.Row="2" Grid.ColumnSpan="2" Classes="section">
+                    <Expander.Header>
+                        <TextBlock Classes="sectionHeading" Text="Ban list and extra options"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Ban list"/>
+                        <TextBox Classes="field" Text="{Binding BanList}" TextWrapping="Wrap" AcceptsReturn="True"
+                                 MinHeight="72" MaxHeight="160" PlaceholderText="One callsign per line" AutomationProperties.Name="Ban list"/>
+                        <TextBlock Text="Extra options"/>
+                        <TextBox Classes="field" Text="{Binding ExtraOptions}" TextWrapping="Wrap" AcceptsReturn="True"
+                                 MinHeight="72" MaxHeight="160" PlaceholderText="One option per line" AutomationProperties.Name="Extra options"/>
+                    </StackPanel>
+                </Expander>
+            </Grid>
+        </ScrollViewer>
 
-				<Label Grid.Row="4" Grid.Column="0" FontWeight="Bold" FontSize="18">Server Port</Label>
-				<NumericUpDown Minimum="0" Margin="0,5,0,5" Grid.Row="4" Grid.Column="1" Value="{Binding Port}"></NumericUpDown>
-
-				<Label Grid.Row="5" Grid.Column="0" FontWeight="Bold" FontSize="18">Ban List</Label>
-				<ScrollViewer Grid.Row="5" Grid.Column="1" MaxHeight="150">
-					<TextBox TextWrapping="Wrap"  AcceptsReturn="True" Text="{Binding BanList}" MinWidth="200" Height="150" ></TextBox>
-				</ScrollViewer>
-				<Label Grid.Row="6" Grid.Column="1">*One Callsign per line</Label>
-				<Label Grid.Row="7" Grid.Column="0" FontWeight="Bold" FontSize="18">Extra options</Label>
-				<ScrollViewer Margin="0,5,0,5" Grid.Row="7" Grid.Column="1" MaxHeight="150">
-					<TextBox TextWrapping="Wrap"  AcceptsReturn="True" Text="{Binding ExtraOptions}" MinWidth="200" Height="150" ></TextBox>
-				</ScrollViewer>
-				<Label Grid.Row="8" Grid.Column="1">*One Option per line</Label>
-			</Grid>
-			<WrapPanel HorizontalAlignment="Center">
-				<Button Command="{Binding SaveCFG}" Margin="5" Classes="Secondary" >Save Data</Button>
-				<Button Command="{Binding OpenCFG}" Margin="5" Classes="Secondary" >Manually Edit CFG</Button>
-				<Button Command="{Binding OpenModSettings}" Margin="5" Classes="Secondary">Launch Options</Button>
-			</WrapPanel>
-			<Button Command="{Binding LaunchServer}" Classes="Accept" HorizontalAlignment="Center">Create Server</Button>
-			<Label Margin="5" HorizontalAlignment="Center">Build type</Label>
-			<WrapPanel HorizontalAlignment="Center">
-				<Label VerticalAlignment="Center">Release</Label>
-				<Slider Value="{Binding BuildType}" Width="100" Minimum="0" Maximum="1" ></Slider>
-				<Label VerticalAlignment="Center">Debug</Label>
-			</WrapPanel>
-		</StackPanel>
-	</ScrollViewer>
+        <WrapPanel Grid.Row="1" ItemSpacing="8" LineSpacing="8" IsEnabled="{Binding HasSelectedMod}">
+            <Button Classes="play" Command="{Binding LaunchServer}">Create Server</Button>
+            <Button Classes="accent" Command="{Binding SaveCFG}">Save Data</Button>
+            <Button Command="{Binding OpenCFG}">Manually Edit CFG</Button>
+            <Button Command="{Binding OpenModSettings}" CommandParameter="{Binding $parent[views:KnossosWindow]}">
+                Launch Options
+            </Button>
+        </WrapPanel>
+    </Grid>
 </views:KnossosWindow>

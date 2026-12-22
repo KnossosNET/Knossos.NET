@@ -5,7 +5,6 @@ using Knossos.NET.Views.Windows;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
 using System.Text.Json;
 
 namespace Knossos.NET.ViewModels
@@ -56,6 +55,11 @@ namespace Knossos.NET.ViewModels
 
         [ObservableProperty]
         internal List<PxoGamesActive> activeGames = new List<PxoGamesActive>();
+
+        [ObservableProperty]
+        private bool isRefreshing;
+        [ObservableProperty]
+        private string gameListStatus = string.Empty;
 
         [ObservableProperty]
         internal string login = string.Empty;
@@ -129,7 +133,7 @@ namespace Knossos.NET.ViewModels
             var dialog = new ServerCreatorView();
             dialog.DataContext = new ServerCreatorViewModel();
 
-            await dialog.ShowDialog<ServerCreatorView?>(MainWindow.instance);
+            await dialog.ShowDialog();
         }
 
         /// <summary>
@@ -138,31 +142,39 @@ namespace Knossos.NET.ViewModels
         /// </summary>
         public async void RefreshData()
         {
+            if (IsRefreshing)
+                return;
+
+            IsRefreshing = true;
+            GameListStatus = "Refreshing active games…";
             try
             {
                 using var response = await KnUtils.GetHttpClient().GetAsync("https://pxo.nottheeye.com/api/v1/games/active").ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
                 var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                Dispatcher.UIThread.Invoke(() =>
+                var games = JsonSerializer.Deserialize<List<PxoGamesActive>>(json) ?? [];
+                foreach (var game in games)
                 {
-                    ActiveGames = JsonSerializer.Deserialize<List<PxoGamesActive>>(json)!;
-                    foreach (var result in ActiveGames)
-                    {
-                        foreach(var server in result.Servers)
-                        {
-                            foreach(var flag in server.Flags)
-                            {
-                                if(flag.Contains("probe"))
-                                {
-                                    server.Probe = flag;
-                                }
-                            }
-                        }
-                    }
+                    foreach (var server in game.Servers)
+                        server.Probe = server.Flags.LastOrDefault(flag => flag.Contains("probe")) ?? server.Probe;
+                }
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    ActiveGames = games;
+                    GameListStatus = games.Count == 0 ? "No active games." : string.Empty;
                 });
             }
             catch (Exception ex)
             {
-                await MessageBox.Show(MainWindow.instance,ex.Message,"Error getting PXO Game list",MessageBox.MessageBoxButtons.OK);
+                Log.Add(Log.LogSeverity.Warning, "PxoViewModel.RefreshData()", ex);
+                await Dispatcher.UIThread.InvokeAsync(() => GameListStatus = ActiveGames.Count > 0
+                    ? "The game list could not be refreshed. Previously loaded games are shown."
+                    : "The game list could not be loaded.");
+            }
+            finally
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => IsRefreshing = false);
             }
         }
     }

@@ -82,7 +82,7 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal bool quickStartButtonVisibility = true;
         [ObservableProperty]
-        internal bool expandKnossosSettings = false;
+        internal bool expandKnossosSettings = true;
 
         /* Knossos Settings */
         private bool antiStuck = true;

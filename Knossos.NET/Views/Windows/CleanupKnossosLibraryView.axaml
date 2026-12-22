@@ -1,33 +1,33 @@
 <views:KnossosWindow xmlns="https://github.com/avaloniaui"
-               xmlns:views="using:Knossos.NET.Views"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-        x:Class="Knossos.NET.Views.CleanupKnossosLibraryView"
-	    xmlns:v="using:Knossos.NET.Views.Templates.Mods"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:CleanupKnossosLibraryViewModel"
-		Icon="/Assets/knossos-icon.ico"
-        Title="KnossosNET Library Cleanup" 
-		WindowStartupLocation="CenterOwner"
-		SizeToContent="Width"
-		MinHeight="400"
-	    MinWidth="400"
-		CanResize="False">
-	
-	<Design.DataContext>
-		<vm:CleanupKnossosLibraryViewModel/>
-	</Design.DataContext>
-	<StackPanel MaxWidth="500" Background="{StaticResource BackgroundColorPrimary}">
-		<TextBlock Margin="10" TextWrapping="Wrap">The following are old versions of mods that are not needed as any dependency and can be safely deleted. Uncheck all mod versions you want to keep.</TextBlock>
-		<ListBox MaxHeight="620" ItemsSource="{Binding DeletableMods}">
-			<ListBox.ItemTemplate>
-				<DataTemplate>
-					<v:CheckableModListView Content="{Binding}"/>
-				</DataTemplate>
-			</ListBox.ItemTemplate>
-		</ListBox>
-		<Button Classes="Secondary" Command="{Binding Cleanup}" Margin="10">Delete Selected Mods</Button>
-	</StackPanel>
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:views="using:Knossos.NET.Views"
+                     xmlns:vm="using:Knossos.NET.ViewModels"
+                     xmlns:mods="using:Knossos.NET.ViewModels.Templates.Mods"
+                     xmlns:modViews="using:Knossos.NET.Views.Templates.Mods"
+                     x:Class="Knossos.NET.Views.CleanupKnossosLibraryView"
+                     x:DataType="vm:CleanupKnossosLibraryViewModel"
+                     Classes="Futuristic workspace"
+                     Icon="/Assets/knossos-icon.ico"
+                     Title="Knossos.NET Library Cleanup"
+                     WindowWidth="580" WindowHeight="560">
+    <Grid Classes="page" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="These older versions are no longer needed by installed mods. Uncheck any version you want to keep."/>
+        <Border Grid.Row="1" Classes="surface" Padding="8">
+            <ListBox ItemsSource="{Binding DeletableMods}" Background="Transparent"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Unused mod versions">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    </Style>
+                </ListBox.Styles>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="mods:CheckableModListViewModel">
+                        <modViews:CheckableModListView DataContext="{Binding}"/>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+        <Button Grid.Row="2" Classes="danger" Command="{Binding Cleanup}">Delete Selected Mods</Button>
+    </Grid>
 </views:KnossosWindow>

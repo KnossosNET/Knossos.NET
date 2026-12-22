@@ -5,35 +5,35 @@
              x:Class="Knossos.NET.Views.VulkanDriverManagerView"
              x:DataType="vm:VulkanDriverManagerViewModel"
              Loaded="OnLoaded">
-    <StackPanel Margin="5" Spacing="10">
-        <TextBlock IsVisible="{Binding SupportsCustomDrivers}"
+    <StackPanel Spacing="10">
+        <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding SupportsCustomDrivers}"
                    Text="Load a custom Vulkan driver compatible with libadrenotools." />
-        <TextBlock IsVisible="{Binding !SupportsCustomDrivers}"
+        <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !SupportsCustomDrivers}"
                    Text="Custom Vulkan drivers are unavailable in this Android build." />
-        <Button HorizontalAlignment="Left" IsVisible="{Binding SupportsCustomDrivers}"
+        <Button Classes="accent" HorizontalAlignment="Left" IsVisible="{Binding SupportsCustomDrivers}"
                 IsEnabled="{Binding !IsBusy}" Click="OnImportClick" Content="Import from ZIP" />
         <TextBlock Text="{Binding Status}" IsVisible="{Binding !!Status}" TextWrapping="Wrap" />
 
-        <TextBlock FontWeight="Bold" Text="Installed Drivers" />
+        <TextBlock Classes="sectionHeading" Text="Installed Drivers" />
         <ItemsControl ItemsSource="{Binding InstalledDrivers}" IsEnabled="{Binding !IsBusy}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:InstalledVulkanDriverRow">
-                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-                            Padding="4,6">
-                        <Grid ColumnDefinitions="*,*,Auto,Auto" ColumnSpacing="8">
-                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding ZipName}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            <Button Grid.Column="2" IsVisible="{Binding CanDelete}" Content="Delete" Click="OnDeleteClick" />
-                            <Button Grid.Column="3" MinWidth="88" IsEnabled="{Binding !IsActive}"
-                                    Content="{Binding ActivationLabel}" Click="OnActivateClick" />
-                        </Grid>
+                    <Border Classes="surface" Padding="8" Margin="0,0,0,6">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Classes="muted" Text="{Binding ZipName}" TextWrapping="Wrap" />
+                            <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                <Button IsEnabled="{Binding !IsActive}" Content="{Binding ActivationLabel}" Click="OnActivateClick" />
+                                <Button Classes="danger" IsVisible="{Binding CanDelete}" Content="Delete" Click="OnDeleteClick" />
+                            </WrapPanel>
+                        </StackPanel>
                     </Border>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <WrapPanel IsVisible="{Binding HasActivePanVk}" IsEnabled="{Binding !IsBusy}">
-            <TextBlock Text="PanVK presentation mode" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <WrapPanel ItemSpacing="8" LineSpacing="4" IsVisible="{Binding HasActivePanVk}" IsEnabled="{Binding !IsBusy}">
+            <TextBlock Text="PanVK presentation mode" TextWrapping="Wrap" VerticalAlignment="Center" />
             <ComboBox SelectedIndex="{Binding PanVkPresentModeIndex, Mode=OneWay}"
                       SelectionChanged="OnPanVkModeChanged">
                 <ComboBoxItem Content="Normal" />
@@ -43,23 +43,23 @@
         </WrapPanel>
 
         <StackPanel IsVisible="{Binding SupportsCustomDrivers}" Spacing="8" Margin="0,6,0,0">
-            <TextBlock FontWeight="Bold" Text="Internet Drivers" />
-            <WrapPanel IsEnabled="{Binding !IsBusy}">
-                <ComboBox MinWidth="300" Margin="0,0,8,0" PlaceholderText="Select a repository"
+            <TextBlock Classes="sectionHeading" Text="Internet Drivers" />
+            <StackPanel Spacing="8" IsEnabled="{Binding !IsBusy}">
+                <ComboBox HorizontalAlignment="Stretch" PlaceholderText="Select a repository"
                           ItemsSource="{Binding Repositories}" SelectedItem="{Binding SelectedRepository}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="models:VulkanDriverRepository">
-                            <TextBlock Text="{Binding Label}" />
+                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
                 <Button Content="Reload releases" IsEnabled="{Binding !IsCatalogLoading}" Click="OnReloadClick" />
-            </WrapPanel>
+            </StackPanel>
             <TextBlock Text="{Binding CatalogStatus}" IsVisible="{Binding !!CatalogStatus}" TextWrapping="Wrap" />
             <ItemsControl ItemsSource="{Binding AvailableReleases}" IsEnabled="{Binding CanUseCatalog}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:VulkanDriverReleaseGroup">
-                        <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}" HorizontalContentAlignment="Stretch"
+                        <Expander Classes="section" IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
                                   Margin="0,0,0,4">
                             <Expander.Header>
                                 <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
@@ -67,13 +67,13 @@
                             <ItemsControl ItemsSource="{Binding Files}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:VulkanDriverDownloadRow">
-                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-                                                Padding="4,6">
-                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                                <TextBlock Text="{Binding Zip.ZipName}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                <Button Grid.Column="1" MinWidth="106" IsEnabled="{Binding !IsDownloaded}"
+                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource FuturisticBorder}"
+                                                Padding="0,8">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{Binding Zip.ZipName}" TextWrapping="Wrap" />
+                                                <Button IsEnabled="{Binding !IsDownloaded}"
                                                         Content="{Binding DownloadLabel}" Click="OnDownloadClick" />
-                                            </Grid>
+                                            </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using Knossos.NET.Classes.Community;
-using Knossos.NET.Views;
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -11,13 +10,13 @@ using Avalonia.Threading;
 
 namespace Knossos.NET.ViewModels
 {
-    /// <summary>
-    /// Develop Tab View Model
-    /// </summary>
     public partial class CommunityViewModel : ViewModelBase
     {
         [ObservableProperty]
         internal ObservableCollection<QuestionCategory> categories = new ObservableCollection<QuestionCategory>();
+        [ObservableProperty]
+        private string faqStatus = "Loading FAQ…";
+
         private bool initialized = false;
 
         public async Task LoadFAQRepo()
@@ -30,19 +29,25 @@ namespace Knossos.NET.ViewModels
             try
             {
                 using var response = await KnUtils.GetHttpClient().GetAsync(Knossos.FAQURL).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
                 var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                var faqRepo = JsonSerializer.Deserialize<QuestionCategory[]>(json)!;
-                if(faqRepo != null)
+                var faqRepo = JsonSerializer.Deserialize<QuestionCategory[]>(json) ?? [];
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    foreach(var category in faqRepo)
-                    {
-                        Categories.Insert(Categories.Count, category);
-                    }
-                }
+                    foreach (var category in faqRepo)
+                        Categories.Add(category);
+
+                    FaqStatus = Categories.Count == 0 ? "No FAQ entries are available." : string.Empty;
+                });
             }
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "CommunityViewModel.LoadFAQRepo()", ex);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    FaqStatus = "The FAQ could not be loaded.";
+                    initialized = false;
+                });
             }
 
         }
@@ -67,11 +72,13 @@ namespace Knossos.NET.ViewModels
             KnUtils.OpenBrowserURL(@"https://github.com/FSO-Scripters/fso-scripts");
         }
 
-        internal void VisitKnossosNETIssues(){
+        internal void VisitKnossosNETIssues()
+        {
             KnUtils.OpenBrowserURL(@"https://github.com/KnossosNET/Knossos.NET/issues");
         }
 
-        internal void VisitFSOIssues(){
+        internal void VisitFSOIssues()
+        {
             KnUtils.OpenBrowserURL(@"https://github.com/scp-fs2open/fs2open.github.com/issues");
         }
     }
