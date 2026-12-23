@@ -17,7 +17,14 @@ public sealed class TouchEditorViewModel : ViewModelBase
     internal TouchElement? SelectedElement { get; set; }
     internal int PreviewLevel { get; set; }
     internal string ProfileName { get; set; } = "";
-    internal string? SavedChoice => Knossos.globalSettings.GetTouchProfile(mod.id);
+    internal string? SavedChoice
+    {
+        get
+        {
+            var id = Knossos.globalSettings.GetTouchProfile(mod.id);
+            return TouchProfiles.IsDlcChoice(id) && !Choices.Any(choice => choice.Id == id) ? TouchProfiles.BuiltIn : id;
+        }
+    }
     internal TouchProfileChoice? Choice { get; private set; }
     internal IReadOnlyList<TouchProfileChoice> Choices { get; private set; } = [];
     internal IReadOnlyList<TouchPackage> Packages { get; private set; } = [];
@@ -37,9 +44,17 @@ public sealed class TouchEditorViewModel : ViewModelBase
         }
         else
         {
-            Choices = TouchProfiles.GetChoices(mod);
-            SelectProfile(Choices.FirstOrDefault(choice => choice.Id == SavedChoice) ?? Choices[0]);
+            RefreshProfiles();
         }
+    }
+
+    internal void RefreshProfiles()
+    {
+        Choices = TouchProfiles.GetChoices(mod);
+        if (IsEditing) return;
+        var selected = Choice == null ? SavedChoice : Choice.Id;
+        SelectProfile(Choices.FirstOrDefault(choice => choice.Id == selected)
+            ?? Choices.FirstOrDefault(choice => choice.Id == SavedChoice) ?? Choices[0]);
     }
 
     internal void RefreshPackages()
@@ -72,10 +87,11 @@ public sealed class TouchEditorViewModel : ViewModelBase
 
     internal void CancelProfileEdit()
     {
-        if (Choice != null) SelectProfile(Choice);
+        IsEditing = false;
+        RefreshProfiles();
     }
 
-    internal bool UseChoice() => Choice != null && Knossos.globalSettings.TrySetTouchProfile(mod.id, Choice.Id);
+    internal bool UseChoice() => Choice != null && TouchProfiles.TryUseChoice(mod, Choice);
 
     internal void SaveProfile()
     {

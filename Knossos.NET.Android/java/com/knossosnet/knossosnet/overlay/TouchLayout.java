@@ -21,7 +21,7 @@ public final class TouchLayout {
     private TouchLayout(String json) throws JSONException {
         JSONObject root = new JSONObject(json);
         if (root.optInt("schemaVersion", 1) != 1) throw new JSONException("Unsupported touch layout");
-        initialHudMode = root.optInt("initialHudMode", 3);
+        initialHudMode = root.optInt("initialHudMode", 1);
         JSONArray items = root.getJSONArray("elements");
         for (int index = 0; index < items.length(); index++) elements.add(new Element(items.getJSONObject(index)));
     }

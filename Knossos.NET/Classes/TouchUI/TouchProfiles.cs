@@ -1,4 +1,5 @@
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
 using System;
 using System.Collections.Generic;
@@ -17,21 +18,50 @@ internal static class TouchProfiles
     internal const string BuiltIn = "default";
     internal const string ModProvided = "mod";
     internal const string FileName = "touch-ui.json";
+    private const string DlcPrefix = "dlc:";
     // The normalized layout travels in the Android activity intent alongside the engine arguments.
     private const int MaximumBytes = 96 * 1024;
     private static string ProfilesFolder => Path.Combine(KnUtils.GetKnossosDataFolderPath(), "touch-profiles");
 
-    internal static string? GetLaunchJson(Mod mod)
+    internal static string? GetLaunchJson(Mod mod, IEnumerable<Mod>? launchMods = null)
     {
         var id = Knossos.globalSettings.GetTouchProfile(mod.id);
         if (id == BuiltIn) return null;
+        if (id != null && IsDlcChoice(id))
+        {
+            var dlc = GetEnabledDlc(mod, id);
+            return dlc != null && (launchMods == null || launchMods.Contains(dlc)) && ReadModLayout(dlc) is { } dlcLayout
+                ? Serialize(dlcLayout, false) : null;
+        }
         if (id != null && id != ModProvided && TryRead(GetUserPath(id)) is { } userLayout)
             return Serialize(userLayout, false);
         return ReadModLayout(mod) is { } modLayout ? Serialize(modLayout, false) : null;
     }
 
     internal static TouchLayout? ReadModLayout(Mod mod) =>
-        FindModFiles(mod).Select(TryRead).FirstOrDefault(layout => layout != null);
+        FindLayout(mod)?.Layout;
+
+    private static (string Path, TouchLayout Layout)? FindLayout(Mod mod)
+    {
+        foreach (var path in FindModFiles(mod))
+            if (TryRead(path) is { } layout) return (path, layout);
+        return null;
+    }
+
+    internal static bool IsDlcChoice(string? id) => id?.StartsWith(DlcPrefix, StringComparison.Ordinal) == true;
+
+    private static Mod? GetEnabledDlc(Mod mod, string id) =>
+        DeveloperDlc.GetEnabledForLaunch(mod).FirstOrDefault(dlc => dlc.id == id[DlcPrefix.Length..]);
+
+    internal static void ResetDlcChoice(Mod mod, string dlcId) =>
+        Knossos.globalSettings.ReplaceTouchProfile(mod.id, DlcPrefix + dlcId, BuiltIn);
+
+    internal static bool TryUseChoice(Mod mod, TouchProfileChoice choice)
+    {
+        if (choice.Id is { } id && IsDlcChoice(id) &&
+            (GetEnabledDlc(mod, id) is not { } dlc || ReadModLayout(dlc) == null)) return false;
+        return Knossos.globalSettings.TrySetTouchProfile(mod.id, choice.Id);
+    }
 
     internal static IReadOnlyList<TouchProfileChoice> GetChoices(Mod mod)
     {
@@ -40,8 +70,9 @@ internal static class TouchProfiles
             new(null, "Automatic (mod or default)"),
             new(BuiltIn, "Built-in default")
         };
-        var modFile = FindModFiles(mod).FirstOrDefault(path => TryRead(path) != null);
-        if (modFile != null) choices.Add(new(ModProvided, "Mod layout", modFile));
+        if (FindLayout(mod) is { } modLayout) choices.Add(new(ModProvided, "Mod layout", modLayout.Path));
+        foreach (var dlc in DeveloperDlc.GetEnabledForLaunch(mod).OrderBy(dlc => dlc.title, StringComparer.CurrentCultureIgnoreCase))
+            if (FindLayout(dlc) is { } layout) choices.Add(new(DlcPrefix + dlc.id, $"DLC · {dlc.title}", layout.Path));
         try
         {
             if (!Directory.Exists(ProfilesFolder)) return choices;

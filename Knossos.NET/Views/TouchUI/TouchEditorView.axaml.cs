@@ -37,7 +37,11 @@ public partial class TouchEditorView : UserControl
         Preview.ElementPicked += SelectElement;
         Preview.PositionChanged += () => { MarkDirty(); RefreshInspector(); };
         DataContextChanged += (_, _) => Refresh();
-        AttachedToVisualTree += (_, _) => Refresh();
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (Editor is { IsDeveloper: false } editor) editor.RefreshProfiles();
+            Refresh();
+        };
     }
 
     private void Refresh(string? status = null)

@@ -27,7 +27,7 @@ internal sealed class TouchLayout
     });
 
     public int SchemaVersion { get; set; } = 1;
-    public int InitialHudMode { get; set; } = 3;
+    public int InitialHudMode { get; set; } = 1;
     public string? ProfileName { get; set; }
     public List<TouchElement> Elements { get; set; } = [];
     public Dictionary<string, int[]>? CodeMap { get; set; }

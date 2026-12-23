@@ -32,7 +32,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
         [ObservableProperty]
         internal TouchEditorViewModel? touchEditor;
         private readonly Dictionary<Mod, TouchEditorViewModel> touchEditors = new();
-        internal bool CanEditTouchUI => !IsEngineBuild && !IsDlc;
+        internal bool CanEditTouchUI => !IsEngineBuild;
         internal IReadOnlyList<Tool> ToolItems { get; }
         internal bool HasTools => ToolItems.Count > 0;
         [ObservableProperty]

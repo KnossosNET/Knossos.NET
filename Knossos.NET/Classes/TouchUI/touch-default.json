@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "initialHudMode": 3,
+  "initialHudMode": 1,
   "elements": [
     {
       "id": "topBarLeftScroller",

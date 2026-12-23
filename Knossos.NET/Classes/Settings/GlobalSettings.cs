@@ -997,6 +997,14 @@ namespace Knossos.NET.Classes.Settings
             }
         }
 
+        internal void ReplaceTouchProfile(string id, string expectedProfile, string newProfile)
+        {
+            lock (settingsWriteLock)
+            {
+                if (GetTouchProfile(id) == expectedProfile) TrySetTouchProfile(id, newProfile);
+            }
+        }
+
         internal string? GetDeveloperVersion(string id)
         {
             lock (settingsWriteLock)

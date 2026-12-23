@@ -69,7 +69,7 @@
             <Button Classes="navigation" Classes.selected="{Binding IsTouchUISelected}" IsVisible="{Binding ShowTouchUI}" IsEnabled="{Binding CanConfigure}"
                     Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:ModPropertiesViewModel+MenuPageEntry.TouchUI}">
               <Grid ColumnDefinitions="24,*">
-                <PathIcon Data="{StaticResource FuturisticSettingsIcon}" Foreground="#7EBBFF"/>
+                <PathIcon Data="{StaticResource FuturisticTouchIcon}" Foreground="#7EBBFF"/>
                 <TextBlock Grid.Column="1" Text="TouchUI" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
             </Button>

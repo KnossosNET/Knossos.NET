@@ -36,7 +36,7 @@ namespace Knossos.NET.Classes.Fso
             try
             {
                 var workingFolder = launch.WorkingFolder;
-                var touchLayout = KnUtils.IsAndroid ? TouchProfiles.GetLaunchJson(mod) : null;
+                var touchLayout = KnUtils.IsAndroid ? TouchProfiles.GetLaunchJson(mod, launch.Roots.Select(root => root.Mod)) : null;
                 var portableMode = LaunchCommandLine.SplitArguments(cmdline).Contains("-portable_mode", StringComparer.OrdinalIgnoreCase);
                 var (maximumVersion, preferencesPath) = await build.GetBootstrapSupportAsync(executableType, workingFolder, portableMode)
                     .ConfigureAwait(false);
