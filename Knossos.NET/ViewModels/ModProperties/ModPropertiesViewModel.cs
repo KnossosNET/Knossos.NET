@@ -18,7 +18,7 @@ namespace Knossos.NET.ViewModels
     /// <summary>Owns navigation, the selected version and all ModProperties overlays.</summary>
     public partial class ModPropertiesViewModel : ViewModelBase, IDisposable
     {
-        public enum MenuPageEntry { Information, Versions, DLC, Options, Files, IngameSettings, Settings = Options }
+        public enum MenuPageEntry { Information, Versions, DLC, Options, Files, IngameSettings, TouchUI, Settings = Options }
 
         private Control? view;
         private ModCardViewModel? modCard;
@@ -29,6 +29,8 @@ namespace Knossos.NET.ViewModels
         private readonly List<Mod> versions;
         private ModLaunchOptionsViewModel? options;
         private readonly ModIngameSettingsViewModel ingameSettings = new();
+        private TouchUI.TouchEditorViewModel? touchEditor;
+        private Mod? touchEditorVersion;
         private bool disposed;
         private bool modalBusy;
         private string? modalAction;
@@ -75,6 +77,8 @@ namespace Knossos.NET.ViewModels
         public bool IsInformationSelected => SelectedPage == MenuPageEntry.Information;
         public bool IsOptionsSelected => SelectedPage == MenuPageEntry.Options;
         public bool IsIngameSettingsSelected => SelectedPage == MenuPageEntry.IngameSettings;
+        public bool IsTouchUISelected => SelectedPage == MenuPageEntry.TouchUI;
+        public bool ShowTouchUI => KnUtils.IsAndroid && ActiveVersion.type is ModType.mod or ModType.tc;
         public bool CanConfigure => IsInstalled && ActiveVersion.type != ModType.engine;
         public bool CanBrowseMedia => IsMediaModal && mediaItems.Count > 1;
         public bool IsPreviewUnavailable => IsMediaModal && PreviewPath == null;
@@ -199,6 +203,7 @@ namespace Knossos.NET.ViewModels
             IsInstalled = ActiveVersion.installed;
             OnPropertyChanged(nameof(ActiveVersion));
             OnPropertyChanged(nameof(CanConfigure));
+            OnPropertyChanged(nameof(ShowTouchUI));
             OnPropertyChanged(nameof(CanManageVersions));
             OnPropertyChanged(nameof(CanManageDlc));
             OnPropertyChanged(nameof(CanDownload));
@@ -222,6 +227,16 @@ namespace Knossos.NET.ViewModels
                 CurrentPage = ingameSettings;
                 SelectedPage = MenuPageEntry.IngameSettings;
                 _ = ingameSettings.OpenAsync(ActiveVersion, ActiveVersion.ResolveInstalledBuild());
+            }
+            else if (page == MenuPageEntry.TouchUI && ShowTouchUI && CanConfigure && !Versions.IsApplying)
+            {
+                if (!ReferenceEquals(touchEditorVersion, ActiveVersion))
+                {
+                    touchEditorVersion = ActiveVersion;
+                    touchEditor = new TouchUI.TouchEditorViewModel(ActiveVersion, developer: false);
+                }
+                CurrentPage = touchEditor;
+                SelectedPage = MenuPageEntry.TouchUI;
             }
             else if (page == MenuPageEntry.Versions && CanManageVersions)
             {
@@ -256,6 +271,7 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(IsInformationSelected));
             OnPropertyChanged(nameof(IsOptionsSelected));
             OnPropertyChanged(nameof(IsIngameSettingsSelected));
+            OnPropertyChanged(nameof(IsTouchUISelected));
             OnPropertyChanged(nameof(IsFilesSelected));
             OnPropertyChanged(nameof(IsVersionsSelected));
             UpdateTitle();

@@ -33,6 +33,7 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Classes\TouchUI\touch-default.json" LogicalName="Knossos.NET.TouchUI.Default.json" />
     <AvaloniaResource Include="Assets\*" />
 	<AvaloniaResource Include="Assets\scripts\**" />
 	<AvaloniaResource Include="Assets\general\**" />

@@ -4,6 +4,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:views="using:Knossos.NET.Views" xmlns:vm="using:Knossos.NET.ViewModels"
     xmlns:c="using:Knossos.NET.Controls"
+    xmlns:touch="using:Knossos.NET.Views.TouchUI" xmlns:touchvm="using:Knossos.NET.ViewModels.TouchUI"
     x:Class="Knossos.NET.Views.ModPropertiesPanel" x:DataType="vm:ModPropertiesViewModel"
     mc:Ignorable="d" d:DesignWidth="1440" d:DesignHeight="900"
     Classes="Futuristic">
@@ -15,6 +16,7 @@
     <DataTemplate DataType="vm:ModDlcViewModel"><views:ModDlcView/></DataTemplate>
     <DataTemplate DataType="vm:ModLaunchOptionsViewModel"><views:ModLaunchOptionsView/></DataTemplate>
     <DataTemplate DataType="vm:ModIngameSettingsViewModel"><views:ModIngameSettingsView/></DataTemplate>
+    <DataTemplate DataType="touchvm:TouchEditorViewModel"><touch:TouchEditorView/></DataTemplate>
   </UserControl.DataTemplates>
   <Grid Background="{DynamicResource FuturisticBackdrop}">
     <Grid x:Name="PropertiesLayout" ColumnDefinitions="Auto,*" IsEnabled="{Binding !IsModalOpen}">
@@ -62,6 +64,13 @@
               <Grid ColumnDefinitions="24,*">
                 <PathIcon Data="{StaticResource FuturisticFolderIcon}"/>
                 <TextBlock Grid.Column="1" Text="Local Files" TextWrapping="Wrap" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+            <Button Classes="navigation" Classes.selected="{Binding IsTouchUISelected}" IsVisible="{Binding ShowTouchUI}" IsEnabled="{Binding CanConfigure}"
+                    Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:ModPropertiesViewModel+MenuPageEntry.TouchUI}">
+              <Grid ColumnDefinitions="24,*">
+                <PathIcon Data="{StaticResource FuturisticSettingsIcon}" Foreground="#7EBBFF"/>
+                <TextBlock Grid.Column="1" Text="TouchUI" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
             </Button>
           </StackPanel>

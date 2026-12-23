@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:touch="using:Knossos.NET.Views.TouchUI"
+             x:Class="Knossos.NET.Views.TouchUI.TouchEditorView" Classes="Futuristic">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="12" Spacing="12">
+      <Border Classes="surface" Padding="12">
+        <StackPanel Spacing="8">
+          <StackPanel x:Name="PackagePanel" Spacing="8">
+            <TextBlock Text="Package for data/launcher/touch-ui.json" TextWrapping="Wrap"/>
+            <ComboBox x:Name="PackagePicker" AutomationProperties.Name="TouchUI package" HorizontalAlignment="Stretch" MinHeight="44"
+                      SelectionChanged="PackageChanged"/>
+            <TextBlock x:Name="PackageHint" Text="Add an enabled required package stored as loose files to save this layout."
+                       Classes="muted" TextWrapping="Wrap"/>
+            <WrapPanel>
+              <Button Content="Save layout" x:Name="SaveModButton" Classes="accent" Click="SaveClicked" Margin="0,0,8,4" MinHeight="44"/>
+              <Button Content="Load default" Click="DefaultClicked" Margin="0,0,8,4" MinHeight="44"/>
+              <Button Content="Start empty" Click="EmptyClicked" Margin="0,0,8,4" MinHeight="44"/>
+            </WrapPanel>
+          </StackPanel>
+          <StackPanel x:Name="ProfilesPanel" Spacing="8">
+            <TextBlock Text="TouchUI profile"/>
+            <ComboBox x:Name="ProfilePicker" AutomationProperties.Name="TouchUI profile" HorizontalAlignment="Stretch" MinHeight="44"
+                      SelectionChanged="ProfileChanged"/>
+            <WrapPanel>
+              <Button Content="Use for this mod" x:Name="UseProfileButton" Classes="accent" Click="ApplyClicked" Margin="0,0,8,4" MinHeight="44"/>
+              <Button Content="Create copy" Click="CopyClicked" Margin="0,0,8,4" MinHeight="44"/>
+              <Button Content="Edit profile" x:Name="EditProfileButton" Click="EditClicked" Margin="0,0,8,4" MinHeight="44"/>
+            </WrapPanel>
+          </StackPanel>
+          <StackPanel x:Name="ProfileNamePanel" Spacing="8">
+            <TextBlock Text="Profile name"/>
+            <TextBox x:Name="NameInput" AutomationProperties.Name="Profile name" MaxLength="80" MinHeight="44" TextChanged="NameChanged"/>
+            <WrapPanel>
+              <Button Content="Save profile" Classes="accent" Click="SaveClicked" Margin="0,0,8,4" MinHeight="44"/>
+              <Button Content="Cancel" Click="CancelClicked" Margin="0,0,8,4" MinHeight="44"/>
+            </WrapPanel>
+          </StackPanel>
+          <TextBlock x:Name="StatusText" Classes="muted" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+
+      <Grid x:Name="EditorColumns" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12"
+            SizeChanged="ResizeEditor">
+        <Border x:Name="PreviewPanel" Classes="surface" Padding="12" VerticalAlignment="Top">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Preview" FontSize="16" FontWeight="SemiBold"/>
+            <WrapPanel>
+              <StackPanel Margin="0,0,8,4" Spacing="4">
+                <TextBlock Text="Preview level"/>
+                <ComboBox x:Name="LevelPicker" AutomationProperties.Name="Preview level" SelectionChanged="LevelChanged" MinHeight="44"/>
+              </StackPanel>
+              <StackPanel Margin="0,0,8,4" Spacing="4">
+                <TextBlock Text="Viewport"/>
+                <ComboBox x:Name="ViewportPicker" AutomationProperties.Name="Preview viewport" SelectionChanged="ViewportChanged" MinHeight="44"/>
+              </StackPanel>
+            </WrapPanel>
+            <touch:TouchPreview x:Name="Preview"/>
+            <TextBlock x:Name="PreviewHint" Text="Select or drag a control in the preview." Classes="muted" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="ControlsPanel" Classes="surface" Padding="12" Grid.Column="1" VerticalAlignment="Top">
+          <StackPanel Spacing="10">
+            <StackPanel x:Name="LayoutFields" Spacing="8"/>
+            <StackPanel x:Name="Inspector" Spacing="8"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

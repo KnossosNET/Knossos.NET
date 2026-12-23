@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Knossos.NET.ViewModels.Templates.ModEditor"
              xmlns:tools="using:Knossos.NET.Classes.ModEditor"
+             xmlns:touch="using:Knossos.NET.Views.TouchUI"
              x:Class="Knossos.NET.Views.Templates.ModEditor.DevModEditorView"
              x:DataType="vm:DevModEditorViewModel">
   <Grid RowDefinitions="Auto,*" RowSpacing="10">
@@ -80,6 +81,9 @@
         </TabItem>
         <TabItem Header="Members">
           <ContentControl Margin="0,8,0,0" Content="{Binding MembersView}"/>
+        </TabItem>
+        <TabItem Header="TouchUI" IsVisible="{Binding CanEditTouchUI}">
+          <touch:TouchEditorView DataContext="{Binding TouchEditor}"/>
         </TabItem>
       </TabControl>
     </Border>

@@ -164,6 +164,9 @@ namespace Knossos.NET.Classes.Settings
         public int devModSort { get; set; } = 0;
         [JsonPropertyName("dev_editor_versions")]
         public Dictionary<string, string> devEditorVersions { get; set; } = new(StringComparer.Ordinal);
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string>? touchProfilesByMod { get; set; }
         [JsonPropertyName("auto_update_fso_builds")]
         public AutoUpdateFsoBuilds autoUpdateBuilds { get; set; } = new AutoUpdateFsoBuilds();
         [JsonPropertyName("warn_new_settings_system")]
@@ -697,6 +700,7 @@ namespace Knossos.NET.Classes.Settings
                         decompressor = tempSettings.decompressor;
                         devModSort = tempSettings.devModSort;
                         devEditorVersions = tempSettings.devEditorVersions ?? new(StringComparer.Ordinal);
+                        touchProfilesByMod = tempSettings.touchProfilesByMod;
                         autoUpdateBuilds = tempSettings.autoUpdateBuilds;
                         noSystemCMD = tempSettings.noSystemCMD;
                         prefixCMD = tempSettings.prefixCMD;
@@ -970,6 +974,28 @@ namespace Knossos.NET.Classes.Settings
         public void Save(bool writeIni = true) => TrySave(writeIni);
 
         private static readonly object settingsWriteLock = new();
+
+        internal string? GetTouchProfile(string id)
+        {
+            lock (settingsWriteLock)
+                return touchProfilesByMod?.GetValueOrDefault(id);
+        }
+
+        internal bool TrySetTouchProfile(string id, string? profile)
+        {
+            lock (settingsWriteLock)
+            {
+                if (GetTouchProfile(id) == profile) return true;
+                var previous = touchProfilesByMod;
+                var updated = previous == null ? new(StringComparer.Ordinal) : new Dictionary<string, string>(previous, StringComparer.Ordinal);
+                if (profile == null) updated.Remove(id);
+                else updated[id] = profile;
+                touchProfilesByMod = updated.Count == 0 ? null : updated;
+                if (TrySave(false)) return true;
+                touchProfilesByMod = previous;
+                return false;
+            }
+        }
 
         internal string? GetDeveloperVersion(string id)
         {

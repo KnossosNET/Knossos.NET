@@ -251,7 +251,8 @@ public static class AndroidHelper
     /// <param name="workingFolder"></param>
     /// <param name="cmdline"></param>
     /// <param name="bootstrapPath">Absolute path to the bootstrap file, if used.</param>
-    public static void LaunchFSO(string engineLibPath, string? workingFolder, string cmdline, string? bootstrapPath = null)
+    /// <param name="touchLayout">Resolved TouchUI layout JSON, if selected.</param>
+    public static void LaunchFSO(string engineLibPath, string? workingFolder, string cmdline, string? bootstrapPath = null, string? touchLayout = null)
     {
         try
         {
@@ -277,6 +278,8 @@ public static class AndroidHelper
             
             if (args.Count > 0)
                 intent.PutStringArrayListExtra("fsoArgs", args);
+            if (!useVrActivity && touchLayout != null)
+                intent.PutExtra("touchLayout", touchLayout);
 
             try
             {
@@ -384,7 +387,7 @@ public static class AndroidHelper
     public static string GetDefaultKnetDataDir() => "";
     public static string GetDefaultFSODataDir() => "";
     public static string GetUpdateApkPath() => "";
-    public static void LaunchFSO(string engineLibPath, string? workingFolder, string cmdline, string? bootstrapPath = null) {  }
+    public static void LaunchFSO(string engineLibPath, string? workingFolder, string cmdline, string? bootstrapPath = null, string? touchLayout = null) { }
 #endif
 
     internal static (List<string> Arguments, bool UseVrActivity) GetLaunchArguments(string cmdline, string? bootstrapPath)
