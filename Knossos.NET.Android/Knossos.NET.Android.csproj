@@ -27,6 +27,7 @@
   </ItemGroup>
 	
   <ItemGroup>
+    <AndroidAsset Include="..\Knossos.NET\Classes\TouchUI\touch-default.json" Link="Assets\touch-default.json" />
     <AndroidResource Include="Icon.png">
       <Link>Resources\drawable\Icon.png</Link>
     </AndroidResource>

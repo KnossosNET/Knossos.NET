@@ -1,5 +1,6 @@
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.TouchUI;
 using System;
 using System.IO;
 using System.Linq;
@@ -35,6 +36,7 @@ namespace Knossos.NET.Classes.Fso
             try
             {
                 var workingFolder = launch.WorkingFolder;
+                var touchLayout = KnUtils.IsAndroid ? TouchProfiles.GetLaunchJson(mod, launch.Roots.Select(root => root.Mod)) : null;
                 var portableMode = LaunchCommandLine.SplitArguments(cmdline).Contains("-portable_mode", StringComparer.OrdinalIgnoreCase);
                 var (maximumVersion, preferencesPath) = await build.GetBootstrapSupportAsync(executableType, workingFolder, portableMode)
                     .ConfigureAwait(false);
@@ -51,12 +53,12 @@ namespace Knossos.NET.Classes.Fso
                             return new FsoResult(true);
                         var legacyFlags = launch.GetDlcLegacyFlag(mod);
                         cmdline += " -mod " + LaunchCommandLine.Quote(legacyFlags, windows: true);
-                        return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
+                        return await build.RunFSO(executableType, cmdline, workingFolder, touchLayout: touchLayout).ConfigureAwait(false);
                     }
 
                     if (launch.Roots.Count > 0)
                         cmdline += " -mod " + LaunchCommandLine.Quote(launch.GetLegacyModFlag(mod), windows: true);
-                    return await build.RunFSO(executableType, cmdline, workingFolder).ConfigureAwait(false);
+                    return await build.RunFSO(executableType, cmdline, workingFolder, touchLayout: touchLayout).ConfigureAwait(false);
                 }
 
                 var wineArch = build.GetWineArchitecture(executableType);
@@ -64,7 +66,7 @@ namespace Knossos.NET.Classes.Fso
                     .ConfigureAwait(false);
                 writtenPath = manifest.Path;
 
-                var result = await build.RunFSO(executableType, cmdline, workingFolder, bootstrapPath: manifest.ArgumentPath)
+                var result = await build.RunFSO(executableType, cmdline, workingFolder, bootstrapPath: manifest.ArgumentPath, touchLayout: touchLayout)
                     .ConfigureAwait(false);
                 // The editor can reuse this exact file when it invokes Run FreeSpace.
                 if (result.IsSuccess)

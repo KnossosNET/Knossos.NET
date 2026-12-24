@@ -36,6 +36,7 @@ static partial class Program
         try
         {
             DeveloperEditorChecksWithSettings(output, settingsPath);
+            TouchUIChecks(output);
             UploadArchiveSizeChecks(output);
             CheckLimitedDlcWarningPreference();
         }
@@ -223,6 +224,11 @@ static partial class Program
                 .GetVisualDescendants().OfType<TabControl>().Single();
             Check(EditorTabs().Items.OfType<TabItem>().All(tab => tab.FontSize == 16),
                 "editor sections use the shared 16-pixel Futuristic tabs");
+            Check(EditorTabs().Items.OfType<TabItem>().Last().Header as string == "TouchUI", "TouchUI is the final mod editor tab");
+            EditorTabs().SelectedIndex = EditorTabs().ItemCount - 1;
+            Pump();
+            Check(editor.TouchEditor != null && view.GetVisualDescendants().OfType<Knossos.NET.Views.TouchUI.TouchEditorView>()
+                .Any(touchEditor => touchEditor.IsEffectivelyVisible), "TouchUI opens the shared editor for the selected version");
             EditorTabs().SelectedIndex = 1;
             Pump();
             Check(view.GetVisualDescendants().OfType<DevModDetailsView>().Any(v => v.IsEffectivelyVisible),

@@ -233,7 +233,7 @@ namespace Knossos.NET.Classes.Fso
         /// or IsSuccess = false and a ErrorMessage with the reason if failed
         /// </returns>
         public async Task<FsoResult> RunFSO(FsoExecType executableType, string cmdline, string? workingFolder = null,
-            bool waitForExit = false, string? bootstrapPath = null)
+            bool waitForExit = false, string? bootstrapPath = null, string? touchLayout = null)
         {
             try
             {
@@ -249,7 +249,7 @@ namespace Knossos.NET.Classes.Fso
                     $"{cmdline} {FsoBootstrap.CommandLineOption} {LaunchCommandLine.Quote(bootstrapPath, windows: true)}";
                 Log.Add(Log.LogSeverity.Information, "FsoBuild.RunFSO()", "Used cmdLine : " + launchCmdline);
 #if ANDROID
-                AndroidHelper.LaunchFSO(execPath, workingFolder, cmdline, bootstrapPath);
+                AndroidHelper.LaunchFSO(execPath, workingFolder, cmdline, bootstrapPath, touchLayout);
                 await Task.Delay(100);
                 return new FsoResult(true);
 #else
