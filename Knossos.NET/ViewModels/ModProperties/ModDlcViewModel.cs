@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.TouchUI;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.Tasks;
@@ -132,7 +133,8 @@ namespace Knossos.NET.ViewModels
                 !DeveloperDlc.IsInstalledFor(row.Installed, row.Target)) return;
 
             Notice = string.Empty;
-            SaveSelection(row.Target, row.Id, row.IsEnabled ? null : row.Installed.version);
+            if (SaveSelection(row.Target, row.Id, row.IsEnabled ? null : row.Installed.version) && row.IsEnabled)
+                TouchProfiles.ResetDlcChoice(row.Target, row.Id);
             Refresh();
         }
 
@@ -267,7 +269,11 @@ namespace Knossos.NET.ViewModels
                 if (!wasEnabled || SaveSelection(row.Target, row.Id, installed.version))
                     Notice = "Could not delete this version.";
             }
-            else Notice = row.Title + " " + installed.version + " was deleted.";
+            else
+            {
+                if (wasEnabled) TouchProfiles.ResetDlcChoice(row.Target, row.Id);
+                Notice = row.Title + " " + installed.version + " was deleted.";
+            }
             Refresh();
         }
 

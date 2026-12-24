@@ -6,6 +6,7 @@ using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
+using Knossos.NET.ViewModels.TouchUI;
 using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
@@ -28,6 +29,10 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
         public DevModDetailsViewModel? detailsView;
         [ObservableProperty]
         public DevModMembersMgrViewModel? membersView;
+        [ObservableProperty]
+        internal TouchEditorViewModel? touchEditor;
+        private readonly Dictionary<Mod, TouchEditorViewModel> touchEditors = new();
+        internal bool CanEditTouchUI => !IsEngineBuild;
         internal IReadOnlyList<Tool> ToolItems { get; }
         internal bool HasTools => ToolItems.Count > 0;
         [ObservableProperty]
@@ -51,6 +56,10 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                         {
                             MembersView.UpdateUI();
                         }
+                    }
+                    else if (tabIndex == 5 && CanEditTouchUI)
+                    {
+                        OpenTouchEditor();
                     }
                 }
             }
@@ -259,13 +268,24 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             DetailsView = new DevModDetailsViewModel(this);
             if (MembersView == null)
                 MembersView = new DevModMembersMgrViewModel(this);
+            TouchEditor = null;
+            if (TabIndex == 5 && CanEditTouchUI) OpenTouchEditor();
             RefreshLaunchActions();
+        }
+
+        private void OpenTouchEditor()
+        {
+            FlushEdits();
+            if (!touchEditors.TryGetValue(ActiveVersion, out var editor))
+                touchEditors.Add(ActiveVersion, editor = new TouchEditorViewModel(ActiveVersion, developer: true));
+            TouchEditor = editor;
         }
 
         public void Dispose()
         {
             FlushEdits();
             IsDisposed = true;
+            touchEditors.Clear();
             var image = ModImage;
             ModImage = null;
             image?.Dispose();
