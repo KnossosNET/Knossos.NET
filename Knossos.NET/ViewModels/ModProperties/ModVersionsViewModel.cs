@@ -374,9 +374,9 @@ namespace Knossos.NET.ViewModels
         }
         private void EndOperation()
         {
-            OperationSummary = Status;
             operation?.Dispose();
             operation = null;
+            OperationSummary = Status;
             ActiveTask = null;
             IsApplying = false;
             NotifyState();
@@ -404,9 +404,9 @@ namespace Knossos.NET.ViewModels
             }
             if (CleanReinstall && !await owner.ConfirmAsync("Reinstall this version?",
                 "The current version's files will be replaced. Your selected packages will be reinstalled; other versions can still supply verified files. A failed installation restores the current version.", "Reinstall version")) return;
-            BeginOperation(plan.Select(n => n.Mod));
             try
             {
+                BeginOperation(plan.Select(n => n.Mod));
                 var token = operation!.Token;
                 if (Knossos.inSingleTCMode) TaskViewModel.Instance.CleanCommand();
                 var visited = new HashSet<ModPackagePlanNode>();
@@ -490,11 +490,11 @@ namespace Knossos.NET.ViewModels
                 return;
             }
 
-            BeginOperation(targets.Select(target => target.Installed!));
             var label = action == ModFileOperation.Verify ? "Verification" :
                 action == ModFileOperation.Compress ? "Compression" : "Decompression";
             try
             {
+                BeginOperation(targets.Select(target => target.Installed!));
                 bool success = true;
                 for (int i = 0; i < targets.Length; i++)
                 {

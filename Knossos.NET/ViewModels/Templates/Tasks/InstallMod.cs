@@ -20,7 +20,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
-        public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool addOnly = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null, string? libraryPath = null)
+        public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool preserveExisting = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? authorizedRemovals = null, string? libraryPath = null)
         {
             string? modPath = null;
             string? staging = null;
@@ -35,9 +35,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             var installToken = cancellation.Token;
             var isDlc = mod.type == ModType.dlc;
             Mod? FindInstalled() => isDlc ? Knossos.GetInstalledDlc(mod.id, mod.version) : Knossos.GetInstalledMod(mod.id, mod.version);
-            var preserveExisting = addOnly;
             var stageRepairFiles = cleanInstall && reinstallPkgs != null && !reinstallCurrentVersion;
-            var removals = removePackages?.ToHashSet() ?? new HashSet<string>();
+            var removals = authorizedRemovals?.ToHashSet() ?? new HashSet<string>();
             var requestedPackages = mod.packages.Where(p => p.isSelected).Select(p => p.name).ToHashSet();
             bool CancelInstallation()
             {
@@ -715,7 +714,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     else if (installed == null)
                     {
                         MainViewModel.Instance?.NebulaModsView?.RemoveMod(mod.id);
-                        FreespaceViewModel.Instance?.SetInstalling(mod.id, false);
                         Knossos.AddMod(mod);
                         await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.AddInstalledMod(mod), DispatcherPriority.Background);
                         //We cant determine if the version we are installing is the newer one at this point, but this will determine if it is newer than anything was was installed previously, what is good enoght

@@ -32,6 +32,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
         internal bool HasCurrentMirror => ShowDownloadActions && CurrentMirror.Length != 0;
         internal string Detail => IsQueued ? "In Queue" : Info;
+        internal string InstallStatus => IsQueued ? Detail : "Installing…";
         private enum Outcome { Pending, Completed, Cancelled, Failed }
 
         private Outcome outcome;
@@ -69,6 +70,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal CancellationTokenSource? ExecutionCancellation { get; set; }
         internal string? InstallId { get; init; }
         internal string? InstallVersion { get; init; }
+        internal bool ShowsModInstallStatus { get; init; }
         private volatile bool restartDownload;
         private volatile bool pauseDownload;
 

@@ -3,7 +3,6 @@ using Avalonia.Threading;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Classes.Mods;
@@ -315,18 +314,11 @@ namespace Knossos.NET.ViewModels
             SortString = "Sorted by " + newSort;
         }
 
-        /// <summary>
-        /// Changes a modcard to "installing" mode
-        /// </summary>
-        /// <param name="id"></param>
-        /// <param name="cancelToken"></param>
-        public void SetInstalling(string id, CancellationTokenSource cancelToken)
+        internal void RefreshModInstallStatus(TaskViewModel tasks, string id)
         {
-            var modCard = Mods.FirstOrDefault(m => m.ID == id);
-            if (modCard != null)
-            {
-                modCard.InstallingMod(cancelToken);
-            }
+            var card = Mods.FirstOrDefault(mod => mod.ID == id);
+            if (card != null)
+                card.InstallStatus = tasks.GetModInstallTask(id, card.ModVersion)?.InstallStatus;
         }
 
         /// <summary>
@@ -339,19 +331,6 @@ namespace Knossos.NET.ViewModels
             if (modCard != null)
             {
                 Mods.Remove(modCard);
-            }
-        }
-
-        /// <summary>
-        /// Cancels a mod install of a mod id in view, removing the "installing" mode 
-        /// </summary>
-        /// <param name="id"></param>
-        public void CancelModInstall(string id)
-        {
-            var modCard = Mods.FirstOrDefault(m => m.ID == id);
-            if (modCard != null)
-            {
-                modCard.CancelInstall();
             }
         }
 

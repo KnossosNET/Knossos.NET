@@ -17,7 +17,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels
@@ -604,12 +603,6 @@ namespace Knossos.NET.ViewModels
                 page.Open();
         }
 
-        public void CancelModInstall(string id)
-        {
-            NebulaModsView?.CancelModInstall(id);
-            CustomHomeVM?.CancelModInstall(id);
-        }
-
         /// <summary>
         /// Deletes a modcard from the installed (home) tab
         /// </summary>
@@ -699,13 +692,12 @@ namespace Knossos.NET.ViewModels
             Knossos.globalSettings.Save(writeIni: false);
         }
 
-        /// <summary>
-        /// Sets a mod id as "installing" so the proper info can be displayed on the UI
-        /// </summary>
-        public void SetInstalling(string id, CancellationTokenSource cancelToken)
+        internal void RefreshModInstallStatus(TaskViewModel tasks, string id)
         {
-            NebulaModsView?.SetInstalling(id, cancelToken);
-            CustomHomeVM?.SetInstalling(id, cancelToken);
+            var task = tasks.GetModInstallTask(id);
+            CustomHomeVM?.UpdateInstallStatus(id, task?.InstallStatus);
+            NebulaModsView?.RefreshModInstallStatus(tasks, id);
+            FreespaceViewModel.Instance?.SetInstalling(id, task is { IsQueued: false });
         }
     }
 }

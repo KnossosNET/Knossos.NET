@@ -13,20 +13,14 @@ public sealed class LauncherTaskService : Service
     private const string ChannelId = "launcher_tasks";
     private const int NotificationId = 2017;
     private static LauncherTaskService? current;
-    private static bool hasWork;
     private static bool startRequested;
     private static bool timedOut;
     private PowerManager.WakeLock? wakeLock;
 
-    internal static void Resume(bool active)
+    internal static void Update(bool active, bool launcherVisible)
     {
-        timedOut = false;
-        Update(active);
-    }
-
-    internal static void Update(bool active)
-    {
-        hasWork = active;
+        // Visible work can request a new session. Android still enforces the dataSync budget.
+        if (launcherVisible) timedOut = false;
         if (!active)
         {
             current?.Stop();
@@ -76,7 +70,8 @@ public sealed class LauncherTaskService : Service
             else
                 StartForeground(NotificationId, notification);
 
-            if (hasWork)
+            // A sticky restart can reach a new process with no pending work to resume.
+            if (TaskViewModel.Instance?.HasBackgroundWork == true)
             {
                 // Foreground services do not keep the CPU awake. The launcher uses its own
                 // HTTP and file workers, including extraction and compression with the display off.
@@ -85,7 +80,6 @@ public sealed class LauncherTaskService : Service
                 if (wakeLock?.IsHeld == false)
                     wakeLock.Acquire((long)TimeSpan.FromHours(6).TotalMilliseconds);
                 startRequested = true;
-                // Android can restore the service after a system reclaim. A new launcher process has no live tasks.
                 return StartCommandResult.Sticky;
             }
             else
@@ -109,7 +103,7 @@ public sealed class LauncherTaskService : Service
         Stop();
         var tasks = TaskViewModel.Instance;
         tasks?.CancelAllRunningTasks();
-        tasks?.AddMessageTask("Android ended the background session at its time limit. Reopen Knossos.NET to retry.");
+        tasks?.AddMessageTask("Android ended the background session at its time limit. Start the interrupted tasks again from Knossos.NET.");
     }
 
     public override void OnDestroy()

@@ -13,7 +13,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using static Knossos.NET.ViewModels.ModPropertiesViewModel;
 
@@ -26,7 +25,6 @@ namespace Knossos.NET.ViewModels
             ? modVersions[ActiveVersionIndex] : null;
 
         private List<Mod> nebulaModVersions = new List<Mod>();
-        private CancellationTokenSource? cancellationTokenSource = null;
 
         [ObservableProperty]
         internal int activeVersionIndex = 0;
@@ -39,8 +37,10 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty]
         internal bool installed = false;
 
-        [ObservableProperty]
-        internal bool installing = false;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Installing))]
+        internal string? installStatus;
+
+        internal bool Installing => InstallStatus != null;
 
         [ObservableProperty]
         internal bool isUpdateReady = false;
@@ -172,14 +172,8 @@ namespace Knossos.NET.ViewModels
         /// </summary>
         private void Cancel()
         {
-            Installing = false;
-            try
-            {
-                cancellationTokenSource?.Cancel();
-            }
-            catch { }
-            cancellationTokenSource = null;
-            TaskViewModel.Instance?.CancelAllInstallTaskWithID(CustomLauncher.ModID!, null);
+            if (CustomLauncher.ModID is { } id)
+                TaskViewModel.Instance?.CancelAllInstallTaskWithID(id, null);
         }
 
         internal ModPropertiesViewModel? GetProperties(MenuPageEntry page, ModPropertiesView? dialog = null)
@@ -300,7 +294,6 @@ namespace Knossos.NET.ViewModels
                                     MainViewModel.Instance?.AddNebulaMod(modVersions[0]);
                                     Knossos.RemoveMod(modVersions[0].id);
                                     Installed = false;
-                                    Installing = false;
                                     modVersions.Clear();
                                     VersionItems.Clear();
                                     ActiveVersionIndex = 0;
@@ -333,30 +326,10 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        /// <summary>
-        /// Remove starts cancellation of a install taks with this mod id
-        /// </summary>
-        /// <param name="id"></param>
-        public void CancelModInstall(string id)
+        internal void UpdateInstallStatus(string id, string? status)
         {
             if (CustomLauncher.ModID == id)
-            {
-                Cancel();
-            }
-        }
-
-        /// <summary>
-        /// Sets the install mode, so the cancel tasks button can be displayed
-        /// </summary>
-        /// <param name="id"></param>
-        /// <param name="cancelToken"></param>
-        public void SetInstalling(string id, CancellationTokenSource cancelToken)
-        {
-            if (CustomLauncher.ModID == id)
-            {
-                cancellationTokenSource = cancelToken;
-                Installing = true;
-            }
+                InstallStatus = status;
         }
 
         /// <summary>

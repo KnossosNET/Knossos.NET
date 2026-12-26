@@ -2,8 +2,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
+using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Tasks;
 using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Templates.Mods;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
 using Knossos.NET.Views.Templates.Tasks;
@@ -19,6 +21,12 @@ static partial class Program
     {
         var tasks = new TaskViewModel();
         var indicator = new TaskInfoButtonViewModel(tasks);
+        var reservation = new TaskItemViewModel();
+        tasks.EnqueueTask(reservation);
+        Check(tasks.TaskList.Count == 0 && !tasks.IsSafeState(), "a queue reservation alone prevents file deletion and library changes");
+        tasks.CompleteQueuedTask(reservation);
+        Check(tasks.IsSafeState(), "releasing the only reservation restores the safe state");
+
         var success = ExampleTask.RunAsync(tasks, _ => Task.CompletedTask);
         Pump(success);
         Check(success.Result && tasks.TaskList[^1] is { IsCompleted: true, IsFailed: false, IsCancelled: false, ProgressCurrent: 1 },
@@ -73,15 +81,23 @@ static partial class Program
         {
             invokedWhileQueued = true;
             return Task.FromResult(true);
-        }, result => result, false, install: ("queued-mod", "1.0.0"));
+        }, result => result, false, install: ("queued-mod", "1.0.0"), showModInstallStatus: true);
         var queuedItem = tasks.TaskList[^1];
-        var next = ExampleTask.RunAsync(tasks, _ => Task.CompletedTask);
-        Check(queuedItem.IsQueued && queuedItem.Detail == "In Queue", "the runner holds a task before entering its body");
-        tasks.CancelAllInstallTaskWithID("queued-mod", "1.0.0");
+        var next = tasks.RunTaskAsync("Other mod version", queued: true, (item, _) =>
+        {
+            Check(tasks.GetModInstallTask("queued-mod") == item && item.InstallStatus == "Installing…",
+                "the install status changes when the next version starts running");
+            return Task.FromResult(true);
+        }, result => result, false, install: ("queued-mod", "2.0.0"), showModInstallStatus: true);
+        var card = new NebulaModCardViewModel { modJson = Make("queued-mod", "1.0.0") };
+        card.InstallStatus = tasks.GetModInstallTask(card.ID!, card.ModVersion)?.InstallStatus;
+        Check(queuedItem.IsQueued && card.InstallStatus == "In Queue", "the queued mod card shows it is waiting for its turn");
+        card.CancelInstallCommand();
         Pump(cancelledWhileQueued);
         Check(!cancelledWhileQueued.Result && !invokedWhileQueued && queuedItem is { IsCancelled: true, IsFailed: false, Detail.Length: 0 } &&
-            tasks.QueuedTasks.SequenceEqual(new[] { runningItem, tasks.TaskList[^1] }) && !next.IsCompleted,
-            "cancelling a queued task removes only its own reservation");
+            tasks.QueuedTasks.SequenceEqual(new[] { runningItem, tasks.TaskList[^1] }) && !next.IsCompleted &&
+            tasks.GetModInstallTask("queued-mod", "1.0.0") == null && tasks.GetModInstallTask("queued-mod") == tasks.TaskList[^1],
+            "cancelling from a mod card removes only its version and keeps the other version visible");
 
         var button = host.GetVisualDescendants().OfType<Button>().Single(button =>
             ReferenceEquals(button.DataContext, runningItem) && Equals(button.Content, "Cancel"));
@@ -94,7 +110,8 @@ static partial class Program
         releaseCleanup.SetResult();
         Pump(Task.WhenAll(running, next));
         Check(!running.Result && runningItem is { IsCancelled: true, IsFailed: false, CancelButtonVisible: false } &&
-            next.Result && tasks.IsSafeState() && !indicator.Animate, "user cancellation releases the queue and the following task completes");
+            next.Result && tasks.GetModInstallTask("queued-mod") == null && tasks.IsSafeState() && !indicator.Animate,
+            "user cancellation releases the queue and the following task clears its install status when it completes");
         host.Close();
 
         using (var first = new ModInstallOperation(_ => { }))
@@ -123,6 +140,24 @@ static partial class Program
             Check(tasks.HasBackgroundWork, "finishing one operation keeps background work active for the other");
         }
         Check(!tasks.HasBackgroundWork && tasks.IsSafeState(), "finishing the last operation releases background execution and guards");
+
+        using (var draining = new ModInstallOperation(_ => { }))
+        {
+            var previousActivity = AndroidHelper.UpdateTaskActivity;
+            var activity = new List<bool>();
+            try
+            {
+                AndroidHelper.UpdateTaskActivity = activity.Add;
+                var replacement = ExampleTask.RunAsync(tasks, _ => Task.CompletedTask);
+                Pump(replacement);
+                Check(replacement.Result && tasks.HasBackgroundWork && activity.SequenceEqual(new[] { true }),
+                    "new work announces itself while an earlier operation is still open");
+            }
+            finally
+            {
+                AndroidHelper.UpdateTaskActivity = previousActivity;
+            }
+        }
 
         var extractFolder = Directory.CreateDirectory(Path.Combine(output, "task-extraction")).FullName;
         var archive = Path.Combine(output, "test-archive.zip");

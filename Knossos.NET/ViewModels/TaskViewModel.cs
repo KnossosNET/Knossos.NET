@@ -43,7 +43,7 @@ namespace Knossos.NET.ViewModels
             task.QueueTurn = turn.Task;
             queue.Add((task, turn));
             if (queue.Count == 1) turn.SetResult();
-            UpdateBackgroundWork();
+            UpdateBackgroundWork(workAdded: true);
         }
 
         internal IReadOnlyList<TaskItemViewModel> QueuedTasks => queue.Select(entry => entry.Item).ToArray();
@@ -62,7 +62,8 @@ namespace Knossos.NET.ViewModels
 
         internal async Task<T> RunTaskAsync<T>(string name, bool queued, Func<TaskItemViewModel, CancellationTokenSource, Task<T>> work,
             Func<T, bool> succeeded, T failure, ModInstallOperation? operation = null, bool canCancel = true,
-            Action<TaskItemViewModel>? track = null, CancellationToken token = default, (string Id, string? Version)? install = null)
+            Action<TaskItemViewModel>? track = null, CancellationToken token = default, (string Id, string? Version)? install = null,
+            bool showModInstallStatus = false)
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(operation?.Token ?? CancellationToken.None, token);
             var task = new TaskItemViewModel
@@ -72,7 +73,8 @@ namespace Knossos.NET.ViewModels
                 CancelButtonVisible = canCancel,
                 ExecutionCancellation = cancellation,
                 InstallId = install?.Id,
-                InstallVersion = install?.Version
+                InstallVersion = install?.Version,
+                ShowsModInstallStatus = showModInstallStatus
             };
 
             try
@@ -81,20 +83,27 @@ namespace Knossos.NET.ViewModels
                 {
                     activeTasks.Add(task);
                     if (queued) EnqueueTask(task);
-                    else UpdateBackgroundWork();
+                    else UpdateBackgroundWork(workAdded: true);
                     TaskList.Add(task);
+                    RefreshModInstallStatus(task);
                     operation?.Track(task);
                     track?.Invoke(task);
                     ActivityChanged?.Invoke();
                 });
 
-                if ((queued && !await task.WaitForQueueAsync(cancellation.Token)) || cancellation.IsCancellationRequested)
+                if (queued && await task.WaitForQueueAsync(cancellation.Token))
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        task.IsQueued = false;
+                        RefreshModInstallStatus(task);
+                    });
+
+                if (cancellation.IsCancellationRequested)
                 {
                     task.CompleteTaskCancellation();
                     return failure;
                 }
 
-                task.IsQueued = false;
                 var result = await work(task, cancellation);
                 if (!task.IsFinished)
                 {
@@ -130,6 +139,7 @@ namespace Knossos.NET.ViewModels
                     UpdateBackgroundWork();
                     task.CancelButtonVisible = false;
                     task.CancellationPending = false;
+                    RefreshModInstallStatus(task);
                     ActivityChanged?.Invoke();
                 }
 
@@ -148,7 +158,7 @@ namespace Knossos.NET.ViewModels
         internal void RegisterOperation(ModInstallOperation operation) => Dispatcher.UIThread.Invoke(() =>
         {
             activeOperations.Add(operation);
-            UpdateBackgroundWork();
+            UpdateBackgroundWork(workAdded: true);
         });
 
         internal void CompleteOperation(ModInstallOperation operation) => Dispatcher.UIThread.Invoke(() =>
@@ -159,12 +169,14 @@ namespace Knossos.NET.ViewModels
 
         public bool HasBackgroundWork => hasBackgroundWork;
 
-        private void UpdateBackgroundWork()
+        private void UpdateBackgroundWork(bool workAdded = false)
         {
             var active = activeTasks.Count != 0 || queue.Count != 0 || activeOperations.Count != 0;
-            if (active == hasBackgroundWork) return;
+            // A new request can recover the Android service while another request is still cleaning up.
+            if (active == hasBackgroundWork && !workAdded) return;
             hasBackgroundWork = active;
-            AndroidHelper.UpdateTaskActivity?.Invoke(active);
+            try { AndroidHelper.UpdateTaskActivity?.Invoke(active); }
+            catch (Exception error) { Log.Add(Log.LogSeverity.Error, nameof(UpdateBackgroundWork), error); }
         }
 
         public void CancelAllRunningTasks() => Dispatcher.UIThread.Invoke(() =>
@@ -175,9 +187,28 @@ namespace Knossos.NET.ViewModels
 
         public void CancelAllInstallTaskWithID(string id, string? version) => Dispatcher.UIThread.Invoke(() =>
         {
-            foreach (var task in activeTasks.Where(task => task.InstallId == id && (version == null || task.InstallVersion == version)).ToArray())
+            foreach (var task in ModInstallTasks(id, version).ToArray())
                 task.CancelTaskCommand();
         });
+
+        internal TaskItemViewModel? GetModInstallTask(string id, string? version = null)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            return ModInstallTasks(id, version).OrderBy(task => task.IsQueued).FirstOrDefault();
+        }
+
+        private IEnumerable<TaskItemViewModel> ModInstallTasks(string id, string? version) =>
+            activeTasks.Where(task => task.ShowsModInstallStatus && task.InstallId == id &&
+                (version == null || task.InstallVersion == version));
+
+        private void RefreshModInstallStatus(TaskItemViewModel task)
+        {
+            if (task.ShowsModInstallStatus && task.InstallId is { } id)
+            {
+                try { MainViewModel.Instance?.RefreshModInstallStatus(this, id); }
+                catch (Exception error) { Log.Add(Log.LogSeverity.Error, nameof(RefreshModInstallStatus), error); }
+            }
+        }
 
         public void ShowButtons(bool state) => ButtonsVisible = state;
 
@@ -195,13 +226,16 @@ namespace Knossos.NET.ViewModels
         public async Task<bool?> AddFileDownloadTask(string url, string dest, string msg, bool showStopButton,
             string? tooltip = null, CancellationTokenSource? cancelSource = null, Action<string?>? reportETag = null)
         {
-            return await RunTaskAsync(msg, queued: false, async (task, cancellation) =>
+            TaskItemViewModel? download = null;
+            var result = await RunTaskAsync(msg, queued: false, async (task, cancellation) =>
             {
-                var result = await task.DownloadFile(url, dest, msg, showStopButton, tooltip, cancellation);
-                if (result == true) reportETag?.Invoke(task.DownloadETag);
-                else if (task.IsCancelled) TaskItemViewModel.RequestCancellation(cancelSource);
-                return result;
-            }, result => result == true, (bool?)false, canCancel: showStopButton, token: cancelSource?.Token ?? CancellationToken.None);
+                var downloaded = await task.DownloadFile(url, dest, msg, showStopButton, tooltip, cancellation);
+                if (downloaded == true) reportETag?.Invoke(task.DownloadETag);
+                return downloaded;
+            }, downloaded => downloaded == true, (bool?)false, canCancel: showStopButton,
+                track: task => download = task, token: cancelSource?.Token ?? CancellationToken.None);
+            if (download?.IsCancelled == true) TaskItemViewModel.RequestCancellation(cancelSource);
+            return result;
         }
 
         public Task<bool> AddFileDecompressionTask(string filePath, string destFolder, bool extractFullPath = true) =>
@@ -291,21 +325,15 @@ namespace Knossos.NET.ViewModels
                         mod.packages.Any(requested => requested.name == p.name && !requested.isSelected)).Select(p => p.name).ToArray()
                     : Array.Empty<string>();
 
-                var installed = await RunTaskAsync("Downloading " + mod, queued: true, async (task, cancellation) =>
+                return await RunTaskAsync("Downloading " + mod, queued: true, async (task, cancellation) =>
                 {
                     var result = await task.InstallMod(mod, cancellation, reinstallPkgs, manualCompress,
-                        cleanupOldVersions, cleanInstall, allowHardlinks, reinstallCurrentVersion, reportError, preserveExisting,
-                        packageActivation, authorizedRemovals, libraryPath);
+                        cleanupOldVersions, cleanInstall, allowHardlinks, reinstallCurrentVersion, reportError,
+                        preserveExisting: preserveExisting, packageActivation: packageActivation,
+                        authorizedRemovals: authorizedRemovals, libraryPath: libraryPath);
                     if (result) await SummarizeCustomTaskAsync(task);
                     return result;
-                }, result => result, false, operation, track: task =>
-                {
-                    if (!isDlc) MainViewModel.Instance?.SetInstalling(mod.id, task.ExecutionCancellation!);
-                }, install: (mod.id, mod.version));
-
-                if (!installed && !isDlc)
-                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.CancelModInstall(mod.id));
-                return installed;
+                }, result => result, false, operation, install: (mod.id, mod.version), showModInstallStatus: !isDlc);
             }
             catch (Exception error)
             {

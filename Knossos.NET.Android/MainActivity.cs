@@ -82,7 +82,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
-        LauncherTaskService.Resume(TaskViewModel.Instance?.HasBackgroundWork == true);
+        LauncherTaskService.Update(TaskViewModel.Instance?.HasBackgroundWork == true, launcherVisible: true);
         hideSystemUI();
 
         if (pendingApkInstallPath != null && PackageManager?.CanRequestPackageInstalls() == true)
@@ -109,7 +109,7 @@ public class MainActivity : AvaloniaMainActivity
 
     private static void UpdateTaskActivity(bool active)
     {
-        LauncherTaskService.Update(active);
+        LauncherTaskService.Update(active, launcherVisible: Instance?.resumed == true);
         if (active) Instance?.RequestTaskNotifications();
     }
 
@@ -139,7 +139,7 @@ public class MainActivity : AvaloniaMainActivity
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == TaskNotificationPermissionRequest && grantResults is [Permission.Denied])
         {
-            MessageBox.Notify(null, "Tasks can still run in the background. Enable Knossos.NET notifications in Android Settings to open task progress from the notification shade.", "Task notifications");
+            MessageBox.Notify(null, "Tasks can still run in the background. To show download notifications, open Settings > Apps > Knossos.NET > Notifications.", "Task notifications");
         }
     }
 

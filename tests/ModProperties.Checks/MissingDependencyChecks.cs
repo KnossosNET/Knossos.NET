@@ -16,7 +16,7 @@ static partial class Program
         try
         {
             var catalog = new Catalog { CanDevelop = false, UseActualInstalled = true };
-            _ = new TaskViewModel();
+            var tasks = new TaskViewModel();
             var builds = new FsoBuildsViewModel();
             const string dependencyId = "missing-mainhalls-fixture";
 
@@ -74,6 +74,7 @@ static partial class Program
                 "the successfully installed FSO build appears in Engine");
             Check(backgroundActivity.Count >= 2 && !backgroundActivity[^1] && backgroundActivity.Take(backgroundActivity.Count - 1).All(active => active),
                 "one Apply request keeps background execution active across engine and mod installations");
+            Check(tasks.IsSafeState(), "the finished Apply request releases all of its queue slots and the operation");
         }
         finally
         {
