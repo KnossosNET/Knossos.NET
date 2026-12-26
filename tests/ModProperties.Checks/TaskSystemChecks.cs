@@ -84,6 +84,19 @@ static partial class Program
             next.Result && tasks.IsSafeState() && !indicator.Animate, "user cancellation releases the queue and the following task completes");
         host.Close();
 
+        using (var first = new ModInstallOperation(_ => { }))
+        using (var second = new ModInstallOperation(_ => { }))
+        {
+            Check(tasks.IsSafeState() && tasks.HasBackgroundWork,
+                "Android background work stays active between task rows");
+            tasks.CancelAllRunningTasks();
+            Check(first.Token.IsCancellationRequested && second.Token.IsCancellationRequested && tasks.HasBackgroundWork,
+                "cancelling all tasks reaches operations between rows and keeps them active until cleanup");
+            first.Dispose();
+            Check(tasks.HasBackgroundWork, "finishing one operation keeps background work active for the other");
+        }
+        Check(!tasks.HasBackgroundWork, "finishing the last operation releases background execution");
+
         var extractFolder = Directory.CreateDirectory(Path.Combine(output, "task-extraction")).FullName;
         var archive = Path.Combine(output, "test-archive.zip");
         using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))

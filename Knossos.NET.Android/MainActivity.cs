@@ -78,7 +78,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
-        LauncherTaskService.Update(TaskViewModel.Instance?.IsSafeState() == false);
+        LauncherTaskService.Update(TaskViewModel.Instance?.HasBackgroundWork == true);
         hideSystemUI();
 
         if (pendingApkInstallPath != null && PackageManager?.CanRequestPackageInstalls() == true)

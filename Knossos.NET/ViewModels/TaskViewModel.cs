@@ -25,6 +25,7 @@ namespace Knossos.NET.ViewModels
         internal ObservableCollection<TaskItemViewModel> TaskList { get; } = new();
         private readonly List<(TaskItemViewModel Item, TaskCompletionSource Turn)> queue = new();
         private readonly HashSet<TaskItemViewModel> activeTasks = new();
+        private readonly HashSet<ModInstallOperation> activeOperations = new();
 
         [ObservableProperty] internal bool buttonsVisible = true;
         internal event Action? ActivityChanged;
@@ -122,16 +123,26 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        private void UpdateBackgroundWork()
+        internal void RegisterOperation(ModInstallOperation operation) => Dispatcher.UIThread.Invoke(() =>
         {
-#if ANDROID
-            AndroidHelper.UpdateTaskActivity?.Invoke(activeTasks.Count != 0);
-#endif
-        }
+            activeOperations.Add(operation);
+            UpdateBackgroundWork();
+        });
+
+        internal void CompleteOperation(ModInstallOperation operation) => Dispatcher.UIThread.Invoke(() =>
+        {
+            activeOperations.Remove(operation);
+            UpdateBackgroundWork();
+        });
+
+        public bool HasBackgroundWork => Dispatcher.UIThread.Invoke(() => activeTasks.Count != 0 || activeOperations.Count != 0);
+
+        private void UpdateBackgroundWork() => AndroidHelper.UpdateTaskActivity?.Invoke(HasBackgroundWork);
 
         public void CancelAllRunningTasks() => Dispatcher.UIThread.Invoke(() =>
         {
             foreach (var task in activeTasks.ToArray()) task.CancelTaskCommand();
+            foreach (var operation in activeOperations.ToArray()) operation.Cancel();
         });
 
         public void CancelAllInstallTaskWithID(string id, string? version) => Dispatcher.UIThread.Invoke(() =>
