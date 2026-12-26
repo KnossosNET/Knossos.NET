@@ -93,6 +93,7 @@ namespace Knossos.NET.ViewModels
             Instance = this;
             IsMenuOpen = Knossos.globalSettings.mainMenuOpen;
             taskInfoButton = new TaskInfoButtonViewModel(TaskView);
+            TaskView.ModInstallStatusChanged += RefreshModInstallStatus;
             bool forceUpdate = false;
             foreach (var arg in Environment.GetCommandLineArgs())
             {
@@ -692,11 +693,11 @@ namespace Knossos.NET.ViewModels
             Knossos.globalSettings.Save(writeIni: false);
         }
 
-        internal void RefreshModInstallStatus(TaskViewModel tasks, string id)
+        private void RefreshModInstallStatus(string id)
         {
-            var task = tasks.GetModInstallTask(id);
-            CustomHomeVM?.UpdateInstallStatus(id, task?.InstallStatus);
-            NebulaModsView?.RefreshModInstallStatus(tasks, id);
+            var task = TaskView.GetModInstallTask(id);
+            CustomHomeVM?.UpdateInstallStatus(id, task);
+            NebulaModsView?.RefreshModInstallStatus(TaskView, id);
             FreespaceViewModel.Instance?.SetInstalling(id, task is { IsQueued: false });
         }
     }

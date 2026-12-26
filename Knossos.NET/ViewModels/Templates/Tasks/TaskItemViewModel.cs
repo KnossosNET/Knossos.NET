@@ -32,7 +32,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
         internal bool HasCurrentMirror => ShowDownloadActions && CurrentMirror.Length != 0;
         internal string Detail => IsQueued ? "In Queue" : Info;
-        internal string InstallStatus => IsQueued ? Detail : "Installing…";
+        internal string InstallStatus => InstallCancellationRequested ? "Cancelling…" : IsQueued ? Detail : "Installing…";
+        internal bool CanCancelInstall => !IsFinished && !InstallCancellationRequested;
+        private bool InstallCancellationRequested => CancellationPending || IsCancelled || ExecutionCancellation?.IsCancellationRequested == true;
         private enum Outcome { Pending, Completed, Cancelled, Failed }
 
         private Outcome outcome;

@@ -5,9 +5,9 @@ using Avalonia.VisualTree;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Tasks;
 using Knossos.NET.ViewModels;
-using Knossos.NET.ViewModels.Templates.Mods;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
+using Knossos.NET.Views.Templates.Mods;
 using Knossos.NET.Views.Templates.Tasks;
 using System.IO.Compression;
 using System.Net;
@@ -62,19 +62,33 @@ static partial class Program
                 "the exception observer recognizes launcher calls to ThrowIfCancellationRequested");
         }
 
+        var nebula = new NebulaModListViewModel();
+        nebula.AddMod(Make("running-mod", "1.0.0"));
+        nebula.AddMod(Make("queued-mod", "1.0.0"));
+        var runningCard = nebula.CardsView.Single(card => card.ID == "running-mod");
+        var card = nebula.CardsView.Single(card => card.ID == "queued-mod");
+        tasks.ModInstallStatusChanged += id => nebula.RefreshModInstallStatus(tasks, id);
+
         var started = new TaskCompletionSource();
         var releaseCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var running = ExampleTask.RunAsync(tasks, async token =>
+        var running = tasks.RunTaskAsync("Running mod", queued: true, async (_, cancellation) =>
         {
             started.SetResult();
-            try { await Task.Delay(Timeout.Infinite, token); }
+            try { await Task.Delay(Timeout.Infinite, cancellation.Token); }
             finally { await releaseCleanup.Task; }
-        });
+            return true;
+        }, result => result, false, install: ("running-mod", "1.0.0"), showModInstallStatus: true);
         Pump(started.Task);
         var runningItem = tasks.TaskList[^1];
         var host = new Window { Content = new TaskView { DataContext = tasks }, Width = 680, Height = 500 };
+        var cardView = new NebulaModCardView { DataContext = runningCard };
+        var cardHost = new Window { Content = cardView, Width = 240, Height = 330 };
         host.Show();
+        cardHost.Show();
         Pump();
+        var cardCancel = cardView.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Cancel"));
+        Check(runningCard.InstallStatus == "Installing…" && cardCancel.IsEffectivelyEnabled,
+            "an active mod card can cancel its installation");
 
         var invokedWhileQueued = false;
         var cancelledWhileQueued = tasks.RunTaskAsync("Queued task", queued: true, (_, _) =>
@@ -89,12 +103,14 @@ static partial class Program
                 "the install status changes when the next version starts running");
             return Task.FromResult(true);
         }, result => result, false, install: ("queued-mod", "2.0.0"), showModInstallStatus: true);
-        var card = new NebulaModCardViewModel { modJson = Make("queued-mod", "1.0.0") };
-        card.InstallStatus = tasks.GetModInstallTask(card.ID!, card.ModVersion)?.InstallStatus;
-        Check(queuedItem.IsQueued && card.InstallStatus == "In Queue", "the queued mod card shows it is waiting for its turn");
+        Check(queuedItem.IsQueued && card is { InstallStatus: "In Queue", CanCancelInstall: true },
+            "the queued mod card shows it is waiting for its turn and can cancel");
         card.CancelInstallCommand();
+        Check(card is { InstallStatus: "Cancelling…" or null, CanCancelInstall: false },
+            "cancelling from the queued mod card disables that action immediately");
         Pump(cancelledWhileQueued);
-        Check(!cancelledWhileQueued.Result && !invokedWhileQueued && queuedItem is { IsCancelled: true, IsFailed: false, Detail.Length: 0 } &&
+        Check(!cancelledWhileQueued.Result && !invokedWhileQueued && card.InstallStatus == null &&
+            queuedItem is { IsCancelled: true, IsFailed: false, Detail.Length: 0 } &&
             tasks.QueuedTasks.SequenceEqual(new[] { runningItem, tasks.TaskList[^1] }) && !next.IsCompleted &&
             tasks.GetModInstallTask("queued-mod", "1.0.0") == null && tasks.GetModInstallTask("queued-mod") == tasks.TaskList[^1],
             "cancelling from a mod card removes only its version and keeps the other version visible");
@@ -104,15 +120,19 @@ static partial class Program
         Check(button.IsVisible && button.Command?.CanExecute(null) == true, "the task view exposes a working cancel command");
         button.Command!.Execute(null);
         Pump();
+        Check(runningCard.InstallStatus == "Cancelling…" && !cardCancel.IsEffectivelyEnabled && !running.IsCompleted,
+            "cancelling from the task row updates the card and disables its button before cleanup completes");
         tasks.CleanCommand();
         Check(runningItem.CancellationPending && tasks.TaskList.Contains(runningItem) && indicator.Animate &&
             !next.IsCompleted && !tasks.IsSafeState(), "cleanup keeps a cancelled request active and holds the queue until it finishes");
         releaseCleanup.SetResult();
         Pump(Task.WhenAll(running, next));
         Check(!running.Result && runningItem is { IsCancelled: true, IsFailed: false, CancelButtonVisible: false } &&
-            next.Result && tasks.GetModInstallTask("queued-mod") == null && tasks.IsSafeState() && !indicator.Animate,
+            next.Result && runningCard.InstallStatus == null && tasks.GetModInstallTask("queued-mod") == null &&
+            tasks.IsSafeState() && !indicator.Animate,
             "user cancellation releases the queue and the following task clears its install status when it completes");
         host.Close();
+        cardHost.Close();
 
         using (var first = new ModInstallOperation(_ => { }))
         using (var second = new ModInstallOperation(_ => { }))

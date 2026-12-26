@@ -14,6 +14,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Knossos.NET.ViewModels.Templates.Tasks;
 using static Knossos.NET.ViewModels.ModPropertiesViewModel;
 
 namespace Knossos.NET.ViewModels
@@ -41,6 +42,9 @@ namespace Knossos.NET.ViewModels
         internal string? installStatus;
 
         internal bool Installing => InstallStatus != null;
+
+        [ObservableProperty]
+        internal bool canCancelInstall;
 
         [ObservableProperty]
         internal bool isUpdateReady = false;
@@ -326,10 +330,11 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        internal void UpdateInstallStatus(string id, string? status)
+        internal void UpdateInstallStatus(string id, TaskItemViewModel? task)
         {
-            if (CustomLauncher.ModID == id)
-                InstallStatus = status;
+            if (CustomLauncher.ModID != id) return;
+            InstallStatus = task?.InstallStatus;
+            CanCancelInstall = task?.CanCancelInstall == true;
         }
 
         /// <summary>

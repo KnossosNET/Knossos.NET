@@ -30,6 +30,7 @@ namespace Knossos.NET.ViewModels
 
         [ObservableProperty] internal bool buttonsVisible = true;
         internal event Action? ActivityChanged;
+        internal event Action<string>? ModInstallStatusChanged;
 
         public TaskViewModel()
         {
@@ -76,6 +77,18 @@ namespace Knossos.NET.ViewModels
                 InstallVersion = install?.Version,
                 ShowsModInstallStatus = showModInstallStatus
             };
+            using var installCancellation = showModInstallStatus
+                ? cancellation.Token.Register(() =>
+                {
+                    void Refresh()
+                    {
+                        if (activeTasks.Contains(task)) RefreshModInstallStatus(task);
+                    }
+
+                    if (Dispatcher.UIThread.CheckAccess()) Refresh();
+                    else Dispatcher.UIThread.Post(Refresh);
+                })
+                : default;
 
             try
             {
@@ -205,7 +218,7 @@ namespace Knossos.NET.ViewModels
         {
             if (task.ShowsModInstallStatus && task.InstallId is { } id)
             {
-                try { MainViewModel.Instance?.RefreshModInstallStatus(this, id); }
+                try { ModInstallStatusChanged?.Invoke(id); }
                 catch (Exception error) { Log.Add(Log.LogSeverity.Error, nameof(RefreshModInstallStatus), error); }
             }
         }

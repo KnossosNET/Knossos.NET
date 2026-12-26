@@ -56,6 +56,9 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         internal bool IsInstalling => InstallStatus != null;
 
         [ObservableProperty]
+        internal bool canCancelInstall;
+
+        [ObservableProperty]
         internal bool cardVisible = true;
 
         /* Should only be used by the editor preview */

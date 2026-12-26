@@ -317,8 +317,10 @@ namespace Knossos.NET.ViewModels
         internal void RefreshModInstallStatus(TaskViewModel tasks, string id)
         {
             var card = Mods.FirstOrDefault(mod => mod.ID == id);
-            if (card != null)
-                card.InstallStatus = tasks.GetModInstallTask(id, card.ModVersion)?.InstallStatus;
+            if (card == null) return;
+            var task = tasks.GetModInstallTask(id, card.ModVersion);
+            card.InstallStatus = task?.InstallStatus;
+            card.CanCancelInstall = task?.CanCancelInstall == true;
         }
 
         /// <summary>
