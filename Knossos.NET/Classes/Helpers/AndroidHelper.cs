@@ -28,6 +28,7 @@ public static class AndroidHelper
     public static Func<string, string, Task>? ShareFileAsyncFunc { get; set; }
     public static Func<string, Task>? OpenUrlAsyncFunc { get; set; }
     public static Func<string, Task>? InstallApkAsyncFunc { get; set; }
+    public static Action<bool>? UpdateTaskActivity { get; set; }
 
     /// <summary>
     /// Open URL on external android web browser

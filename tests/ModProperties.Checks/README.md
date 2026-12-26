@@ -17,3 +17,5 @@ Queue checks cover multiple Properties requests, shared-package unions, stale ne
 Hidden-engine-tab checks cover successful and repeated engine installs without a sender, per-operation progress, independent cancellation, error callbacks, and queue cleanup.
 
 Run Custom TC checks alone with `dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj -- --custom-tc`. They cover bootstrap identity, content and asset updates, developer package discovery, persistence and rejected updates, Properties routing and embedded overlays, the DLC-only filter, and the compact Desktop Home layout.
+
+Run `dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj -- --tasks` for task outcomes, queued and running cancellation, cleanup ordering, archive extraction, and the desktop, phone, and compact task layouts. The default PR suite also runs these checks.

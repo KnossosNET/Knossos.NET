@@ -23,6 +23,7 @@ public partial class CustomHomeView : UserControl
         {
             HomeActions.Classes.Set("compact", Bounds.Width < 640);
             HomeActions.Classes.Set("narrow", Bounds.Width < 440);
+            HomeTasks.MaxHeight = Math.Clamp(Bounds.Height * 0.30, 72, 240);
         };
 
         //Generate Link Buttons

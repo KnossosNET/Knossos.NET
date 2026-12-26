@@ -11,6 +11,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<bool> UploadModPkg(ModPackage pkg, string modFullPath, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -24,13 +25,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     IsFileDownloadTask = false;
                     Name = "Uploading: " + pkg.name;
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     var zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder + ".7z";
                     if (pkg.environment != null && pkg.environment.ToLower().Contains("macos"))
@@ -38,21 +35,19 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder + ".tar.gz";
                     }
                     if (!File.Exists(zipPath))
-                    {
-                        throw new TaskCanceledException();
-                    }
+                        throw new FileNotFoundException("The prepared package archive is missing.", zipPath);
 
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.UploadPkg()", "Uploading: " + zipPath);
 
                     var multi = new Nebula.MultipartUploader(zipPath, cancellationTokenSource, multiuploaderCallback);
                     if (!await multi.Upload())
                     {
-                        throw new TaskCanceledException();
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                        throw new IOException("Could not upload the package archive to Nebula.");
                     }
                     await Task.Delay(300);
                     //Info = "OK";
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return true;
                 }
@@ -61,42 +56,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.UploadModPkg()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(UploadModPkg));
             }
         }
     }

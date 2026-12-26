@@ -14,6 +14,7 @@ namespace Knossos.NET.Classes.Tasks
     public sealed class ModInstallOperation : IDisposable
     {
         private readonly CancellationTokenSource cancellation = new();
+        private readonly TaskViewModel? tasks;
         private Action<TaskItemViewModel>? taskChanged;
         private static readonly Dictionary<string, int> pendingVersions = new();
         private readonly string[] reservedVersions;
@@ -25,6 +26,9 @@ namespace Knossos.NET.Classes.Tasks
             reservedVersions = versions?.Select(ModPackageCatalog.Key).Distinct().ToArray() ?? Array.Empty<string>();
             lock (pendingVersions)
                 foreach (var key in reservedVersions) pendingVersions[key] = pendingVersions.GetValueOrDefault(key) + 1;
+
+            tasks = TaskViewModel.Instance;
+            tasks?.RegisterOperation(this);
         }
         internal static bool IsVersionPending(string id, string version)
         {
@@ -36,7 +40,7 @@ namespace Knossos.NET.Classes.Tasks
             get { lock (pendingVersions) return pendingVersions.Count != 0; }
         }
         internal void Track(TaskItemViewModel task) => Dispatcher.UIThread.Invoke(() => taskChanged?.Invoke(task));
-        public void Cancel() => cancellation.Cancel();
+        public void Cancel() => TaskItemViewModel.RequestCancellation(cancellation);
         public void Dispose()
         {
             if (disposed) return;
@@ -49,6 +53,7 @@ namespace Knossos.NET.Classes.Tasks
                 }
             taskChanged = null;
             cancellation.Dispose();
+            tasks?.CompleteOperation(this);
         }
     }
 }

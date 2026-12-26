@@ -407,6 +407,7 @@ namespace Knossos.NET.ViewModels
             BeginOperation(plan.Select(n => n.Mod));
             try
             {
+                var token = operation!.Token;
                 if (Knossos.inSingleTCMode) TaskViewModel.Instance.CleanCommand();
                 var visited = new HashSet<ModPackagePlanNode>();
                 var ordered = new List<ModPackagePlanNode>();
@@ -414,7 +415,7 @@ namespace Knossos.NET.ViewModels
                 Visit(Root);
                 foreach (var node in ordered)
                 {
-                    if (operationCancelled) { Status = "Installation cancelled"; return; }
+                    if (token.IsCancellationRequested) { Status = "Installation cancelled"; return; }
                     Status = "Applying changes to " + node.Mod.title + " " + node.Mod.version + "…";
                     var dev = node == Root ? Developer : node.Installed?.devMode == true;
                     var needsFiles = node.Installed == null || node.Packages.Any(p => (dev || p.IsSelected) && !p.Installed) || node == Root && CleanReinstall;
@@ -432,7 +433,8 @@ namespace Knossos.NET.ViewModels
                             addOnly: addOnly, operation: operation, packageActivation: activation,
                             removePackages: addOnly ? Array.Empty<string>() : node.Packages.Where(p => p.Installed && !p.IsSelected).Select(p => p.Name).ToArray(),
                             libraryPath: node == Root ? installLibrary : null);
-                        if (!success || operationCancelled) { Status = "Installation stopped. Review Tasks for details."; return; }
+                        if (token.IsCancellationRequested) { Status = "Installation cancelled"; return; }
+                        if (!success) { Status = "Installation stopped. Review Tasks for details."; return; }
                     }
 
                 }

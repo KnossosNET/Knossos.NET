@@ -1,0 +1,248 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.VisualTree;
+using Knossos.NET.Classes.Tasks;
+using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Templates.Tasks;
+using Knossos.NET.Views;
+using Knossos.NET.Views.Templates.Tasks;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+static partial class Program
+{
+    private static void TaskSystemChecks(string output)
+    {
+        var tasks = new TaskViewModel();
+        var indicator = new TaskInfoButtonViewModel(tasks);
+        var success = ExampleTask.RunAsync(tasks, _ => Task.CompletedTask);
+        Pump(success);
+        Check(success.Result && tasks.TaskList[^1] is { IsCompleted: true, IsFailed: false, IsCancelled: false, ProgressCurrent: 1 },
+            "a queued task reports progress and completes");
+
+        var failed = ExampleTask.RunAsync(tasks, _ => throw new IOException("Could not write the example output."));
+        Pump(failed);
+        Check(!failed.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false, Info: "Could not write the example output." },
+            "a task exposes the actual failure reason");
+
+        var interrupted = ExampleTask.RunAsync(tasks, _ => throw new TaskCanceledException());
+        Pump(interrupted);
+        Check(!interrupted.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false } item && item.Info.Contains("timed out"),
+            "an unrelated cancellation exception is reported as a failure");
+
+        using (var cancelled = new CancellationTokenSource())
+        {
+            cancelled.Cancel();
+            var wait = new TaskItemViewModel().WaitForQueueAsync(cancelled.Token);
+            Pump(wait);
+            Check(!wait.Result, "an already cancelled request returns from the queue without throwing");
+
+            using var observer = new CancellationExceptionObserver(typeof(Program));
+            try { cancelled.Token.ThrowIfCancellationRequested(); }
+            catch (OperationCanceledException) { }
+            Check(observer.Observed is OperationCanceledException,
+                "the exception observer recognizes launcher calls to ThrowIfCancellationRequested");
+        }
+
+        var started = new TaskCompletionSource();
+        var releaseCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = ExampleTask.RunAsync(tasks, async token =>
+        {
+            started.SetResult();
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { await releaseCleanup.Task; }
+        });
+        Pump(started.Task);
+        var runningItem = tasks.TaskList[^1];
+        var host = new Window { Content = new TaskView { DataContext = tasks }, Width = 680, Height = 500 };
+        host.Show();
+        Pump();
+
+        var cancelledWhileQueued = ExampleTask.RunAsync(tasks, _ => throw new InvalidOperationException("Queued work should not start."));
+        var queuedItem = tasks.TaskList[^1];
+        var next = ExampleTask.RunAsync(tasks, _ => Task.CompletedTask);
+        queuedItem.CancelTaskCommand();
+        Pump(cancelledWhileQueued);
+        Check(!cancelledWhileQueued.Result && queuedItem is { IsCancelled: true, IsFailed: false } &&
+            tasks.QueuedTasks.SequenceEqual(new[] { runningItem, tasks.TaskList[^1] }) && !next.IsCompleted,
+            "cancelling a queued task removes only its own reservation");
+
+        var button = host.GetVisualDescendants().OfType<Button>().Single(button =>
+            ReferenceEquals(button.DataContext, runningItem) && Equals(button.Content, "Cancel"));
+        Check(button.IsVisible && button.Command?.CanExecute(null) == true, "the task view exposes a working cancel command");
+        button.Command!.Execute(null);
+        Pump();
+        tasks.CleanCommand();
+        Check(runningItem.CancellationPending && tasks.TaskList.Contains(runningItem) && indicator.Animate &&
+            !next.IsCompleted && !tasks.IsSafeState(), "cleanup keeps a cancelled request active and holds the queue until it finishes");
+        releaseCleanup.SetResult();
+        Pump(Task.WhenAll(running, next));
+        Check(!running.Result && runningItem is { IsCancelled: true, IsFailed: false, CancelButtonVisible: false } &&
+            next.Result && tasks.IsSafeState() && !indicator.Animate, "user cancellation releases the queue and the following task completes");
+        host.Close();
+
+        using (var first = new ModInstallOperation(_ => { }))
+        using (var second = new ModInstallOperation(_ => { }))
+        {
+            Check(tasks.IsSafeState() && tasks.HasBackgroundWork,
+                "Android background work stays active between task rows");
+            tasks.CancelAllRunningTasks();
+            Check(first.Token.IsCancellationRequested && second.Token.IsCancellationRequested && tasks.HasBackgroundWork,
+                "cancelling all tasks reaches operations between rows and keeps them active until cleanup");
+            first.Dispose();
+            Check(tasks.HasBackgroundWork, "finishing one operation keeps background work active for the other");
+        }
+        Check(!tasks.HasBackgroundWork, "finishing the last operation releases background execution");
+
+        var extractFolder = Directory.CreateDirectory(Path.Combine(output, "task-extraction")).FullName;
+        var archive = Path.Combine(output, "test-archive.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        using (var entry = new StreamWriter(zip.CreateEntry("payload.txt").Open()))
+            entry.Write("extracted content");
+        var parent = new TaskItemViewModel();
+        using var cancellation = new CancellationTokenSource();
+        var extracted = parent.ExtractChildArchiveAsync(archive, "test-archive.zip", extractFolder, cancellation);
+        Pump(extracted);
+        Check(extracted.Result && File.ReadAllText(Path.Combine(extractFolder, "payload.txt")) == "extracted content" && parent.TaskList.Count == 0,
+            "successful extraction removes its child row");
+
+        var cancelledParent = new TaskItemViewModel();
+        var cancelledFolder = Directory.CreateDirectory(Path.Combine(output, "cancelled-extraction")).FullName;
+        using var extractionCancellation = new CancellationTokenSource();
+        // Cancel as the child appears, after the caller has already decided to start extraction.
+        cancelledParent.TaskList.CollectionChanged += (_, _) => extractionCancellation.Cancel();
+        var cancelledExtraction = cancelledParent.ExtractChildArchiveAsync(archive, "test-archive.zip", cancelledFolder, extractionCancellation);
+        Pump(cancelledExtraction);
+        Check(!cancelledExtraction.Result && cancelledParent.TaskList.Single() is { IsCancelled: true, IsFailed: false } &&
+            !Directory.EnumerateFileSystemEntries(cancelledFolder).Any(),
+            "cancelling as extraction starts returns to the parent without throwing or extracting files");
+
+        var missing = Path.Combine(output, "missing.zip");
+        var extractionFailure = tasks.AddFileDecompressionTask(missing, extractFolder);
+        Pump(extractionFailure);
+        Check(!extractionFailure.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false } extraction &&
+            extraction.Info.Contains("archive could not be found"), "invalid extraction leaves a descriptive failure and releases the runner");
+
+        DownloadTaskChecks(tasks, output);
+        UploadCancellationChecks(tasks, output);
+        TaskLayoutChecks(tasks);
+    }
+
+    private static void UploadCancellationChecks(TaskViewModel tasks, string output)
+    {
+        var mod = Make("cancel-upload", "1.0.0", Pkg("core", "required"));
+        mod.fullPath = Directory.CreateDirectory(Path.Combine(output, mod.id)).FullName;
+        using var exceptions = new CancellationExceptionObserver(typeof(TaskItemViewModel));
+        var upload = tasks.RunTaskAsync("Publish mod metadata", queued: true, (parent, cancellation) =>
+            parent.UploadModVersion(mod, isNewMod: false, metaOnly: true, cancelSource: cancellation),
+            result => result, false, track: parent =>
+                parent.TaskList.CollectionChanged += (_, _) => parent.CancelTaskCommand());
+        Pump(upload);
+
+        var item = tasks.TaskList[^1];
+        Check(!upload.Result && item is { IsCancelled: true, IsFailed: false } &&
+            item.TaskList.Single() is { IsCancelled: true, IsFailed: false } && !mod.inNebula && tasks.IsSafeState(),
+            "cancelling at the start of an upload subtask stops publication and releases the queue");
+        Check(exceptions.Observed == null,
+            "upload cancellation returns through the child and parent without throwing: " + exceptions.Observed);
+    }
+
+    private static void DownloadTaskChecks(TaskViewModel tasks, string output)
+    {
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var url = $"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/payload";
+        var destination = Path.Combine(output, "download-test.bin");
+        using var serverTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        string? etag = null;
+        var serving = ServeTaskDownloadAsync(server, "payload", 7, serverTimeout.Token);
+        var download = tasks.AddFileDownloadTask(url, destination, "Test download", true, reportETag: value => etag = value);
+        Pump(Task.WhenAll(serving, download));
+        Check(download.Result == true && File.ReadAllText(destination) == "payload" && etag == "test-payload",
+            "download publishes the completed file and its ETag");
+
+        var streaming = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopStreaming = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        serving = ServeTaskDownloadAsync(server, "partial", 1024, serverTimeout.Token, async () =>
+        {
+            streaming.SetResult();
+            await stopStreaming.Task.WaitAsync(serverTimeout.Token);
+        });
+        var cancelled = tasks.AddFileDownloadTask(url, destination, "Streaming test download", true);
+        try
+        {
+            Pump(streaming.Task);
+            tasks.TaskList[^1].CancelTaskCommand();
+            Pump(cancelled);
+            Check(cancelled.Result == false && tasks.TaskList[^1] is { IsCancelled: true, IsFailed: false } &&
+                File.ReadAllText(destination) == "payload" && !Directory.EnumerateFiles(output, "*.part").Any(),
+                "cancelling a download removes the temporary file and preserves the existing destination");
+        }
+        finally
+        {
+            stopStreaming.TrySetResult();
+            Pump(serving);
+        }
+
+        var failed = tasks.RunTaskAsync("Download without mirrors", queued: false, (item, cancellation) =>
+            item.DownloadFile(Array.Empty<string>(), destination, "Download without mirrors", true, null, cancellation),
+            result => result == true, (bool?)false);
+        Pump(failed);
+        Check(failed.Result == false && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false, Info: "No download URLs are available." },
+            "a download with no mirrors surfaces its failure and leaves the task list idle");
+    }
+
+    private static async Task ServeTaskDownloadAsync(TcpListener server, string payload, int length, CancellationToken token,
+        Func<Task>? afterSend = null)
+    {
+        using var connection = await server.AcceptTcpClientAsync(token);
+        await using var stream = connection.GetStream();
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        while (await reader.ReadLineAsync(token) is { Length: > 0 }) { }
+        var response = $"HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nETag: \"test-payload\"\r\nConnection: close\r\n\r\n{payload}";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(response), token);
+        if (afterSend != null) await afterSend();
+    }
+
+    private static void TaskLayoutChecks(TaskViewModel tasks)
+    {
+        tasks.CleanCommand();
+        tasks.AddMessageTask("Parent");
+        var parent = tasks.TaskList.Single();
+        var child = new TaskItemViewModel();
+        child.ShowMsg("Nested task · " + new string('W', 105), null);
+        var grandchild = new TaskItemViewModel();
+        grandchild.ShowMsg("Child of the nested task", null);
+        parent.TaskList.Add(child);
+        child.TaskList.Add(grandchild);
+        tasks.AddMessageTask("Following task");
+        tasks.ShowButtons(false);
+
+        var view = new TaskView { DataContext = tasks };
+        var host = new Window { Content = view, Width = 800, Height = 440 };
+        host.Show();
+        foreach (var (width, height) in new[] { (800, 440), (320, 360), (235, 120) })
+        {
+            host.Width = width;
+            host.Height = height;
+            Pump();
+            var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var rows = view.GetVisualDescendants().OfType<TaskItemView>().ToDictionary(row => row.DataContext!);
+            var first = rows[parent];
+            var second = rows[tasks.TaskList[^1]];
+            var firstOrigin = first.TranslatePoint(default(Point), view)!.Value;
+            var secondOrigin = second.TranslatePoint(default(Point), view)!.Value;
+            Check(firstOrigin.X == secondOrigin.X && first.Bounds.Width == second.Bounds.Width && secondOrigin.Y > firstOrigin.Y &&
+                rows[child].Bounds.Width < first.Bounds.Width && rows[grandchild].Bounds.Width < rows[child].Bounds.Width,
+                $"task rows use one column with nested indentation at {width}x{height}");
+            Check(scroll.Extent.Width <= scroll.Viewport.Width + 1 &&
+                (height != 120 || scroll.Extent.Height > scroll.Viewport.Height),
+                $"task rows stay inside the viewport and scroll vertically at {width}x{height}");
+        }
+        host.Close();
+    }
+}

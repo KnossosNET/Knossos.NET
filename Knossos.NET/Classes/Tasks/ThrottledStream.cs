@@ -23,35 +23,24 @@ namespace Knossos.NET.Classes.Tasks
                 throw new ArgumentOutOfRangeException(nameof(maxBytesPerSecond));
 
             _maxBytesPerSecond = maxBytesPerSecond;
-            _time = Environment.TickCount;
+            _time = Environment.TickCount64;
         }
 
-        private void Limit(int inBytes)
+        private int GetDelayMilliseconds(int inBytes)
         {
             if (inBytes <= 0 || _maxBytesPerSecond <= 0)
-                return;
+                return 0;
 
             _bytes += inBytes;
-            var timePassed = Environment.TickCount - _time;
+            var timePassed = Environment.TickCount64 - _time;
 
-            if (timePassed > 0)
+            var delay = (int)Math.Clamp(_bytes * 1000L / _maxBytesPerSecond - timePassed, 0, int.MaxValue);
+            if (timePassed + delay >= 1000)
             {
-                if ((_bytes * 1000L / timePassed) > _maxBytesPerSecond)
-                {
-                    var wait = (int)((_bytes * 1000L / _maxBytesPerSecond) - timePassed);
-                    if (wait > 1)
-                    {
-                        try { Thread.Sleep(wait); } catch { }
-                        timePassed += wait;
-                    }
-                }
-
-                if (timePassed >= 1000)
-                {
-                    _time = Environment.TickCount;
-                    _bytes = 0;
-                }
+                _time = Environment.TickCount64 + delay;
+                _bytes = 0;
             }
+            return delay;
         }
 
         public void SetMaxBytesPerSecond(long maxBytesPerSecond)
@@ -59,7 +48,7 @@ namespace Knossos.NET.Classes.Tasks
             if (maxBytesPerSecond != 0 && _maxBytesPerSecond != maxBytesPerSecond)
             {
                 _maxBytesPerSecond = maxBytesPerSecond;
-                _time = Environment.TickCount;
+                _time = Environment.TickCount64;
                 _bytes = 0;
             }
         }
@@ -82,17 +71,19 @@ namespace Knossos.NET.Classes.Tasks
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            Limit(count);
+            Thread.Sleep(GetDelayMilliseconds(count));
             return _stream.Read(buffer, offset, count);
         }
 
         public override long Seek(long offset, SeekOrigin origin)
             => _stream.Seek(offset, origin);
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            Limit(buffer.Length);
-            return _stream.ReadAsync(buffer, cancellationToken);
+            var read = await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            var delay = GetDelayMilliseconds(read);
+            if (delay > 0) await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            return read;
         }
 
         protected override void Dispose(bool disposing)

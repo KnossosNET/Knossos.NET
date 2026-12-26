@@ -12,6 +12,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         public async Task<bool> InstallTool(Tool tool, Tool? updateFrom, Action<bool> finishedCallback, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -22,40 +23,21 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ShowProgressText = false;
                     CancelButtonVisible = true;
                     IsTextTask = false;
-                    IsFileDownloadTask = true;
                     Name = "Install Tool: " + tool.name;
                     if (updateFrom != null)
                     {
                         Name = "Update Tool: " + tool.name;
                     }
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
                     Info = "In Queue";
-                    while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                    {
-                        await Task.Delay(1000);
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
-                    }
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (!await WaitForQueueAsync(cancellationTokenSource.Token)) return CompleteTaskCancellation();
 
                     var libPath = Knossos.GetKnossosLibraryPath();
 
                     if (string.IsNullOrEmpty(libPath))
-                        throw new TaskCanceledException("KnossosNET library path is empty!");
+                        throw new IOException("Choose a library in Settings before installing tools.");
 
                     var toolPath = Path.Combine(libPath, "tools", tool.name);
                     if (updateFrom != null)
@@ -71,56 +53,33 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     }
                     catch { }
 
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskRoot.Add(this));
 
                     //Download
-                    var fileTask = new TaskItemViewModel();
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
                     var url = tool.GetDownloadURL();
 
                     if (url == null)
-                        throw new TaskCanceledException("Tool download URL was null.");
+                        throw new InvalidOperationException("There is no download for this tool on this platform.");
 
                     var fileName = Path.GetFileName(url);
                     var fileFullPath = toolPath + Path.DirectorySeparatorChar + fileName;
+                    var fileTask = new TaskItemViewModel();
+                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
                     var result = await fileTask.DownloadFile(url, fileFullPath, "Downloading " + fileName, false, null, cancellationTokenSource);
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                    if (result != true) throw new IOException(fileName + ": " + fileTask.Info);
 
                     ProgressCurrent++;
 
                     Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
-                    //Decompress
-                    var decompressTask = new TaskItemViewModel();
-                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, decompressTask));
-                    var decompResult = await decompressTask.DecompressNebulaFile(fileFullPath, fileName, toolPath, cancellationTokenSource);
-                    if (!decompResult)
-                    {
-                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallTool()", "Error while decompressing the file " + fileFullPath);
-                        CancelTaskCommand();
-                        throw new TaskCanceledException();
-                    }
-
-                    if (cancellationTokenSource.IsCancellationRequested)
-                    {
-                        throw new TaskCanceledException();
-                    }
+                    var extracted = await ExtractChildArchiveAsync(fileFullPath, fileName, toolPath, cancellationTokenSource);
+                    if (!extracted || cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     File.Delete(fileFullPath);
-
-                    Knossos.AddTool(tool);
 
                     try
                     {
@@ -132,15 +91,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         updateFrom.Delete();
                         await Task.Delay(300);
-                        var newPath = toolPath.Replace("_tool_update", "");
+                        var newPath = Path.Combine(libPath, "tools", tool.name);
                         Directory.Move(toolPath, newPath);
                         tool.isFavorite = updateFrom.isFavorite;
+                        toolPath = newPath;
                         tool.SaveJson(newPath);
                     }
                     else
                     {
                         tool.SaveJson(toolPath);
                     }
+
+                    Knossos.AddTool(tool);
 
                     if (KnUtils.IsMacOS)
                     {
@@ -177,16 +139,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
 
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
 
-                    if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                    {
-                        TaskViewModel.Instance!.taskQueue.Dequeue();
-                    }
 
-                    finishedCallback.Invoke(true);
                     return true;
                 }
                 else
@@ -194,62 +150,18 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                {
-                    await Task.Delay(500);
-                }
-                if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                {
-                    TaskViewModel.Instance!.taskQueue.Dequeue();
-                }
-                finishedCallback.Invoke(true);
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
+                return CompleteTaskFailure(ex, nameof(InstallTool));
+            }
+            finally
+            {
                 CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.InstallTool()", ex);
-                while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                {
-                    await Task.Delay(500);
-                }
-                if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                {
-                    TaskViewModel.Instance!.taskQueue.Dequeue();
-                }
-                finishedCallback.Invoke(true);
-                return false;
+                await Dispatcher.UIThread.InvokeAsync(() => finishedCallback(true));
             }
         }
     }

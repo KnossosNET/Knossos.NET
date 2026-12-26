@@ -1,329 +1,176 @@
-﻿using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
-using Knossos.NET.Views;
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.IO;
-using System.Linq;
-using System.Net.Http;
-using System.Security.Cryptography;
-using System.Threading.Tasks;
-using System.Threading;
-using VP.NET;
-using System.Text;
 using Avalonia.Media;
-using System.Text.RegularExpressions;
-using System.Diagnostics;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Knossos.NET.Classes.Tasks;
+using System;
+using System.Collections.ObjectModel;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels.Templates.Tasks
 {
-    /*
-        //New Task Method Example
-        public async Task<bool> NewTaskExample(CancellationTokenSource? cancelSource = null)
-        {
-            try
-            {
-                if (!TaskIsSet)
-                {
-                    TaskIsSet = true; //a task can only do one thing, when a method is called this defines what this task will do, this ensures no other operation is done by mistake
-                    ProgressBarMax = 1; // 0 = no progress bar, anything else to display progress bar, you can set this at any time
-                    ProgressCurrent = 0; //if you need a progress bar you can set this at any time
-                    ShowProgressText = false; //If the progress bar must display ProgressCurrent / ProgressBarMax on top of the bar
-                    CancelButtonVisible = true; //you want the user to be able to manually cancel this task?
-                    IsTextTask = false; // Set to True if you want simple "show my text" task. This will not display the "task completed" text.
-                    IsFileDownloadTask = true; //This enables pause/resume buttons for file download on this task
-                    Name = ""; //Display name
-
-                    //We need a cancel token, if it is not provided one must be created
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
-
-                    if (cancellationTokenSource.IsCancellationRequested) //this task was cancelled? you may want to check this multiple times
-                        throw new TaskCanceledException();
-
-                    //Wait in Queue. Important!!! Only for main tasks that need to wait in queue that are created in TaskViewModel.cs
-                    //And only if it needs to actually wait in the queue, some you dont need to do this for, ex: show a text msg.
-                    //Do not do this for internal/subtasks as it will loop here forever
-                    Info = "In Queue";
-                    while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                    {
-                        await Task.Delay(1000);
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            throw new TaskCanceledException();
-                        }
-                    }
-
-                    Info = ""; //This display Text on the TaskView, if the task has a progress bar this text is display to the right of it, otherwise to the right of "name".
-                    TextColor =  Brushes.White; //Info text color
-
-                    //If to need your task to create subtasks
-                    //Add this task to the task root (you can do it at any point, only do it once)
-                    Dispatcher.UIThread.InvokeAsync(() => TaskRoot.Add(this)); //important! do it from the ui thread
-
-                    //Create and add all subtask to the task list
-                    var newTask = new TaskItemViewModel();
-                    newTask.NewTaskExample(cancellationTokenSource); //pass the cancel token
-                    Dispatcher.UIThread.InvokeAsync(() => TaskList.Add(newTask)); //important! do it from the ui thread
-
-                    IsCompleted = true; //once we completed the task this must be set to true
-                    CancelButtonVisible = false; //once we completed the task this must be set to true
-                    ProgressCurrent = ProgressBarMax; //a recomended step at the end in case your task had a progress bar
-
-                    //Dequeue. Important: Only if this is not a Subtask!!! If this task did not wait in a queue dont do this it will loop here forever
-                    if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                    {
-                        TaskViewModel.Instance!.taskQueue.Dequeue();
-                    }
-
-                    return true; //on task completion return true
-                }
-                else
-                {
-                    throw new Exception("The task is already set, it cant be changed or re-assigned.");
-                }
-            }
-            catch (TaskCanceledException)
-            {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                //If you need to do a task specific stuff on cancel resquest do it here
-                //Dequeue. Important: Only if this is not a Subtask!!! If this task did not wait in a queue dont do this it will loop here forever
-                while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                {
-                    await Task.Delay(500);
-                }
-                if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                {
-                    TaskViewModel.Instance!.taskQueue.Dequeue();
-                }
-                return false;
-            }
-            catch (Exception ex)
-            {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.NewTaskExample()", ex);
-                //If you need to do a task specific stuff do it here
-                //Dequeue. Important: Only if this is not a Subtask!!! If this task did not wait in a queue dont do this it will loop here forever
-                while (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() != this)
-                {
-                    await Task.Delay(500);
-                }
-                if (TaskViewModel.Instance!.taskQueue.Count > 0 && TaskViewModel.Instance!.taskQueue.Peek() == this)
-                {
-                    TaskViewModel.Instance!.taskQueue.Dequeue();
-                }
-                return false;
-            }
-        }
-    */
-
-
-    /*
-        Core file for TaskItemViewModel, variables and methods used by all tasks will be here
-        Individual Task code is splitted into individual files in the Tasks subfolder for clarity 
-    */
     public partial class TaskItemViewModel : ViewModelBase
     {
-        [ObservableProperty]
-        internal bool taskIsSet = false;
-        [ObservableProperty]
-        internal bool cancelButtonVisible = false;
-        [ObservableProperty]
-        internal bool tooltipVisible = false;
-        [ObservableProperty]
-        internal string? tooltip = null;
-        [ObservableProperty]
-        internal string info = string.Empty;
-        [ObservableProperty]
-        internal float progressBarMin = 0;
-        [ObservableProperty]
-        internal float progressBarMax = 0;
-        [ObservableProperty]
-        internal float progressCurrent = 0;
-        [ObservableProperty]
-        internal string name = string.Empty;
-        [ObservableProperty]
-        internal bool isCompleted = false;
-        [ObservableProperty]
-        internal bool isCancelled = false;
-        [ObservableProperty]
-        internal bool isFileDownloadTask = false;
-        [ObservableProperty]
-        internal bool showProgressText = true;
-        [ObservableProperty]
-        internal string currentMirror = string.Empty;
-        [ObservableProperty]
-        internal IBrush textColor = Brushes.White;
-        [ObservableProperty]
-        internal bool isTextTask = false;
-        [ObservableProperty]
-        internal bool resumeButtonVisible = false;
+        private bool TaskIsSet { get; set; }
+        [ObservableProperty] internal bool cancelButtonVisible;
+        [ObservableProperty] internal string? tooltip;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Detail))] internal string info = string.Empty;
+        [ObservableProperty] internal float progressBarMin;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(HasProgress))] internal float progressBarMax;
+        [ObservableProperty] internal float progressCurrent;
+        [ObservableProperty] internal string name = string.Empty;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Status), nameof(ShowDownloadActions), nameof(CanPauseDownload), nameof(CanResumeDownload), nameof(HasCurrentMirror))]
+        internal bool cancellationPending;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowDownloadActions), nameof(CanPauseDownload), nameof(CanResumeDownload), nameof(HasCurrentMirror))] internal bool isFileDownloadTask;
+        [ObservableProperty] internal bool showProgressText = true;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCurrentMirror))] internal string currentMirror = string.Empty;
+        [ObservableProperty] internal IBrush? textColor;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Status))] internal bool isTextTask;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(CanPauseDownload), nameof(CanResumeDownload))]
+        internal bool resumeButtonVisible;
 
-        /* If this task contains subtasks, the subtasks must be added here, from the UIthread */
-        [ObservableProperty]
-        public ObservableCollection<TaskItemViewModel> taskList = new ObservableCollection<TaskItemViewModel>();
-        /* If this task contains subtasks (this) object must be added to this single item list, from the UIthread */
-        [ObservableProperty]
-        public ObservableCollection<TaskItemViewModel> taskRoot = new ObservableCollection<TaskItemViewModel>();
+        internal bool HasCurrentMirror => ShowDownloadActions && CurrentMirror.Length != 0;
+        internal string Detail => Info == "Task Cancelled" ? string.Empty : Info;
+        private enum Outcome { Pending, Completed, Cancelled, Failed }
 
-        private CancellationTokenSource? cancellationTokenSource = null;
-        public string? installID = null;
-        public string? installVersion = null;
-        private bool restartDownload = false;
-        private bool pauseDownload = false;
+        private Outcome outcome;
+        internal bool IsCompleted => outcome == Outcome.Completed;
+        internal bool IsCancelled => outcome == Outcome.Cancelled;
+        internal bool IsFailed => outcome == Outcome.Failed;
+        internal bool IsFinished => outcome != Outcome.Pending;
+        internal bool HasProgress => !IsFinished && ProgressBarMax > ProgressBarMin;
+        internal bool ShowDownloadActions => IsFileDownloadTask && !IsFinished && !CancellationPending;
+        internal bool CanPauseDownload => ShowDownloadActions && !ResumeButtonVisible;
+        internal bool CanResumeDownload => ShowDownloadActions && ResumeButtonVisible;
+        internal string Status => IsFailed ? "Failed" : IsCancelled ? "Cancelled" :
+            IsCompleted && !IsTextTask ? "Completed" : CancellationPending ? "Cancelling…" : string.Empty;
 
-        public TaskItemViewModel() 
+        // Child collections belong to the UI thread.
+        public ObservableCollection<TaskItemViewModel> TaskList { get; } = new();
+        internal Task QueueTurn { get; set; } = Task.CompletedTask;
+        internal async Task<bool> WaitForQueueAsync(CancellationToken token)
         {
+            if (token.IsCancellationRequested) return false;
+            return await WaitForTaskCompletionAsync(QueueTurn.WaitAsync(token), token) && !token.IsCancellationRequested;
         }
 
-        /* Progress Callbacks */
-        private async void multiuploaderCallback(string text, int currentPart, int maxParts)
+        private static async Task<bool> WaitForTaskCompletionAsync(Task work, CancellationToken token)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                try
-                {
-                    ProgressBarMax = maxParts;
-                    ProgressCurrent = currentPart;
-                    Info = text;
-                }
-                catch { }
-            });
+            await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (work.IsCanceled && token.IsCancellationRequested) return false;
+
+            // Observe faults and cancellation that did not come from this operation.
+            await work.ConfigureAwait(false);
+            return true;
         }
 
-        private async void sevenZipCallback(int percentage)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                try
-                {
-                    ProgressCurrent = percentage;
-                }
-                catch { }
-            });
-        }
+        private CancellationTokenSource? cancellationTokenSource;
+        internal CancellationTokenSource? ExecutionCancellation { get; set; }
+        public string? installID;
+        public string? installVersion;
+        private volatile bool restartDownload;
+        private volatile bool pauseDownload;
 
-        private async void copyCallback(string filename)
+        private void PostProgress(Action update)
         {
-            if (filename != string.Empty)
+            Dispatcher.UIThread.Post(() =>
             {
-                ProgressCurrent++;
-            }
-            else
-            {
-                ProgressCurrent = 0;
-            }
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                try
-                {
-                    Info = ProgressCurrent.ToString() + " / " + ProgressBarMax.ToString() + "  -  " + filename;
-                }
-                catch { }
-            });
+                if (!IsFinished && !CancellationPending) update();
+            }, DispatcherPriority.Background);
         }
 
-        private async void compressionCallback(string filename, int maxFiles)
+        private void multiuploaderCallback(string text, int currentPart, int maxParts) => PostProgress(() =>
         {
-            if (filename != string.Empty)
-            {
-                ProgressCurrent++;
-            }
-            else
-            {
-                ProgressCurrent = 0;
-            }
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                try
-                {
-                    ProgressBarMax = maxFiles;
-                    Info = ProgressCurrent.ToString() + " / " + ProgressBarMax.ToString() + "  -  " + filename;
-                }
-                catch { }
-            });
+            ProgressBarMax = maxParts;
+            ProgressCurrent = currentPart;
+            Info = text;
+        });
+
+        private void sevenZipCallback(int percentage) => PostProgress(() => ProgressCurrent = percentage);
+        private void deCompressionCallback(int progress) => sevenZipCallback(progress);
+        private void copyCallback(string filename) => PostProgress(() => ReportFileProgress(filename));
+        private void compressionCallback(string filename, int maxFiles) => PostProgress(() =>
+        {
+            ProgressBarMax = maxFiles;
+            ReportFileProgress(filename);
+        });
+        private void extractCallback(string filename, int _, int maxFiles) => compressionCallback(filename, maxFiles);
+
+        private void AdvanceTaskProgress()
+        {
+            ProgressCurrent++;
+            Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
         }
 
-        private async void extractCallback(string filename, int _, int maxFiles)
+        private void ReportFileProgress(string filename)
         {
-            if (filename != string.Empty)
-            {
-                ProgressCurrent++;
-            }
-            else
-            {
-                ProgressCurrent = 0;
-            }
-            await Dispatcher.UIThread.InvokeAsync(() => {
-                try
-                {
-                    ProgressBarMax = maxFiles;
-                    Info = ProgressCurrent.ToString() + " / " + ProgressBarMax.ToString() + "  -  " + filename;
-                }
-                catch { }
-            });
+            ProgressCurrent = filename.Length == 0 ? 0 : ProgressCurrent + 1;
+            Info = $"{ProgressCurrent} / {ProgressBarMax}  -  {filename}";
         }
 
-        private void deCompressionCallback(int progress)
-        {
-            Dispatcher.UIThread.InvokeAsync(() => {
-                ProgressCurrent = progress;
-            });
-        }
+        internal void CompleteTaskSuccess() => SetOutcome(Outcome.Completed);
 
-        /* Button Commands */
-        private bool CompleteTaskCancellation()
+        internal bool CompleteTaskCancellation(string message = "Task Cancelled")
         {
-            IsCompleted = false;
-            IsCancelled = true;
-            CancelButtonVisible = false;
-            Info = "Task Cancelled";
+            Info = message;
+            SetOutcome(Outcome.Cancelled);
             return false;
         }
 
-        private static async Task<bool> WaitForInstallWorkersAsync(Task workers)
+        internal bool CompleteTaskFailure(string message)
         {
-            // Wait for every worker to release its files before cleaning up the installation.
-            await workers.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (workers.IsCanceled) return false;
-            await workers.ConfigureAwait(false);
-            return true;
+            Info = message;
+            SetOutcome(Outcome.Failed);
+            return false;
+        }
+
+        private void SetOutcome(Outcome value)
+        {
+            outcome = value;
+            CancelButtonVisible = false;
+            CancellationPending = false;
+            OnPropertyChanged(nameof(IsCompleted));
+            OnPropertyChanged(nameof(IsCancelled));
+            OnPropertyChanged(nameof(IsFailed));
+            OnPropertyChanged(nameof(IsFinished));
+            OnPropertyChanged(nameof(Status));
+            OnPropertyChanged(nameof(HasProgress));
+            OnPropertyChanged(nameof(ShowDownloadActions));
+            OnPropertyChanged(nameof(CanPauseDownload));
+            OnPropertyChanged(nameof(CanResumeDownload));
+            OnPropertyChanged(nameof(HasCurrentMirror));
+        }
+
+        internal bool CompleteTaskFailure(Exception error, string operation)
+        {
+            Log.Add(Log.LogSeverity.Error, operation, error.ToString());
+            return CompleteTaskFailure(TaskError.Describe(error));
+        }
+
+        internal static void RequestCancellation(CancellationTokenSource? source)
+        {
+            try
+            {
+                source?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // A directly invoked operation can finish while its cancellation button is still visible.
+            }
+            catch (AggregateException error)
+            {
+                Log.Add(Log.LogSeverity.Error, nameof(RequestCancellation), error);
+            }
         }
 
         public void CancelTaskCommand()
         {
-            if (!IsCompleted && !IsCancelled)
-            {
-                cancellationTokenSource?.Cancel();
-                IsCancelled = true;
-            }
+            var cancellation = ExecutionCancellation ?? cancellationTokenSource;
+            if (IsFinished || CancellationPending || cancellation == null) return;
+
+            CancellationPending = true;
+            CancelButtonVisible = false;
+            RequestCancellation(cancellation);
         }
 
         internal void PauseDownloadCommand()
@@ -341,8 +188,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal void RestartDownloadCommand()
         {
             restartDownload = true;
-            pauseDownload = false;
-            ResumeButtonVisible = false;
+            ResumeDownloadCommand();
+            RequestCancellation(restartCancellation);
         }
     }
 }

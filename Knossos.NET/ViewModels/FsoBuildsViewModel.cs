@@ -176,7 +176,8 @@ namespace Knossos.NET.ViewModels
             var item = FindRelease(mod);
             if (item == null)
             {
-                item = AddBuild(new FsoBuild(mod));
+                // This release is also the manifest passed to the installer.
+                item = AddBuild(new FsoBuild(mod), clearUnusedData: false);
                 RefreshVisibleItems();
             }
             return await item.DownloadBuildExternalAsync(mod, reportError: reportError, operation: operation);
@@ -206,13 +207,13 @@ namespace Knossos.NET.ViewModels
             RefreshVisibleItems();
         }
 
-        private FsoBuildItemViewModel AddBuild(FsoBuild build)
+        private FsoBuildItemViewModel AddBuild(FsoBuild build, bool clearUnusedData = true)
         {
             var items = GetItems(build.stability);
             var item = new FsoBuildItemViewModel(build) { HasWriteAccess = editableIds.Contains(build.id) };
             var next = items.FirstOrDefault(existing => string.CompareOrdinal(existing.Date, build.date) < 0);
             items.Insert(next == null ? items.Count : items.IndexOf(next), item);
-            if (build.modData is { isPrivate: false, devMode: false } data) data.ClearUnusedData();
+            if (clearUnusedData && build.modData is { isPrivate: false, devMode: false } data) data.ClearUnusedData();
             return item;
         }
 

@@ -1,32 +1,29 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             xmlns:v="using:Knossos.NET.Views.Templates.Tasks"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             xmlns:tasks="using:Knossos.NET.ViewModels.Templates.Tasks"
              x:Class="Knossos.NET.Views.TaskView"
-			 xmlns:v="using:Knossos.NET.Views.Templates.Tasks"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 Background="{StaticResource BackgroundColorPrimary}"
-			 x:DataType="vm:TaskViewModel">
+             x:DataType="vm:TaskViewModel"
+             Classes="Futuristic"
+             Background="{DynamicResource FuturisticBackdrop}">
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="tasks:TaskItemViewModel">
+            <v:TaskItemView/>
+        </DataTemplate>
+    </UserControl.DataTemplates>
 
-	<Design.DataContext>
-		<vm:TaskViewModel/>
-	</Design.DataContext>
-
-	<Grid Margin="5">
-		<ScrollViewer VerticalAlignment="Stretch" HorizontalAlignment="Stretch" HorizontalScrollBarVisibility="Auto"  AllowAutoHide="False">
-			<Grid RowDefinitions="Auto,*" HorizontalAlignment="Stretch">
-				<Button IsVisible="{Binding ButtonsVisible}" HorizontalAlignment="Left" Grid.Row="0" Margin="5" Command="{Binding CleanCommand}" ToolTip.Tip="Clean completed or cancelled tasks">
-					<Image Width="30" Height="30" Source="avares://Knossos.NET/Assets/general/clean.png"/>
-				</Button>
-				<ListBox Margin="0,5,0,0" Grid.Row="1" VerticalAlignment="Top" ItemsSource="{Binding TaskList}">
-					<ListBox.ItemTemplate>
-						<DataTemplate>
-							<v:TaskItemView BorderBrush="White" BorderThickness="1" Content="{Binding}"/>
-						</DataTemplate>
-					</ListBox.ItemTemplate>
-				</ListBox>
-			</Grid>
-		</ScrollViewer>
-	</Grid>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8" Spacing="8">
+            <Button IsVisible="{Binding ButtonsVisible}" Command="{Binding CleanCommand}"
+                    HorizontalAlignment="Left" Content="Clear finished tasks"/>
+            <ItemsControl ItemsSource="{Binding TaskList}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="8"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

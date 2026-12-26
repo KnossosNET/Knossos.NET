@@ -30,32 +30,25 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
             try
             {
-                await Dispatcher.UIThread.InvokeAsync(() => TaskRoot.Add(this));
-                while (tasks.taskQueue.Count > 0 && tasks.taskQueue.Peek() != this)
-                    await Task.Delay(1000, token);
-
-                token.ThrowIfCancellationRequested();
-                var (damaged, checkedFiles, unknownFiles) = await Task.Run(() => CheckFilesAsync(mod, token), token);
+                if (!await WaitForQueueAsync(token)) return CompleteTaskCancellation();
+                var (damaged, checkedFiles, unknownFiles) = await Task.Run(() => CheckFilesAsync(mod, token));
                 if (token.IsCancellationRequested) return CompleteTaskCancellation();
                 if (checkedFiles == 0)
                 {
-                    Info = "No SHA-256 checksums are available for this installation.";
-                    IsCompleted = true;
-                    return false;
+                    return CompleteTaskFailure("No SHA-256 checksums are available for this installation.");
                 }
 
                 if (damaged.Count == 0)
                 {
                     Info = "Passed · " + checkedFiles + " files checked" + UnknownFilesHint(unknownFiles);
-                    IsCompleted = true;
+                    CompleteTaskSuccess();
                     return true;
                 }
 
                 var repairable = damaged.All(pkg => pkg.files is { Length: > 0 } files && files.All(file => file.urls?.Length > 0));
                 if (!repairable || mod.devMode || mod.modSource == ModSource.local)
                 {
-                    Info = damaged.Count + " packages failed verification. Automatic repair is unavailable.";
-                    IsCancelled = true;
+                    CompleteTaskFailure(damaged.Count + " packages failed verification. Automatic repair is unavailable.");
                     if (reportError != null)
                         await Dispatcher.UIThread.InvokeAsync(() => reportError(Info));
                     return false;
@@ -63,8 +56,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                 // The queued repair cannot start until verification releases its own slot.
                 tasks.CompleteQueuedTask(this);
-                IsCompleted = true;
-                CancelButtonVisible = false;
+                CompleteTaskSuccess();
                 Info = damaged.Count + " packages failed verification. Repair queued." + UnknownFilesHint(unknownFiles);
                 var replacement = ModPackageCatalog.Copy(mod);
                 replacement.packages.ForEach(package => package.isSelected = true);
@@ -73,18 +65,22 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 if (!awaitRepairs) return true;
 
                 var repaired = await repair;
-                Info = repaired ? "Damaged packages repaired" + UnknownFilesHint(unknownFiles) : "Repair stopped. See the repair task for details.";
-                return repaired;
+                if (repaired)
+                {
+                    Info = "Damaged packages repaired" + UnknownFilesHint(unknownFiles);
+                    return true;
+                }
+                return token.IsCancellationRequested
+                    ? CompleteTaskCancellation()
+                    : CompleteTaskFailure("Repair stopped. See the repair task for details.");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                Info = "Verification failed";
-                IsCancelled = true;
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.VerifyMod()", ex);
+                CompleteTaskFailure(ex, nameof(VerifyMod));
                 if (reportError != null)
                     await Dispatcher.UIThread.InvokeAsync(() => reportError(ex.Message));
                 return false;
@@ -92,12 +88,12 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             finally
             {
                 CancelButtonVisible = false;
-                tasks.CompleteQueuedTask(this);
             }
         }
 
         private async Task<(List<ModPackage> Damaged, int CheckedFiles, int UnknownFiles)> CheckFilesAsync(Mod mod, CancellationToken token)
         {
+            if (token.IsCancellationRequested) return (new(), 0, 0);
             mod.ReLoadJson();
             var unknown = Directory.EnumerateFiles(mod.fullPath, "*", new EnumerationOptions
             {
@@ -120,7 +116,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 var passed = true;
                 foreach (var file in pkg.filelist ?? Array.Empty<ModFilelist>())
                 {
-                    token.ThrowIfCancellationRequested();
+                    if (token.IsCancellationRequested) return (damaged, checkedFiles, unknown.Count);
                     bool hasHash = file.checksum is { Length: >= 2 } && string.Equals(file.checksum[0], "sha256", StringComparison.OrdinalIgnoreCase);
                     Info = file.filename ?? "Checking file list";
                     ProgressCurrent++;

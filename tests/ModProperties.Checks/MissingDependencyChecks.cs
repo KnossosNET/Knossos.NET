@@ -1,4 +1,5 @@
 using Knossos.NET;
+using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
@@ -9,6 +10,7 @@ static partial class Program
     {
         var settings = Knossos.NET.Knossos.globalSettings;
         var previousBuilds = FsoBuildsViewModel.Instance;
+        var previousActivity = AndroidHelper.UpdateTaskActivity;
         var library = Directory.CreateDirectory(Path.Combine(output, "missing-dependency-library")).FullName;
         Knossos.NET.Knossos.globalSettings = new() { basePath = library, modCompression = CompressionSettings.Disabled };
         try
@@ -60,6 +62,8 @@ static partial class Program
                 edge.Node.Mod.id == dependencyId && edge.Node.Mod.version == "1.4.10" && edge.Node.Installed == null),
                 "Apply Changes detects the missing pinned dependency on the initial plan");
             Check(builds.StableItems.Count == 0, "the planned FSO build has no item in the Engine tab yet");
+            var backgroundActivity = new List<bool>();
+            AndroidHelper.UpdateTaskActivity = backgroundActivity.Add;
             Pump(versions.ApplyCommand.ExecuteAsync(null));
 
             var installed = Knossos.NET.Knossos.GetInstalledMod(dependencyId, "1.4.10");
@@ -68,9 +72,12 @@ static partial class Program
                 "the first Apply installs the requested version without package toggles and retains the newer version");
             Check(builds.StableItems.Any(item => item.CompareIdAndVersionToMod(engine) && item.IsInstalled),
                 "the successfully installed FSO build appears in Engine");
+            Check(backgroundActivity.Count >= 2 && !backgroundActivity[^1] && backgroundActivity.Take(backgroundActivity.Count - 1).All(active => active),
+                "one Apply request keeps background execution active across engine and mod installations");
         }
         finally
         {
+            AndroidHelper.UpdateTaskActivity = previousActivity;
             FsoBuildsViewModel.Instance = previousBuilds;
             Knossos.NET.Knossos.globalSettings = settings;
         }
