@@ -12,7 +12,6 @@ namespace Knossos.NET.Classes.Tasks
             tasks.RunTaskAsync("Example task", queued: true, async (item, cancellation) =>
             {
                 var token = cancellation.Token;
-                if (!await item.WaitForQueueAsync(token)) return item.CompleteTaskCancellation();
                 item.ProgressBarMax = 1;
                 item.Info = "Running example";
                 await step(token);
@@ -20,7 +19,7 @@ namespace Knossos.NET.Classes.Tasks
 
                 item.ProgressCurrent = 1;
                 item.Info = "Example finished";
-                return true;
+                return item.CompleteTaskSuccess();
             }, result => result, false);
     }
 }

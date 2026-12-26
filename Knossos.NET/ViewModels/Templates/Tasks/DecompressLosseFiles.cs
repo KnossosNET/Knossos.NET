@@ -39,7 +39,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         CancellationToken = cancellationTokenSource.Token
                     }, (file, token) =>
                     {
-                        Info = "Processing " + Path.GetFileName(file);
+                        PostProgress(() => Info = "Processing " + Path.GetFileName(file));
                         var destination = file[..^".lz41".Length];
                         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
                         try

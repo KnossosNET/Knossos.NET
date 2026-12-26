@@ -21,16 +21,12 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             cancellationTokenSource = cancelSource;
             var token = cancelSource.Token;
             var tasks = TaskViewModel.Instance!;
-            installID = mod.id;
-            installVersion = mod.version;
             Name = "Verifying " + mod;
             ShowProgressText = false;
             CancelButtonVisible = true;
-            Info = "In Queue";
 
             try
             {
-                if (!await WaitForQueueAsync(token)) return CompleteTaskCancellation();
                 var (damaged, checkedFiles, unknownFiles) = await Task.Run(() => CheckFilesAsync(mod, token));
                 if (token.IsCancellationRequested) return CompleteTaskCancellation();
                 if (checkedFiles == 0)

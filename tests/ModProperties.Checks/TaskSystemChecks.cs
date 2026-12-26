@@ -9,6 +9,7 @@ using Knossos.NET.Views;
 using Knossos.NET.Views.Templates.Tasks;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 
@@ -30,8 +31,14 @@ static partial class Program
 
         var interrupted = ExampleTask.RunAsync(tasks, _ => throw new TaskCanceledException());
         Pump(interrupted);
-        Check(!interrupted.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false } item && item.Info.Contains("timed out"),
+        Check(!interrupted.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false } item && item.Info.Contains("interrupted"),
             "an unrelated cancellation exception is reported as a failure");
+
+        Check(TaskError.Describe(new TaskCanceledException("HTTP timeout", new TimeoutException())).Contains("timed out") &&
+            TaskError.Describe(new HttpRequestException(null, null, HttpStatusCode.Forbidden)).Contains("denied access") &&
+            TaskError.Describe(new HttpRequestException(null, null, HttpStatusCode.NotFound)).Contains("not found") &&
+            TaskError.Describe(new HttpRequestException(null, null, HttpStatusCode.ServiceUnavailable)).Contains("HTTP 503"),
+            "timeouts, missing files, authorization and server errors give different task details");
 
         using (var cancelled = new CancellationTokenSource())
         {
@@ -61,12 +68,18 @@ static partial class Program
         host.Show();
         Pump();
 
-        var cancelledWhileQueued = ExampleTask.RunAsync(tasks, _ => throw new InvalidOperationException("Queued work should not start."));
+        var invokedWhileQueued = false;
+        var cancelledWhileQueued = tasks.RunTaskAsync("Queued task", queued: true, (_, _) =>
+        {
+            invokedWhileQueued = true;
+            return Task.FromResult(true);
+        }, result => result, false, install: ("queued-mod", "1.0.0"));
         var queuedItem = tasks.TaskList[^1];
         var next = ExampleTask.RunAsync(tasks, _ => Task.CompletedTask);
-        queuedItem.CancelTaskCommand();
+        Check(queuedItem.IsQueued && queuedItem.Detail == "In Queue", "the runner holds a task before entering its body");
+        tasks.CancelAllInstallTaskWithID("queued-mod", "1.0.0");
         Pump(cancelledWhileQueued);
-        Check(!cancelledWhileQueued.Result && queuedItem is { IsCancelled: true, IsFailed: false } &&
+        Check(!cancelledWhileQueued.Result && !invokedWhileQueued && queuedItem is { IsCancelled: true, IsFailed: false, Detail.Length: 0 } &&
             tasks.QueuedTasks.SequenceEqual(new[] { runningItem, tasks.TaskList[^1] }) && !next.IsCompleted,
             "cancelling a queued task removes only its own reservation");
 
@@ -87,15 +100,29 @@ static partial class Program
         using (var first = new ModInstallOperation(_ => { }))
         using (var second = new ModInstallOperation(_ => { }))
         {
-            Check(tasks.IsSafeState() && tasks.HasBackgroundWork,
-                "Android background work stays active between task rows");
+            Check(tasks.QueuedTasks.Count == 0 && !tasks.IsSafeState() && tasks.HasBackgroundWork,
+                "Android background work and library guards stay active between task rows");
+            var startedInOperation = new TaskCompletionSource();
+            var cleanupCount = 0;
+            var operationWork = tasks.RunTaskAsync("Operation work", queued: true, async (_, cancellation) =>
+            {
+                startedInOperation.SetResult();
+                try { await Task.Delay(Timeout.Infinite, cancellation.Token); }
+                finally { cleanupCount++; }
+                return true;
+            }, result => result, false, operation: first);
+            Pump(startedInOperation.Task);
             tasks.CancelAllRunningTasks();
+            tasks.CancelAllRunningTasks();
+            Pump(operationWork);
+            Check(!operationWork.Result && tasks.TaskList[^1].IsCancelled && cleanupCount == 1 && tasks.QueuedTasks.Count == 0,
+                "cancelling the task and its operation only runs the worker cleanup once");
             Check(first.Token.IsCancellationRequested && second.Token.IsCancellationRequested && tasks.HasBackgroundWork,
                 "cancelling all tasks reaches operations between rows and keeps them active until cleanup");
             first.Dispose();
             Check(tasks.HasBackgroundWork, "finishing one operation keeps background work active for the other");
         }
-        Check(!tasks.HasBackgroundWork, "finishing the last operation releases background execution");
+        Check(!tasks.HasBackgroundWork && tasks.IsSafeState(), "finishing the last operation releases background execution and guards");
 
         var extractFolder = Directory.CreateDirectory(Path.Combine(output, "task-extraction")).FullName;
         var archive = Path.Combine(output, "test-archive.zip");

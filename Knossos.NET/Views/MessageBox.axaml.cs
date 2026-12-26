@@ -90,7 +90,7 @@ namespace Knossos.NET.Views
         }
 
         /// <summary>Displays an informational dialog on the UI thread without waiting for dismissal.</summary>
-        internal static void Notify(Window? parent, string text, string title)
+        public static void Notify(Window? parent, string text, string title)
         {
             try
             {

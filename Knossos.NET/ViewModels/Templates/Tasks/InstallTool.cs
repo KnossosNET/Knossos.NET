@@ -10,7 +10,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
-        public async Task<bool> InstallTool(Tool tool, Tool? updateFrom, Action<bool> finishedCallback, CancellationTokenSource? cancelSource = null)
+        public async Task<bool> InstallTool(Tool tool, Tool? updateFrom, CancellationTokenSource? cancelSource = null)
         {
             using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
@@ -30,9 +30,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     }
 
                     cancellationTokenSource = cancelSource ?? ownedCancellation!;
-
-                    Info = "In Queue";
-                    if (!await WaitForQueueAsync(cancellationTokenSource.Token)) return CompleteTaskCancellation();
 
                     var libPath = Knossos.GetKnossosLibraryPath();
 
@@ -157,11 +154,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             catch (Exception ex)
             {
                 return CompleteTaskFailure(ex, nameof(InstallTool));
-            }
-            finally
-            {
-                CancelButtonVisible = false;
-                await Dispatcher.UIThread.InvokeAsync(() => finishedCallback(true));
             }
         }
     }

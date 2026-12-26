@@ -106,7 +106,7 @@ static partial class Program
             var cancelled = ChangeCompression(owner, CompressionScope.Active);
             Pump();
             var activeTask = owner.Versions.ActiveTask;
-            Check(activeTask?.Info == "In Queue" && owner.Versions.IsApplying, "Local Files adds compression to the shared task queue");
+            Check(activeTask?.IsQueued == true && owner.Versions.IsApplying, "Local Files adds compression to the shared task queue");
             firstView.Close();
             Pump();
             var reopened = new ModPropertiesView();
@@ -190,7 +190,7 @@ static partial class Program
                 Pump(cancelledConversion);
                 var parent = taskList[^1];
                 Check(!cancelledConversion.Result && parent is { IsCancelled: true, IsFailed: false } &&
-                    parent.TaskList.Single() is { IsCancelled: true, IsFailed: false } && tasks.IsSafeState() &&
+                    parent.TaskList.Single() is { IsCancelled: true, IsFailed: false } && tasks.QueuedTasks.Count == 0 &&
                     active.modSettings.isCompressed && File.Exists(loose) && File.Exists(archive),
                     "cancelling at the start of loose-file decompression preserves the installed files");
                 Check(exceptions.Observed == null, "decompression returns cancellation to its parent without throwing: " + exceptions.Observed);
@@ -234,7 +234,7 @@ static partial class Program
             tasks.EnqueueTask(blocker);
             var queued = ChangeCompression(resumed, CompressionScope.Active);
             Pump();
-            Check(resumed.Versions.ActiveTask?.Info == "In Queue", "compression waits for its queue slot before converting files");
+            Check(resumed.Versions.ActiveTask?.IsQueued == true, "compression waits for its queue slot before converting files");
             active.modSettings.Load(active.fullPath);
             active.modSettings.isCompressed = true;
             active.modSettings.Save();

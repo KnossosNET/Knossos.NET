@@ -18,21 +18,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             var token = cancellation.Token;
             TaskIsSet = true;
             cancellationTokenSource = cancellation;
-            installID = requested[0].id;
-            installVersion = requested.Count == 1 ? requested[0].version : null;
             Name = requested.Count == 1 ? $"Move {requested[0]}" : $"Move all versions of {requested[0].title}";
 
             Tooltip = library;
             CancelButtonVisible = true;
             ProgressBarMax = requested.Count;
-            Info = "In queue";
             int completed = 0;
 
             bool CancelMove() => CompleteTaskCancellation(completed == 0 ? "Move cancelled" : $"Move cancelled after {completed} of {requested.Count} versions");
 
             try
             {
-                if (!await WaitForQueueAsync(token)) return CancelMove();
                 var libraries = Knossos.GetLibraryPaths();
                 var moves = requested.Select(mod => Knossos.GetInstalledMod(mod.id, mod.version)
                     ?? throw new IOException($"{mod} is no longer installed."))

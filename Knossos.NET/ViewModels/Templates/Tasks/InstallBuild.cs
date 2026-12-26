@@ -107,8 +107,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 if (!TaskIsSet)
                 {
                     TaskIsSet = true;
-                    installID = build.id;
-                    installVersion = build.version;
                     cancellationTokenSource = cancellation;
                     CancelButtonVisible = true;
 
@@ -117,10 +115,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         Name = "Modifying " + build.ToString();
 
                     ShowProgressText = false;
-                    Info = "In Queue";
-
-                    //Wait in Queue
-                    if (!await WaitForQueueAsync(token)) return CompleteBuildCancellation();
                     // Recheck when this request reaches the head of the queue.
                     var existing = Knossos.GetInstalledBuild(build.id, build.version);
                     if (modifyPkgs == null && existing?.IsValidBuild() == true &&
@@ -341,7 +335,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 file.dest = string.Empty;
                             }
 
-                            Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                             if (string.IsNullOrEmpty(file.filename) || !KnUtils.IsSubPath(modPath, file.filename))
                             {
                                 throw new InvalidDataException($"Invalid archive name in the engine manifest: '{file.filename}'.");

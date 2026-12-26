@@ -693,7 +693,7 @@ static partial class Program
         explicitInstalled.modSettings.SetInitialFilePath(explicitInstalled.fullPath);
         explicitInstalled.modSettings.isCompressed = true; explicitInstalled.modSettings.Save();
         tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(compressedVerify);
-        Check(!compressedVerify.Result && tasks.IsSafeState() && tasks.QueuedTasks.Count == 0,
+        Check(!compressedVerify.Result && tasks.QueuedTasks.Count == 0,
             "verification without recorded hashes leaves no unfinished task blocking the queue");
 
     }
@@ -768,7 +768,7 @@ static partial class Program
             var firstInstall = tasks.InstallModAsync(Copy(request), operation: first); Pump();
             var secondInstall = tasks.InstallModAsync(Copy(request), operation: second); Pump();
             Check(firstTask != null && secondTask != null && !ReferenceEquals(firstTask, secondTask) &&
-                firstTask.Name.StartsWith("Downloading") && secondTask.Info == "In Queue",
+                firstTask.Name.StartsWith("Downloading") && secondTask.IsQueued,
                 "engine installs without a tab report live tasks to their own Properties operations");
             firstTask!.ProgressBarMax = 100; firstTask.ProgressCurrent = 41;
             Check(firstTask.ProgressCurrent == 41 && secondTask!.ProgressCurrent == 0,
@@ -778,7 +778,7 @@ static partial class Program
                 tasks.QueuedTasks[0] == blocker && tasks.QueuedTasks.Count == 2,
                 "cancelling a hidden-tab engine request stops only that operation and removes its queued task");
             tasks.CompleteQueuedTask(tasks.QueuedTasks[0]); Pump(secondInstall);
-            Check(secondInstall.Result && secondTask!.Info == "Already installed" && tasks.QueuedTasks.Count == 0 && tasks.IsSafeState(),
+            Check(secondInstall.Result && secondTask!.Info == "Already installed" && tasks.QueuedTasks.Count == 0,
                 "another hidden-tab request finishes after cancellation without an orphaned queue entry");
 
             package = Pkg("unsupported", "required");
@@ -791,7 +791,7 @@ static partial class Program
             var failure = tasks.InstallModAsync(incompatible, reportError: message => error = message, operation: failedOperation);
             Pump(failure);
             Check(!failure.Result && !string.IsNullOrWhiteSpace(error) && failedTask is { IsFailed: true, IsCancelled: false } &&
-                tasks.QueuedTasks.Count == 0 && tasks.IsSafeState(),
+                tasks.QueuedTasks.Count == 0,
                 "hidden-tab engine failure reaches the Properties error callback and releases the queue");
         }
         finally { FsoBuildsViewModel.Instance = previousBuilds; }

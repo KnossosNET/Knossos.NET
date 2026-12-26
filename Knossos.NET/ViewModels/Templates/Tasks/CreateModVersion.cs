@@ -31,8 +31,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     var newDir = parentDir!.FullName + Path.DirectorySeparatorChar + oldMod.id + "-" + newVersion;
 
                     cancellationTokenSource = cancelSource ?? ownedCancellation!;
-                    Info = "In Queue";
-                    if (!await WaitForQueueAsync(cancellationTokenSource.Token)) return CompleteTaskCancellation();
 
                     ProgressBarMax = Directory.GetFiles(currentDir.FullName, "*", SearchOption.AllDirectories).Length;
 

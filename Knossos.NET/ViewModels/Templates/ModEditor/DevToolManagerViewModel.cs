@@ -78,9 +78,9 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
 
             internal async void Update()
             {
+                if (repo == null) return;
                 DisableButtons = true;
-                if(repo != null)
-                    await TaskViewModel.Instance!.DownloadTool(repo, Tool, Callback);
+                RefreshInstallState(await TaskViewModel.Instance!.DownloadTool(repo, Tool));
             }
 
             internal void Delete()
@@ -105,7 +105,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             internal async void Install()
             {
                 DisableButtons = true;
-                await TaskViewModel.Instance!.DownloadTool(Tool,null,Callback);
+                RefreshInstallState(await TaskViewModel.Instance!.DownloadTool(Tool, null));
                 toolMgr?.SortTools();
             }
 
@@ -128,10 +128,10 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 _= Tool.Open();
             }
 
-            internal void Callback(bool _)
+            private void RefreshInstallState(bool installed)
             {
                 DisableButtons = false;
-                if (UpdateAvailable)
+                if (installed && UpdateAvailable)
                 {
                     UpdateAvailable = false;
                     UpdateTooltip = "";

@@ -25,11 +25,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ShowProgressText = false;
                     ProgressBarMin = 0;
                     ProgressCurrent = 0;
-                    Info = "In Queue";
 
                     cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    if (!await WaitForQueueAsync(cancellationTokenSource.Token)) return CompleteTaskCancellation();
                     mod = Knossos.GetInstalledMod(mod.id, mod.version) ?? mod;
                     mod.modSettings.Load(mod.fullPath);
                     if (onlyIfNeeded)

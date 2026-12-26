@@ -318,7 +318,7 @@ static partial class Program
             download.Resume.TrySetResult(false);
             Pump(pending);
 
-            Check(!pending.Result && task.IsCancelled && !task.CancelButtonVisible && task.Info == "Task Cancelled" &&
+            Check(!pending.Result && task.IsCancelled && !task.CancelButtonVisible && task.Detail.Length == 0 &&
                   !row.IsDownloading && tasks.IsSafeState(), "cancelling an active engine download releases the card and task queue");
             task.CancelTaskCommand();
             Check(exceptions.Observed == null, "an engine download can report cancellation without throwing from the task code");
@@ -377,7 +377,7 @@ static partial class Program
             download.Resume.TrySetResult(false);
             Pump(installing);
 
-            Check(!installing.Result && task.IsCancelled && tasks.IsSafeState() && !Directory.Exists(destination) &&
+            Check(!installing.Result && task.IsCancelled && tasks.QueuedTasks.Count == 0 && !Directory.Exists(destination) &&
                   Knossos.NET.Knossos.GetInstalledMod(release.id, release.version) == null,
                 "cancelling a mod download leaves the queue and installation directory clean");
             task.CancelTaskCommand();
@@ -401,7 +401,7 @@ static partial class Program
             Pump(cancellingExtraction);
             Check(!cancellingExtraction.Result && extractionParent is { IsCancelled: true, IsFailed: false } &&
                   extractionChild is { IsCancelled: true, IsFailed: false } && !extractionErrorReported &&
-                  exceptions.Observed == null && tasks.IsSafeState() && !Directory.Exists(destination),
+                  exceptions.Observed == null && tasks.QueuedTasks.Count == 0 && !Directory.Exists(destination),
                 "cancelling as mod extraction starts cleans up and releases the queue without reporting a failure");
 
             var retry = tasks.InstallModAsync(Request(), libraryPath: library, reportError: _ => { });
@@ -477,7 +477,7 @@ static partial class Program
             operation.Cancel();
             download.Resume.TrySetResult(false);
             Pump(installing);
-            Check(!installing.Result && error == null && exceptions.Observed == null && OriginalIsIntact() && StagingIsClean() && tasks.IsSafeState(),
+            Check(!installing.Result && error == null && exceptions.Observed == null && OriginalIsIntact() && StagingIsClean() && tasks.QueuedTasks.Count == 0,
                 "cancelling a staged mod update preserves files, metadata and settings and releases the queue");
 
             var userData = "user data";
@@ -500,7 +500,7 @@ static partial class Program
                     : "staging preserves an independent copy when hardlinks are unavailable or disabled");
                 download.Resume.TrySetResult(true);
                 Pump(conflicting);
-                Check(!conflicting.Result && error?.Contains("user.tbl", StringComparison.Ordinal) == true && OriginalIsIntact() && StagingIsClean() && tasks.IsSafeState(),
+                Check(!conflicting.Result && error?.Contains("user.tbl", StringComparison.Ordinal) == true && OriginalIsIntact() && StagingIsClean() && tasks.QueuedTasks.Count == 0,
                     "an external edit aborts the mod update without overwriting linked files or discarding an existing archive");
             }
 

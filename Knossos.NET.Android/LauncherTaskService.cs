@@ -6,6 +6,7 @@ using Knossos.NET.ViewModels;
 
 namespace Knossos.NET.Android;
 
+/// <summary>Runs launcher tasks in the foreground. All lifecycle and task activity callbacks run on the main thread.</summary>
 [Service(Exported = false, ForegroundServiceType = ForegroundService.TypeDataSync)]
 public sealed class LauncherTaskService : Service
 {
@@ -14,9 +15,15 @@ public sealed class LauncherTaskService : Service
     private static LauncherTaskService? current;
     private static bool hasWork;
     private static bool startRequested;
+    private static bool timedOut;
     private PowerManager.WakeLock? wakeLock;
 
-    // Both the Avalonia task list and Android service lifecycle are driven by the main thread.
+    internal static void Resume(bool active)
+    {
+        timedOut = false;
+        Update(active);
+    }
+
     internal static void Update(bool active)
     {
         hasWork = active;
@@ -25,7 +32,7 @@ public sealed class LauncherTaskService : Service
             current?.Stop();
             return;
         }
-        if (startRequested) return;
+        if (startRequested || timedOut) return;
 
         try
         {
@@ -71,10 +78,15 @@ public sealed class LauncherTaskService : Service
 
             if (hasWork)
             {
+                // Foreground services do not keep the CPU awake. The launcher uses its own
+                // HTTP and file workers, including extraction and compression with the display off.
                 using var power = (PowerManager)GetSystemService(PowerService)!;
                 wakeLock ??= power.NewWakeLock(WakeLockFlags.Partial, "Knossos.NET:LauncherTasks");
                 if (wakeLock?.IsHeld == false)
                     wakeLock.Acquire((long)TimeSpan.FromHours(6).TotalMilliseconds);
+                startRequested = true;
+                // Android can restore the service after a system reclaim. A new launcher process has no live tasks.
+                return StartCommandResult.Sticky;
             }
             else
             {
@@ -93,6 +105,7 @@ public sealed class LauncherTaskService : Service
 
     public override void OnTimeout(int startId, ForegroundService fgsType)
     {
+        timedOut = true;
         Stop();
         var tasks = TaskViewModel.Instance;
         tasks?.CancelAllRunningTasks();

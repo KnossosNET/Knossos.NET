@@ -27,15 +27,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     CancelButtonVisible = true;
                     IsTextTask = false;
                     IsFileDownloadTask = false;
-                    Info = "In Queue";
                     Name = "Uploading " + mod.ToString();
 
                     cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    //Wait in Queue
                     var cancellation = cancellationTokenSource.Token;
-                    if (!await WaitForQueueAsync(cancellation)) return CompleteTaskCancellation();
-                    Info = "";
                     // Capture existing local manifests before Advanced upload substitutes packages.
                     var localArchives = advData?.Any(package => !package.Upload) == true
                         ? UploadArchiveSizes.FindLocalArchives(mod) : null;

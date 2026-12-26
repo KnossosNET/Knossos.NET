@@ -15,6 +15,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         [ObservableProperty] internal bool cancelButtonVisible;
         [ObservableProperty] internal string? tooltip;
         [ObservableProperty, NotifyPropertyChangedFor(nameof(Detail))] internal string info = string.Empty;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Detail))] internal bool isQueued;
         [ObservableProperty] internal float progressBarMin;
         [ObservableProperty, NotifyPropertyChangedFor(nameof(HasProgress))] internal float progressBarMax;
         [ObservableProperty] internal float progressCurrent;
@@ -30,7 +31,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal bool resumeButtonVisible;
 
         internal bool HasCurrentMirror => ShowDownloadActions && CurrentMirror.Length != 0;
-        internal string Detail => Info == "Task Cancelled" ? string.Empty : Info;
+        internal string Detail => IsQueued ? "In Queue" : Info;
         private enum Outcome { Pending, Completed, Cancelled, Failed }
 
         private Outcome outcome;
@@ -66,8 +67,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
         private CancellationTokenSource? cancellationTokenSource;
         internal CancellationTokenSource? ExecutionCancellation { get; set; }
-        public string? installID;
-        public string? installVersion;
+        internal string? InstallId { get; init; }
+        internal string? InstallVersion { get; init; }
         private volatile bool restartDownload;
         private volatile bool pauseDownload;
 
@@ -96,9 +97,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         });
         private void extractCallback(string filename, int _, int maxFiles) => compressionCallback(filename, maxFiles);
 
-        private void AdvanceTaskProgress()
+        private void AdvanceTaskProgress() => AdvanceTaskProgress(1);
+
+        private void AdvanceTaskProgress(int steps)
         {
-            ProgressCurrent++;
+            ProgressCurrent += steps;
             Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
         }
 
@@ -108,9 +111,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             Info = $"{ProgressCurrent} / {ProgressBarMax}  -  {filename}";
         }
 
-        internal void CompleteTaskSuccess() => SetOutcome(Outcome.Completed);
+        internal bool CompleteTaskSuccess()
+        {
+            SetOutcome(Outcome.Completed);
+            return true;
+        }
 
-        internal bool CompleteTaskCancellation(string message = "Task Cancelled")
+        internal bool CompleteTaskCancellation(string message = "")
         {
             Info = message;
             SetOutcome(Outcome.Cancelled);
@@ -127,6 +134,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         private void SetOutcome(Outcome value)
         {
             outcome = value;
+            IsQueued = false;
             CancelButtonVisible = false;
             CancellationPending = false;
             OnPropertyChanged(nameof(IsCompleted));
