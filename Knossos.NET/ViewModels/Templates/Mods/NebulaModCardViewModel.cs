@@ -1,11 +1,8 @@
-﻿using Avalonia.Platform;
+﻿using System;
 using Avalonia.Media.Imaging;
-using System;
 using Knossos.NET.Classes.Mods;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Views;
-using System.IO;
-using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels.Templates.Mods
 {
@@ -17,38 +14,12 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         /* UI Bindings */
         internal string? Name { get { return modJson != null ? modJson.title : null; } }
         internal string? ModVersion { get { return modJson != null ? modJson.version : null; } }
-        [ObservableProperty]
-        internal Bitmap? tileImage;
+        internal ModArtwork? Artwork => modJson?.tile is { Length: > 0 } tile ? new ModArtwork(modJson.fullPath, tile) : null;
 
-        public bool androidButtonsEnabled = false;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(TileImage))]
+        private Bitmap? thumbnail;
 
-        private Bitmap? tileModBitmap;
-
-        private bool visible = true;
-        /// <summary>
-        /// External property to enable/disable mod card visibility
-        /// </summary>
-        public bool Visible
-        {
-            get { 
-                return visible; 
-            }
-            set {
-                if (visible != value)
-                {
-                    visible = value;
-                    CardVisible = value;
-                    if(CardVisible)
-                    {
-                       _ = LazyReLoadTileImageAsync();
-                    }
-                    else
-                    {
-                        TileImage = MainViewModel.Instance?.placeholderTileImage;
-                    }
-                }
-            }
-        }
+        internal Bitmap? TileImage => Thumbnail ?? MainViewModel.Instance?.placeholderTileImage;
 
         [ObservableProperty, NotifyPropertyChangedFor(nameof(IsInstalling))]
         internal string? installStatus;
@@ -58,9 +29,6 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         [ObservableProperty]
         internal bool canCancelInstall;
 
-        [ObservableProperty]
-        internal bool cardVisible = true;
-
         /* Should only be used by the editor preview */
         public NebulaModCardViewModel()
         {
@@ -68,49 +36,16 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             modJson.title = "default test string very long";
             modJson.version = "1.0.0";
             modJson.id = "test";
-            TileImage = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/NebulaDefault.png")));
+            modJson.tile = "avares://Knossos.NET/Assets/general/NebulaDefault.png";
         }
 
         public NebulaModCardViewModel(Mod modJson)
         {
             modJson.ClearUnusedData();
             this.modJson = modJson;
-            //Moved to load by external call only
-            //LoadImage(modJson.fullPath, modJson.tile);
         }
 
-        /// <summary>
-        /// Calls to load the tile image
-        /// </summary>
-        public async Task LoadImage()
-        {
-            if (TileImage == null && modJson != null)
-            {
-                await LoadImage(modJson.fullPath, modJson.tile);
-            }
-        }
-
-        /// <summary>
-        /// Reloads the tile image to the view at a random time
-        /// after the mod card itseft becomes visible
-        /// </summary>
-        private async Task LazyReLoadTileImageAsync()
-        {
-            await Task.Delay(new Random().Next(200,700));
-            TileImage = tileModBitmap != null? tileModBitmap : MainViewModel.Instance?.placeholderTileImage;
-        }
-
-        /* Button Commands */
         internal void ButtonCommand(object command)
-        {
-            if (KnUtils.IsAndroid && !androidButtonsEnabled)
-            {
-                return;
-            }
-            ButtonCommandRelay(command);
-        }
-
-        internal void ButtonCommandRelay(object command)
         {
             switch ((string)command)
             {
@@ -146,38 +81,6 @@ namespace Knossos.NET.ViewModels.Templates.Mods
                     dialog.DataContext = ModPropertiesViewModel.GetOrCreate(modJson, dialog);
                     await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
                 }
-            }
-        }
-
-        private async Task LoadImage(string modFullPath, string? tileString)
-        {
-            TileImage = MainViewModel.Instance?.placeholderTileImage;
-
-            try
-            {
-                if (!string.IsNullOrEmpty(tileString))
-                {
-                    if (!tileString.ToLower().Contains("http"))
-                    {
-                        tileModBitmap = new Bitmap(modFullPath + Path.DirectorySeparatorChar + tileString);
-                    }
-                    else
-                    {
-                        using (var fs = await KnUtils.GetRemoteResourceStream(tileString).ConfigureAwait(false))
-                        {
-                            if (fs != null)
-                                tileModBitmap = new Bitmap(fs);
-                        }
-                    }
-                    if (tileModBitmap != null)
-                    {
-                        TileImage = tileModBitmap;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Warning, "NebulaModCardViewModel.LoadImage", ex);
             }
         }
 

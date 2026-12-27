@@ -488,8 +488,8 @@
                                         AutomationProperties.Name="Voice"/>
                                     <Grid IsVisible="{Binding EnableTTS}">
                                         <Button Command="{Binding TestVoiceCommand}" IsVisible="{Binding !PlayingTTS}" Margin="10,10,0,0"
-                                            Classes="Quaternary">Test</Button>
-                                        <Button Command="{Binding StopTTS}" IsVisible="{Binding PlayingTTS}" Margin="10,10,0,0" Classes="Cancel">Stop</Button>
+					Classes="accent">Test</Button>
+                                <Button Command="{Binding StopTTS}" IsVisible="{Binding PlayingTTS}" Margin="10,10,0,0">Stop</Button>
                                     </Grid>
                                 </StackPanel>
                                 <Button Command="{Binding OpenGetVoices}" IsVisible="{Binding WindowsOS}" Classes="accent">Get Additional SAPI Voices</Button>

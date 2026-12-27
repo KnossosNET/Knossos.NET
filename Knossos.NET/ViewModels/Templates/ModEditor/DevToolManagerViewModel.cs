@@ -7,7 +7,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
-using Avalonia.Media;
 using System.Net.Http;
 using Avalonia.Threading;
 
@@ -23,8 +22,6 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             [ObservableProperty]
             internal bool shortcutEnabled = KnUtils.IsWindows;
             [ObservableProperty]
-            internal IBrush favoriteColor = Brushes.White;
-            [ObservableProperty]
             internal bool disableButtons = false;
             [ObservableProperty]
             internal bool isInstalled = false;
@@ -35,16 +32,16 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             [ObservableProperty]
             internal bool descriptionExpanded;
             [ObservableProperty]
+            [NotifyPropertyChangedFor(nameof(IsFavorite))]
             public Tool tool;
             public Tool? repo;
             private DevToolManagerViewModel? toolMgr;
+            internal bool IsFavorite => Tool.isFavorite;
 
             public ToolItem(Tool tool, DevToolManagerViewModel? toolMgr) 
             { 
                 this.tool = tool;
                 IsInstalled = tool.isInstalled;
-                if (Tool.isFavorite)
-                    FavoriteColor = Brushes.Yellow;
                 this.toolMgr = toolMgr;
                 if(KnUtils.IsLinux)
                 {
@@ -56,10 +53,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             internal void ToggleFavorite()
             {
                 Tool.isFavorite = !Tool.isFavorite;
-                if (Tool.isFavorite)
-                    FavoriteColor = Brushes.Yellow;
-                else
-                    FavoriteColor = Brushes.White;
+                OnPropertyChanged(nameof(IsFavorite));
                 if (Tool.isInstalled)
                 {
                     Tool.SaveJson();

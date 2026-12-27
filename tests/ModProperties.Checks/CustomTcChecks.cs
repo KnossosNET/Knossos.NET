@@ -305,6 +305,7 @@ static partial class Program
         var homeEntry = new MainViewMenuItem(new CustomHomeViewModel(), "avares://Knossos.NET/Assets/general/menu_home.png", "Home", "Home");
         var view = new MainView();
         var menu = view.FindControl<ListBox>("ButtomList")!;
+        var menuToggle = view.FindControl<Button>("MenuToggle")!;
         var host = new Window { Width = 680, Height = 480, Content = view };
 
         try
@@ -336,6 +337,7 @@ static partial class Program
                     "the task icon and count stay visible when their row is selected");
             }
 
+            Check(menuToggle.TranslatePoint(default, host)?.Y >= 0, "the menu toggle is pinned above the navigation list");
             using var frame = host.CaptureRenderedFrame();
             frame?.Save(Path.Combine(output, "custom-tc-task-menu.png"), PngBitmapEncoderOptions.Default);
         }

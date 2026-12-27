@@ -230,36 +230,36 @@ namespace Knossos.NET.Views
         internal static void ButtonCreation(Action<string, MessageBoxResult, bool, string?, double?> addButtonMethod, MessageBoxButtons buttons)
         {
             if (buttons == MessageBoxButtons.OK || buttons == MessageBoxButtons.OKCancel || buttons == MessageBoxButtons.DetailsOKCancel)
-                addButtonMethod("OK", MessageBoxResult.OK, true, "Accept", null);
+                addButtonMethod("OK", MessageBoxResult.OK, true, "accent", null);
 
             if (buttons == MessageBoxButtons.YesNo || buttons == MessageBoxButtons.YesNoCancel)
             {
-                addButtonMethod("Yes", MessageBoxResult.Yes, false, "Accept", null);
-                addButtonMethod("No", MessageBoxResult.No, true, "Cancel", null);
+                addButtonMethod("Yes", MessageBoxResult.Yes, false, "accent", null);
+                addButtonMethod("No", MessageBoxResult.No, true, null, null);
             }
 
             if (buttons is MessageBoxButtons.Continue or MessageBoxButtons.ContinueCancel or MessageBoxButtons.DetailsContinueCancel
                 or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain)
-                addButtonMethod("Continue", MessageBoxResult.Continue, false, "Accept", null);
+                addButtonMethod("Continue", MessageBoxResult.Continue, false, "accent", null);
 
             if (buttons is MessageBoxButtons.OKCancel or MessageBoxButtons.YesNoCancel or MessageBoxButtons.ContinueCancel
                 or MessageBoxButtons.DetailsOKCancel or MessageBoxButtons.DetailsContinueCancel
                 or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain)
-                addButtonMethod("Cancel", MessageBoxResult.Cancel, true, "Cancel", null);
+                addButtonMethod("Cancel", MessageBoxResult.Cancel, true, null, null);
 
             if (buttons == MessageBoxButtons.Details || buttons == MessageBoxButtons.DetailsOKCancel || buttons == MessageBoxButtons.DetailsContinueCancel)
-                addButtonMethod("Details", MessageBoxResult.Details, false, "Option", null);
+                addButtonMethod("Details", MessageBoxResult.Details, false, null, null);
 
             if (buttons == MessageBoxButtons.DontWarnAgainOK)
             {
-                addButtonMethod("OK", MessageBoxResult.OK, true, "Accept", null);
+                addButtonMethod("OK", MessageBoxResult.OK, true, "accent", null);
             }
 
             if (buttons is MessageBoxButtons.DontWarnAgainOK or MessageBoxButtons.ContinueCancelDontWarnAgain)
-                addButtonMethod("Don't warn again", MessageBoxResult.DontWarnAgain, false, "Option", 150);
+                addButtonMethod("Don't warn again", MessageBoxResult.DontWarnAgain, false, null, 150);
 
             if (buttons == MessageBoxButtons.ContinueCancelSkipVersion)
-                addButtonMethod("Skip this version", MessageBoxResult.SkipVersion, false, "Option", 150);
+                addButtonMethod("Skip this version", MessageBoxResult.SkipVersion, false, null, 150);
 
             if (buttons == MessageBoxButtons.MoveVersionScope)
             {
@@ -276,9 +276,9 @@ namespace Knossos.NET.Views
 
             if (buttons == MessageBoxButtons.InstallBuildModes)
             {
-                addButtonMethod("Normal mode", MessageBoxResult.InstallNormal, true, "Accept", 120);
-                addButtonMethod("Developer mode", MessageBoxResult.InstallDeveloper, false, "Option", 150);
-                addButtonMethod("Cancel", MessageBoxResult.Cancel, false, "Cancel", null);
+                addButtonMethod("Normal mode", MessageBoxResult.InstallNormal, true, "accent", 120);
+                addButtonMethod("Developer mode", MessageBoxResult.InstallDeveloper, false, null, 150);
+                addButtonMethod("Cancel", MessageBoxResult.Cancel, false, null, null);
             }
         }
     }

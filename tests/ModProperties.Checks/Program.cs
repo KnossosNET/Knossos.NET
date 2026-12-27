@@ -22,7 +22,6 @@ sealed class CheckApplication : Application
     public override void Initialize()
     {
         var origin = new Uri("avares://Knossos.NET/App.axaml");
-        Styles.Add(new StyleInclude(origin) { Source = new Uri("avares://Knossos.NET/Styles/AppStyles.axaml") });
         Styles.Add(new FluentTheme());
         Styles.Add(new StyleInclude(origin) { Source = new Uri("avares://Knossos.NET/Styles/Futuristic.axaml") });
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
@@ -886,6 +885,7 @@ static partial class Program
         var output = Path.GetFullPath(Path.Combine("artifacts", "mod-versions-checks", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(output);
         if (args.Contains("--launch-options")) { LaunchOptionsChecks(output); LaunchViewChecks(output); }
+        else if (args.Contains("--mod-browser")) ModBrowserChecks();
         else if (args.Contains("--tasks")) TaskSystemChecks(output);
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
         else if (args.Contains("--installed-size")) InstalledSizeChecks(output);
@@ -900,7 +900,7 @@ static partial class Program
         else if (args.Contains("--vulkan-drivers")) VulkanDriverStoreChecks(output);
         else if (args.Contains("--repo-v2")) NebulaCatalogChecks(output,
             args.FirstOrDefault(arg => arg.StartsWith("--catalog-file=", StringComparison.Ordinal))?.Substring("--catalog-file=".Length));
-        else { CustomTcChecks(output); LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); EngineViewChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); TaskSystemChecks(output); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
+        else { CustomTcChecks(output); LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); EngineViewChecks(); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); TaskSystemChecks(output); ModBrowserChecks(); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

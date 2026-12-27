@@ -11,7 +11,8 @@
 		WindowStartupLocation="CenterScreen"
 		MinWidth="{Binding MinWindowWidth}"
 		MinHeight="{Binding MinWindowHeight}"
-		Background="{StaticResource BackgroundColorPrimary}"
+        Classes="Futuristic"
+		Background="{DynamicResource FuturisticBackdrop}"
         Title="{Binding AppTitle}"
 		xmlns:cvt="clr-namespace:Knossos.NET.Converters;assembly=Knossos.NET">
 

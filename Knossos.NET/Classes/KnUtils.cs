@@ -93,7 +93,7 @@ namespace Knossos.NET
         /// Keeps a list of remote resources loaded to cache (or checked) during this session
         /// So we don't constantly query these remote URLs for changes
         /// </summary>
-        private static List<string> remoteResourceLoadedToCache = new List<string>();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> remoteResourceLoadedToCache = new();
 
         /// <summary>
         /// Clear list of remote url resources downloaded to cache (or checked) during this session
@@ -820,14 +820,14 @@ namespace Knossos.NET
         /// </summary>
         /// <param name="resourceURL"></param>
         /// <returns>Cached filestream or null if failed</returns>
-        public static async Task<FileStream?> GetRemoteResourceStream(string resourceURL)
+        public static async Task<FileStream?> GetRemoteResourceStream(string resourceURL, CancellationToken cancellationToken = default)
         {
             try
             {
-                var localFile = await GetRemoteResource(resourceURL);
+                var localFile = await GetRemoteResource(resourceURL, cancellationToken: cancellationToken);
                 if (localFile != null)
                 {
-                    var fileStream = new FileStream(localFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    var fileStream = new FileStream(localFile, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                     if (fileStream.Length == 0)
                     { 
                         fileStream.Dispose();
@@ -835,6 +835,10 @@ namespace Knossos.NET
                     }
                     return fileStream;
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -851,7 +855,7 @@ namespace Knossos.NET
         /// <param name="resourceURL"></param>
         /// <param name="attempt"></param>
         /// <returns>string path or null</returns>
-        public static async Task<string?> GetRemoteResource(string resourceURL, int attempt = 1)
+        public static async Task<string?> GetRemoteResource(string resourceURL, int attempt = 1, CancellationToken cancellationToken = default)
         {
             string fileInCachePath = string.Empty;
             bool cacheFileIsValid = false;
@@ -863,7 +867,7 @@ namespace Knossos.NET
                 var fileInCacheEtagPath = fileInCachePath + ".etag";
                 string? remoteEtag = null;
                 bool cacheFileExists = File.Exists(fileInCachePath);
-                bool cachedOrCheckedDuringThisSession = remoteResourceLoadedToCache.Contains(resourceURL);
+                bool cachedOrCheckedDuringThisSession = remoteResourceLoadedToCache.ContainsKey(resourceURL);
                 Uri uri = new Uri(resourceURL);
                 bool isNebulaFile = Nebula.IsCatalogMirror(uri);
                 cacheFileIsValid = cacheFileExists && new FileInfo(fileInCachePath).Length > 0 ? true : false;
@@ -881,12 +885,12 @@ namespace Knossos.NET
                     else if (cacheFileEtagExists)
                     {
                         //etag info exist, check it
-                        var cachedEtag = await File.ReadAllTextAsync(fileInCacheEtagPath);
-                        remoteEtag = await GetUrlFileEtag(resourceURL);
+                        var cachedEtag = await File.ReadAllTextAsync(fileInCacheEtagPath, cancellationToken);
+                        remoteEtag = await GetUrlFileEtag(resourceURL, cancellationToken);
                         if (cachedEtag != null && cachedEtag == remoteEtag)
                         {
                             //cache is up to date
-                            remoteResourceLoadedToCache.Add(resourceURL);
+                            remoteResourceLoadedToCache.TryAdd(resourceURL, 0);
                             return fileInCachePath;
                         }
                         else
@@ -899,12 +903,20 @@ namespace Knossos.NET
 
                 Log.Add(Log.LogSeverity.Information, "KnUtils.GetRemoteResource()", "Downloading: " + resourceURL + " to local cache.");
                 //download to cache
-                using (var imageStream = await GetHttpClient().GetStreamAsync(resourceURL))
+                var partialFile = fileInCachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
                 {
-                    using (var fileStream = new FileStream(fileInCachePath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read))
+                    using var imageStream = await GetHttpClient().GetStreamAsync(resourceURL, cancellationToken);
+                    using (var fileStream = new FileStream(partialFile, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
                     {
-                        await imageStream.CopyToAsync(fileStream);
+                        await imageStream.CopyToAsync(fileStream, cancellationToken);
                     }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(partialFile, fileInCachePath, overwrite: true);
+                }
+                finally
+                {
+                    if (File.Exists(partialFile)) File.Delete(partialFile);
                 }
                 //save etag
                 if (!isNebulaFile)
@@ -913,7 +925,7 @@ namespace Knossos.NET
                     {
                         if (remoteEtag == null)
                         {
-                            remoteEtag = await GetUrlFileEtag(resourceURL);
+                            remoteEtag = await GetUrlFileEtag(resourceURL, cancellationToken);
                         }
                         if (remoteEtag != null)
                         {
@@ -924,21 +936,29 @@ namespace Knossos.NET
                             Log.Add(Log.LogSeverity.Error, "KnUtils.GetRemoteResource()", "Could not save etag information for file " + resourceURL + " remoteEtag value was null.");
                         }
                     }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
                     catch (Exception ex)
                     {
                         Log.Add(Log.LogSeverity.Error, "KnUtils.GetRemoteResource()", ex);
                     }
                 }
-                remoteResourceLoadedToCache.Add(resourceURL);
+                remoteResourceLoadedToCache.TryAdd(resourceURL, 0);
                 return fileInCachePath;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "KnUtils.GetImagePath()", ex);
                 if (attempt < 3)
                 {
-                    await Task.Delay(1000);
-                    return await GetRemoteResource(resourceURL, attempt + 1);
+                    await Task.Delay(1000, cancellationToken);
+                    return await GetRemoteResource(resourceURL, attempt + 1, cancellationToken);
                 }
                 else
                 {
@@ -956,14 +976,14 @@ namespace Knossos.NET
         /// Reads etag data from a url file
         /// </summary>
         /// <returns>etag string or null</returns>
-        public static async Task<string?> GetUrlFileEtag(string url)
+        public static async Task<string?> GetUrlFileEtag(string url, CancellationToken cancellationToken = default)
         {
             try
             {
                 string? newEtag = null;
                 Log.Add(Log.LogSeverity.Information, "KnUtils.GetUrlFileEtag()", "Getting " + url + " etag.");
 
-                using var result = await KnUtils.GetHttpClient().GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                using var result = await KnUtils.GetHttpClient().GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 newEtag = result.Headers?.ETag?.ToString().Replace("\"", "");
                 try
                 {
@@ -977,6 +997,10 @@ namespace Knossos.NET
                 catch { }
                 Log.Add(Log.LogSeverity.Information, "KnUtils.GetUrlFileEtag()", Path.GetFileName(url) + " etag: " + newEtag);
                 return newEtag;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -1273,7 +1297,7 @@ namespace Knossos.NET
         }
 
         /// <summary>
-        /// Get a color by resource key specified on Styles/AppStyles.axaml
+        /// Gets a brush from the application resources.
         /// </summary>
         /// <param name="colorKeyName"></param>
         /// <returns>Color IBrush or transparent if error</returns>

@@ -1,93 +1,77 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+             xmlns:vm="using:Knossos.NET.ViewModels.Templates.ModEditor"
              x:Class="Knossos.NET.Views.Templates.ModEditor.DevToolManagerView"
-			 xmlns:vm="using:Knossos.NET.ViewModels.Templates.ModEditor"
-			 x:DataType="vm:DevToolManagerViewModel">
-	
-	<Design.DataContext>
-		<vm:DevToolManagerViewModel/>
-	</Design.DataContext>
+             x:DataType="vm:DevToolManagerViewModel" Classes="Futuristic">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="0,0,0,8"/>
+    </Style>
+    <Style Selector="ToggleButton.toolDescription">
+      <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+      <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+      <Setter Property="MinHeight" Value="44"/>
+    </Style>
+    <Style Selector="ToggleButton.toolDescription:checked PathIcon">
+      <Setter Property="RenderTransform"><RotateTransform Angle="180"/></Setter>
+    </Style>
+    <Style Selector="PathIcon.favorite">
+      <Setter Property="Foreground" Value="{DynamicResource FuturisticCaution}"/>
+    </Style>
+  </UserControl.Styles>
 
-	<UserControl.Styles>
-		<Style Selector="ListBoxItem">
-			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-		</Style>
-		<Style Selector="ToggleButton.toolDescription">
-			<Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
-			<Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
-		</Style>
-		<Style Selector="ToggleButton.toolDescription:checked PathIcon">
-			<Setter Property="RenderTransform"><RotateTransform Angle="90"/></Setter>
-		</Style>
-	</UserControl.Styles>
+  <ListBox ItemsSource="{Binding Tools}" Background="Transparent" Padding="0"
+           ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+    <ListBox.ItemTemplate>
+      <DataTemplate x:DataType="vm:DevToolManagerViewModel+ToolItem">
+        <Border Classes="surface" Padding="12">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel VerticalAlignment="Center" Spacing="4">
+                <TextBlock Classes="sectionHeading" Text="{Binding Tool.name}"/>
+                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                  <TextBlock Classes="muted" Text="{Binding Tool.version}" VerticalAlignment="Center"/>
+                  <Border Classes="statusTag warning" IsVisible="{Binding Wine}"
+                          ToolTip.Tip="This tool requires a working Wine installation.">
+                    <TextBlock Text="Wine"/>
+                  </Border>
+                </WrapPanel>
+              </StackPanel>
+              <ToggleButton Grid.Column="1" Classes="toolDescription" VerticalAlignment="Top"
+                            IsChecked="{Binding DescriptionExpanded, Mode=TwoWay}"
+                            AutomationProperties.Name="Tool description" ToolTip.Tip="Show or hide description">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="Details"/>
+                  <PathIcon Width="14" Height="14" Data="{StaticResource FuturisticChevronDownIcon}"/>
+                </StackPanel>
+              </ToggleButton>
+            </Grid>
 
-		<ListBox ItemsSource="{Binding Tools}" Background="{StaticResource BackgroundColorSecondary}" Margin="5"
-				 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-			<ListBox.ItemTemplate>
-				<DataTemplate>
-					<Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
-						<ToggleButton Margin="5" Width="35" Height="35" Classes="toolDescription" Padding="0"
-									  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-									  IsChecked="{Binding DescriptionExpanded, Mode=TwoWay}"
-									  AutomationProperties.Name="Tool description" ToolTip.Tip="Show or hide description">
-							<PathIcon Width="14" Height="14" Data="M2,2L4,0L12,8L4,16L2,14L8,8Z"/>
-						</ToggleButton>
-						<!--Name and Version-->
-						<WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left">
-							<Label Margin="5" FontSize="22" Content="{Binding Tool.name}"></Label>
-							<Label Margin="0,5,5,5" FontSize="22" Content="{Binding Tool.version}"></Label>
-						</WrapPanel>
-						<!--Wine-->
-						<Label Grid.Column="2" IsVisible="{Binding Wine}" Margin="5" VerticalContentAlignment="Center" FontWeight="Bold" Foreground="Yellow"
-							   ToolTip.Tip="This tool works only over Wine, make sure you have a working Wine version first.">
-							WINE
-						</Label>
-						<!--Button Panel-->
-						<WrapPanel IsEnabled="{Binding !DisableButtons}" Grid.Column="3">
-							<Button IsVisible="{Binding IsInstalled}" Command="{Binding ToggleFavorite}"
-									Height="35" Width="35" Background="Transparent"
-									BorderBrush="Transparent" ToolTip.Tip="Toggle favorite tool">
-								<PathIcon Foreground="{Binding FavoriteColor}" Height="30" Data="{StaticResource StarRegular}" />
-							</Button>
-							<Button Command="{Binding Open}" IsVisible="{Binding IsInstalled}"
-									Height="35" Width="35" Classes="Primary" Margin="5" ToolTip.Tip="Open">
-								<PathIcon Height="30" Data="{StaticResource OpenRegular}" />
-							</Button>
-							<Button Command="{Binding Shortcut}" IsVisible="{Binding IsInstalled}" IsEnabled="{Binding ShortcutEnabled}"
-								Height="35" Width="35" Classes="Option" Margin="5" ToolTip.Tip="Create desktop shortcut">
-								<PathIcon Height="30" Data="{StaticResource DocumentArrowLeftRegular}" />
-							</Button>
-							<Button Command="{Binding Update}" ToolTip.Tip="{Binding UpdateTooltip}"
-									Height="35" Width="35" IsVisible="{Binding UpdateAvailable}" 
-									Classes="Quaternary" Margin="5">
-								<PathIcon Height="30" Data="{StaticResource ArrowUpRegular}" />
-							</Button>
-							<Button Command="{Binding Install}" IsVisible="{Binding !IsInstalled}" 
-									Height="35" Width="35" Classes="Quaternary" Margin="5" ToolTip.Tip="Install">
-								<PathIcon Height="30" Data="{StaticResource ArrowDownloadRegular}" />
-							</Button>
-							<Button Command="{Binding Delete}" IsVisible="{Binding IsInstalled}"
-									Height="35" Width="35" Classes="Cancel" Margin="5" ToolTip.Tip="Delete">
-								<PathIcon Height="30" Data="{StaticResource DeleteRegular}" />
-							</Button>
-						</WrapPanel>
-						<Border Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" IsVisible="{Binding DescriptionExpanded}"
-								Margin="5,0,5,5" Padding="10" CornerRadius="4"
-								Background="{DynamicResource FuturisticSurface}"
-								BorderBrush="{DynamicResource FuturisticBorder}" BorderThickness="1">
-							<StackPanel Spacing="6">
-								<TextBlock Text="{Binding Tool.description}" TextWrapping="Wrap"/>
-								<TextBlock Text="{Binding Tool.lastUpdate, StringFormat='Last updated: {0}'}"
-										   Foreground="{DynamicResource FuturisticMuted}" TextWrapping="Wrap"/>
-							</StackPanel>
-						</Border>
-					</Grid>
-				</DataTemplate>
-			</ListBox.ItemTemplate>
-		</ListBox>
-	
+            <WrapPanel IsEnabled="{Binding !DisableButtons}" ItemSpacing="6" LineSpacing="6">
+              <Button IsVisible="{Binding IsInstalled}" Command="{Binding ToggleFavorite}" ToolTip.Tip="Toggle favorite tool">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Classes.favorite="{Binding IsFavorite}" Data="{StaticResource FuturisticFavoriteIcon}"/>
+                  <TextBlock Text="Favorite"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="play" Command="{Binding Open}" IsVisible="{Binding IsInstalled}" Content="Open"/>
+              <Button Command="{Binding Shortcut}" IsVisible="{Binding IsInstalled}" IsEnabled="{Binding ShortcutEnabled}"
+                      Content="Create shortcut" ToolTip.Tip="Create desktop shortcut"/>
+              <Button Classes="accent" Command="{Binding Update}" ToolTip.Tip="{Binding UpdateTooltip}"
+                      IsVisible="{Binding UpdateAvailable}" Content="Update"/>
+              <Button Classes="accent" Command="{Binding Install}" IsVisible="{Binding !IsInstalled}" Content="Install"/>
+              <Button Classes="danger" Command="{Binding Delete}" IsVisible="{Binding IsInstalled}" Content="Delete"/>
+            </WrapPanel>
+
+            <StackPanel IsVisible="{Binding DescriptionExpanded}" Spacing="6">
+              <TextBlock Text="{Binding Tool.description}" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Tool.lastUpdate, StringFormat='Last updated: {0}'}" Classes="muted" TextWrapping="Wrap"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </DataTemplate>
+    </ListBox.ItemTemplate>
+  </ListBox>
 </UserControl>

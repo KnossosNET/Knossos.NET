@@ -103,10 +103,10 @@
 		<SolidColorBrush x:Key="ForegroundColor">#e5e5e5</SolidColorBrush>
 		<SolidColorBrush x:Key="ForegroundColorMouseOver">#f0f0f0</SolidColorBrush>
 
-		<SolidColorBrush x:Key="ModCardBorderNormal">Transparent</SolidColorBrush>
-		<SolidColorBrush x:Key="ModCardBorderUpdate">#315793</SolidColorBrush>
-		<SolidColorBrush x:Key="ModCardBorderError">#CD3632</SolidColorBrush>
-		<SolidColorBrush x:Key="ModCardBorderDevMode">DimGray</SolidColorBrush>
+		<SolidColorBrush x:Key="ModCardBorderNormal">#33424E</SolidColorBrush>
+		<SolidColorBrush x:Key="ModCardBorderUpdate">#59ACFF</SolidColorBrush>
+		<SolidColorBrush x:Key="ModCardBorderError">#F46D73</SolidColorBrush>
+		<SolidColorBrush x:Key="ModCardBorderDevMode">#BAA1FF</SolidColorBrush>
 	</Styles.Resources>
 	
 	<!--EXPANDER-->

@@ -59,6 +59,27 @@ static partial class Program
                     .SequenceEqual(new[] { duplicate.fullPath }),
                 "the duplicate warning lists the ignored copy");
 
+            var play = new ModListViewModel();
+            play.AddMod(current);
+            play.AddMod(Knossos.NET.Knossos.GetInstalledMod(id, otherVersion.version)!);
+            var local = Make("first-library-only", "1.0.0");
+            local.fullPath = Path.Combine(first, local.id);
+            play.AddMod(local);
+            play.OpenTab();
+            play.CompleteLoad();
+            WaitForBrowser(() => play.Results.Length == 2);
+            var card = play.GetModCardByID(id)!;
+            Check(play.ShowLibraryFilter && play.SelectedLibraryFilter?.Path == null &&
+                play.Results.Length == 2 && card.ActiveVersion?.version == "2.0.0",
+                "Play defaults to all libraries and uses the preferred version");
+            play.SelectedLibraryFilter = play.LibraryFilters.Single(option => option.Path == first);
+            Check(card.ActiveVersion?.version == "1.0.0", "Play uses the active version in the chosen library");
+            play.SelectedLibraryFilter = play.LibraryFilters.Single(option => option.Path == second);
+            WaitForBrowser(() => play.Results.Length == 1);
+            Check(play.Results.Single() == card && card.ActiveVersion?.version == "2.0.0",
+                "choosing a library filters out mods installed only in other libraries");
+            play.CloseTab();
+
             var release = Make(id, "3.0.0", Pkg("core", "required"));
             release.packages[0].files = Array.Empty<ModFile>();
             var catalog = new Catalog { UseActualInstalled = true };

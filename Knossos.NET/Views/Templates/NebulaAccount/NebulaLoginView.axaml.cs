@@ -1,6 +1,4 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
 
 namespace Knossos.NET.Views.Templates.NebulaAccount;
 
@@ -9,5 +7,6 @@ public partial class NebulaLoginView : UserControl
     public NebulaLoginView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => AccountLists.Classes.Set("compact", e.NewSize.Width < 640);
     }
 }

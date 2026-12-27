@@ -1,6 +1,4 @@
-﻿using Avalonia.Platform;
-using Avalonia.Media.Imaging;
-using System;
+﻿using System;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Mods;
@@ -8,7 +6,6 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System.Collections.Generic;
 using Knossos.NET.Views;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
@@ -34,52 +31,33 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         [ObservableProperty]
         internal string? modVersion;
         [ObservableProperty]
-        internal Bitmap? image;
-        private bool visible = true;
-        /// <summary>
-        /// External property to enable/disable mod card visibility
-        /// </summary>
-        public bool Visible
-        {
-            get
-            {
-                return visible;
-            }
-            set
-            {
-                if (visible != value)
-                {
-                    visible = value;
-                    CardVisible = value;
-                    if (CardVisible)
-                    {
-                        _ = LazyReLoadTileImageAsync();
-                    }
-                    else
-                    {
-                        Image = MainViewModel.Instance?.placeholderTileImage;
-                    }
-                }
-            }
-        }
+        internal ModArtwork? artwork;
         [ObservableProperty]
-        internal bool updateAvailable = false;
+        [NotifyPropertyChangedFor(nameof(Status))]
+        internal bool updateAvailable;
         [ObservableProperty]
-        internal IBrush borderColor = KnUtils.GetResourceColor("ModCardBorderNormal");
+        [NotifyPropertyChangedFor(nameof(Status))]
+        internal bool isDevelopment;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(Status))]
+        internal bool hasMissingDependencies;
+        [ObservableProperty]
+        internal IBrush borderColor = KnUtils.GetResourceColor("FuturisticBorder");
         [ObservableProperty]
         internal bool isLocalMod = false;
         [ObservableProperty]
         internal bool isCustomConfig = false;
         [ObservableProperty]
-        internal bool cardVisible = true;
-        [ObservableProperty]
         internal bool isQtFredAvailable = false;
         [ObservableProperty]
         internal bool isQtFredDebugAvailable = false;
-        private Bitmap? tileModBitmap;
-        private int dependencyCheck;
+        internal ModCardStatus Status =>
+            (IsDevelopment ? ModCardStatus.Development : ModCardStatus.None) |
+            (UpdateAvailable ? ModCardStatus.UpdateAvailable : ModCardStatus.None) |
+            (HasMissingDependencies ? ModCardStatus.MissingDependencies : ModCardStatus.None);
 
-        public bool androidButtonsEnabled = false;
+        private static readonly SemaphoreSlim dependencySlots = new(2);
+        private int dependencyCheck;
 
         /* Should only be used by the editor preview */
         public ModCardViewModel()
@@ -87,7 +65,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             Name = "default test string very long";
             ModVersion = "1.0.0";
             ID = "test";
-            Image = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/general/NebulaDefault.png")));
+            Artwork = new ModArtwork(string.Empty, "avares://Knossos.NET/Assets/general/NebulaDefault.png");
         }
 
         public ModCardViewModel(Mod modJson)
@@ -102,22 +80,9 @@ namespace Knossos.NET.ViewModels.Templates.Mods
                 isLocalMod = true;
             }
             ID = modJson.id;
-            if (modJson.devMode && ID != "FS2")
-            {
-                BorderColor = KnUtils.GetResourceColor("ModCardBorderDevMode");
-            }
-            LoadImage();
+            IsDevelopment = modJson.devMode && ID != "FS2";
+            Artwork = GetArtwork(ActiveVersion);
             FreespaceViewModel.Instance?.SetInstalled(ID, true);
-        }
-
-        /// <summary>
-        /// Reloads the tile image to the view at a random time
-        /// after the mod card itseft becomes visible
-        /// </summary>
-        private async Task LazyReLoadTileImageAsync()
-        {
-            await Task.Delay(new Random().Next(200, 700));
-            Image = tileModBitmap != null ? tileModBitmap : MainViewModel.Instance?.placeholderTileImage;
         }
 
         public void AddModVersion(Mod modJson)
@@ -137,24 +102,32 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         {
             var check = Interlocked.Increment(ref dependencyCheck);
             if (ActiveVersion is not { } activeVersion) return;
-            var checkMissing = activeVersion.installed && !activeVersion.devMode && !UpdateAvailable;
+            var checkMissing = activeVersion.installed && !activeVersion.devMode;
 
             try
             {
-                var (missing, editors) = await Task.Run(() =>
+                await dependencySlots.WaitAsync();
+                try
                 {
-                    var missing = checkMissing && activeVersion.GetMissingDependenciesList(filterdeps: true)
-                        .Any(dependency => dependency.id != "FSO" || activeVersion.modSettings.customBuildId == null);
-                    return (missing, activeVersion.IsQtFredAvailable());
-                });
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                    if (check != Volatile.Read(ref dependencyCheck)) return;
+                    var (missing, editors) = await Task.Run(() =>
+                    {
+                        var missing = checkMissing && activeVersion.GetMissingDependenciesList(filterdeps: true)
+                            .Any(dependency => dependency.id != "FSO" || activeVersion.modSettings.customBuildId == null);
+                        return (missing, activeVersion.IsQtFredAvailable());
+                    });
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (check != Volatile.Read(ref dependencyCheck) || ActiveVersion != activeVersion) return;
+                        HasMissingDependencies = missing;
+                        IsQtFredAvailable = editors[0];
+                        IsQtFredDebugAvailable = editors[1];
+                    }, DispatcherPriority.Background);
+                }
+                finally
                 {
-                    if (check != Volatile.Read(ref dependencyCheck) || ActiveVersion != activeVersion) return;
-                    if (checkMissing && !UpdateAvailable)
-                        BorderColor = KnUtils.GetResourceColor(missing ? "ModCardBorderError" : "ModCardBorderNormal");
-                    IsQtFredAvailable = editors[0];
-                    IsQtFredDebugAvailable = editors[1];
-                });
+                    dependencySlots.Release();
+                }
             }
             catch (Exception ex)
             {
@@ -190,9 +163,9 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             ActiveVersion = selected;
             Name = selected.title;
             IsLocalMod = selected.modSource == ModSource.local;
-            if (!UpdateAvailable)
-                BorderColor = KnUtils.GetResourceColor(selected.devMode && ID != "FS2" ? "ModCardBorderDevMode" : "ModCardBorderNormal");
-            LoadImage();
+            HasMissingDependencies = false;
+            IsDevelopment = selected.devMode && ID != "FS2";
+            Artwork = GetArtwork(ActiveVersion);
             _ = CheckDependencyActiveVersion();
             RefreshSpecialIcons();
             return true;
@@ -228,17 +201,18 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             return modVersions.Count();
         }
 
-        public void UpdateIsAvailable(bool value)
+        public void UpdateIsAvailable(bool value) => UpdateAvailable = value;
+
+        partial void OnUpdateAvailableChanged(bool value) => RefreshBorder();
+        partial void OnIsDevelopmentChanged(bool value) => RefreshBorder();
+        partial void OnHasMissingDependenciesChanged(bool value) => RefreshBorder();
+
+        private void RefreshBorder()
         {
-            UpdateAvailable = value;
-            if (value)
-            {
-                BorderColor = KnUtils.GetResourceColor("ModCardBorderUpdate");
-            }
-            else
-            {
-                BorderColor = KnUtils.GetResourceColor("ModCardBorderNormal");
-            }
+            var resource = UpdateAvailable ? "FuturisticModUpdate" :
+                HasMissingDependencies ? "FuturisticModMissingDependencies" :
+                IsDevelopment ? "FuturisticModDevelopment" : "FuturisticBorder";
+            BorderColor = KnUtils.GetResourceColor(resource);
         }
 
         public void RefreshSpecialIcons()
@@ -248,15 +222,6 @@ namespace Knossos.NET.ViewModels.Templates.Mods
 
         /* Button Commands */
         internal void ButtonCommand(object command)
-        {
-            if (KnUtils.IsAndroid && !androidButtonsEnabled)
-            {
-                return;
-            }
-            ButtonCommandRelay(command);
-        }
-
-        internal void ButtonCommandRelay(object command)
         {
             if (ActiveVersion is not { } activeVersion) return;
 
@@ -349,55 +314,9 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
         }
 
-        private void LoadImage()
-        {
-            Image = MainViewModel.Instance?.placeholderTileImage;
-            tileModBitmap = null;
-            if (ActiveVersion is not { } activeVersion) return;
-
-            try
-            {
-                var tile = activeVersion.tile;
-                if (!string.IsNullOrEmpty(tile))
-                {
-                    if (!tile.ToLower().Contains("http"))
-                    {
-                        tileModBitmap = new Bitmap(activeVersion.fullPath + Path.DirectorySeparatorChar + tile);
-                    }
-                    else
-                    {
-                        Task.Run(async () =>
-                        {
-                            using (var fs = await KnUtils.GetRemoteResourceStream(tile))
-                            {
-                                if (fs == null) return;
-                                var bitmap = new Bitmap(fs);
-                                Dispatcher.UIThread.Post(() =>
-                                {
-                                    if (ActiveVersion == activeVersion)
-                                    {
-                                        tileModBitmap = bitmap;
-                                        if (Visible) Image = bitmap;
-                                    }
-                                    else
-                                    {
-                                        bitmap.Dispose();
-                                    }
-                                });
-                            }
-                        });
-                    }
-                    if (tileModBitmap != null)
-                    {
-                        Image = tileModBitmap;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Warning, "ModCardViewModel.LoadImage", ex);
-            }
-        }
+        private static ModArtwork? GetArtwork(Mod? mod) => mod?.tile is { Length: > 0 } tile
+            ? new ModArtwork(mod.fullPath, tile)
+            : null;
 
         public int CompareTo(ModCardViewModel? other)
         {

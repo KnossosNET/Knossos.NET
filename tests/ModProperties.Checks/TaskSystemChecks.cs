@@ -68,8 +68,8 @@ static partial class Program
         var nebula = new NebulaModListViewModel();
         nebula.AddMod(Make("running-mod", "1.0.0"));
         nebula.AddMod(Make("queued-mod", "1.0.0"));
-        var runningCard = nebula.CardsView.Single(card => card.ID == "running-mod");
-        var card = nebula.CardsView.Single(card => card.ID == "queued-mod");
+        var runningCard = nebula.GetModCardByID("running-mod") ?? throw new InvalidOperationException("Expected Nebula test card.");
+        var card = nebula.GetModCardByID("queued-mod") ?? throw new InvalidOperationException("Expected Nebula test card.");
         tasks.ModInstallStatusChanged += id => nebula.RefreshModInstallStatus(tasks, id);
 
         var started = new TaskCompletionSource();
@@ -89,7 +89,7 @@ static partial class Program
         host.Show();
         cardHost.Show();
         Pump();
-        var cardCancel = cardView.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Cancel"));
+        var cardCancel = cardView.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && Equals(button.Content, "Cancel"));
         Check(runningCard.InstallStatus == "Installing…" && cardCancel.IsEffectivelyEnabled,
             "an active mod card can cancel its installation");
 

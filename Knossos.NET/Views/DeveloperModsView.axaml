@@ -75,9 +75,7 @@
     </TabItem>
 
     <TabItem Header="Nebula" IsVisible="{Binding NebulaAvailable}">
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <ContentControl Content="{Binding NebulaLoginVM}"/>
-      </ScrollViewer>
+      <ContentControl Content="{Binding NebulaLoginVM}"/>
     </TabItem>
   </TabControl>
 </UserControl>

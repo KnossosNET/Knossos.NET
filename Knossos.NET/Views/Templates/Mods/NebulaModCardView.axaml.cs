@@ -1,41 +1,25 @@
+using Avalonia;
 using Avalonia.Controls;
-using Knossos.NET.ViewModels;
-using Knossos.NET.ViewModels.Templates.Mods;
+using Avalonia.Input;
 
-namespace Knossos.NET.Views.Templates.Mods
+namespace Knossos.NET.Views.Templates.Mods;
+
+public partial class NebulaModCardView : UserControl
 {
-    public partial class NebulaModCardView : UserControl
-    {
-        public NebulaModCardView()
-        {
-            InitializeComponent();
-        }
+    public static readonly StyledProperty<bool> ListModeProperty =
+        AvaloniaProperty.Register<NebulaModCardView, bool>(nameof(ListMode));
 
-        private void StackPanel_PointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
-        {
-            if(!KnUtils.IsAndroid)
-                return;
-            var dt = this.DataContext as NebulaModCardViewModel;
-            var overlayPanel = this.FindControl<StackPanel>("Overlay");
-            if (overlayPanel != null)
-            {
-                if (overlayPanel.Opacity == 0)
-                {
-                    overlayPanel.Opacity = 0.8;
-                    if (dt != null)
-                    {
-                        dt.androidButtonsEnabled = true;
-                    }
-                }
-                else
-                {
-                    overlayPanel.Opacity = 0;
-                    if (dt != null)
-                    {
-                        dt.androidButtonsEnabled = false;
-                    }
-                }
-            }
-        }
+    public bool ListMode
+    {
+        get => GetValue(ListModeProperty);
+        set => SetValue(ListModeProperty, value);
+    }
+
+    public NebulaModCardView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) => Classes.Set("narrow", Bounds.Width < 465);
+        PointerEntered += (_, e) => Classes.Set("mouseHover", e.Pointer.Type == PointerType.Mouse);
+        PointerExited += (_, _) => Classes.Remove("mouseHover");
     }
 }

@@ -8,6 +8,12 @@
     <SolidColorBrush x:Key="FuturisticText">#F3F6FA</SolidColorBrush>
     <SolidColorBrush x:Key="FuturisticMuted">#A9B8C8</SolidColorBrush>
     <SolidColorBrush x:Key="FuturisticAccent">#28ACFF</SolidColorBrush>
+    <SolidColorBrush x:Key="FuturisticSuccess">#B1E8BB</SolidColorBrush>
+    <SolidColorBrush x:Key="FuturisticCaution">#FFC78A</SolidColorBrush>
+    <SolidColorBrush x:Key="FuturisticBuildNightly">#CAB6FF</SolidColorBrush>
+    <SolidColorBrush x:Key="FuturisticModDevelopment">#BAA1FF</SolidColorBrush>
+    <SolidColorBrush x:Key="FuturisticModUpdate">#59ACFF</SolidColorBrush>
+    <SolidColorBrush x:Key="FuturisticModMissingDependencies">#F46D73</SolidColorBrush>
     <LinearGradientBrush x:Key="FuturisticBackdrop" StartPoint="0%,0%" EndPoint="100%,100%">
       <GradientStop Color="#19232B" Offset="0"/>
       <GradientStop Color="#0D141A" Offset="0.6"/>
@@ -20,6 +26,13 @@
     <StreamGeometry x:Key="FuturisticInfoIcon">M12,2A10,10 0 1 0 12,22A10,10 0 0 0 12,2 M11,10H13V18H11Z M11,6H13V8H11Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticPackageIcon">M12,2L22,7V17L12,22L2,17V7Z M3,7L12,12L21,7 M12,12V22 M7,4.5L17,9.5</StreamGeometry>
     <StreamGeometry x:Key="FuturisticDlcIcon">M3,3H9V6A3,3 0 1 0 15,6V3H21V9H18A3,3 0 1 1 18,15H21V21H15V18A3,3 0 1 0 9,18V21H3V15H6A3,3 0 1 0 6,9H3Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticChevronDownIcon">M5,8L12,15L19,8L21,10L12,19L3,10Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticChevronUpIcon">M5,16L12,9L19,16L21,14L12,5L3,14Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticMenuIcon">M2 4.5C2 4.22386 2.22386 4 2.5 4H17.5C17.7761 4 18 4.22386 18 4.5C18 4.77614 17.7761 5 17.5 5H2.5C2.22386 5 2 4.77614 2 4.5Z M2 9.5C2 9.22386 2.22386 9 2.5 9H17.5C17.7761 9 18 9.22386 18 9.5C18 9.77614 17.7761 10 17.5 10H2.5C2.22386 10 2 9.77614 2 9.5Z M2.5 14C2.22386 14 2 14.2239 2 14.5C2 14.7761 2.22386 15 2.5 15H17.5C17.7761 15 18 14.7761 18 14.5C18 14.2239 17.7761 14 17.5 14H2.5Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticFavoriteIcon">M12,2L15,8.5L22,9.5L17,14.5L18.2,22L12,18.5L5.8,22L7,14.5L2,9.5L9,8.5Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticUpdateIcon">M12,2L22,12H16V21H8V12H2Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticWarningIcon">F0 M12,2L23,22H1Z M11,9H13V15H11Z M11,17H13V19H11Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticTuneIcon">M3,5H9V2H12V5H21V7H12V10H9V7H3Z M3,12H15V9H18V12H21V14H18V17H15V14H3Z M3,19H7V16H10V19H21V21H10V24H7V21H3Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticPlayIcon">M7,3L21,12L7,21Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticFolderIcon">M2,5H10L12,7H22V20H2Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticBackIcon">M20,11V13H6L12,19L10.5,20.5L2,12L10.5,3.5L12,5L6,11Z</StreamGeometry>
@@ -173,10 +186,10 @@
     <Setter Property="FontSize" Value="12"/>
   </Style>
   <Style Selector=".Futuristic Border.statusTag.success TextBlock">
-    <Setter Property="Foreground" Value="#B1E8BB"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticSuccess}"/>
   </Style>
   <Style Selector=".Futuristic Border.statusTag.warning TextBlock">
-    <Setter Property="Foreground" Value="#FFC78A"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticCaution}"/>
   </Style>
   <Style Selector=".Futuristic ListBox.engineList ListBoxItem">
     <Setter Property="Padding" Value="0,0,0,8"/>
@@ -191,6 +204,9 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
     <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Cursor" Value="Hand"/>
   </Style>
   <Style Selector=".Futuristic Button:pointerover /template/ ContentPresenter, .Futuristic TabControl.tabs > TabItem:pointerover /template/ ContentPresenter#TabHeaderPresenter">
@@ -274,6 +290,13 @@
     <Setter Property="CornerRadius" Value="4"/>
     <Setter Property="FontWeight" Value="Medium"/>
   </Style>
+  <Style Selector=".Futuristic ComboBoxItem">
+    <Setter Property="MinHeight" Value="44"/>
+  </Style>
+  <Style Selector=".Futuristic ProgressBar">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
   <Style Selector=".Futuristic Button.tabHeader, .Futuristic TabControl.tabs > TabItem">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
@@ -349,14 +372,14 @@
   <Style Selector=".EditorWorkspace TextBlock.heading">
     <Setter Property="FontSize" Value="18"/>
   </Style>
-  <Style Selector=".CustomTc ListBox.launcherNavigation ListBoxItem">
+  <Style Selector=".Futuristic ListBox.launcherNavigation ListBoxItem">
     <Setter Property="MinHeight" Value="44"/>
     <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
   </Style>
-  <Style Selector=".CustomTc ListBox.launcherNavigation ListBoxItem:pointerover /template/ ContentPresenter">
+  <Style Selector=".Futuristic ListBox.launcherNavigation ListBoxItem:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource FuturisticBorder}"/>
   </Style>
-  <Style Selector=".CustomTc ListBox.launcherNavigation ListBoxItem:selected /template/ ContentPresenter">
+  <Style Selector=".Futuristic ListBox.launcherNavigation ListBoxItem:selected /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource FuturisticSelection}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
     <Setter Property="BorderThickness" Value="2,0,0,0"/>
@@ -376,9 +399,6 @@
   <Style Selector=".Futuristic TextBlock.taskStatus.failed">
     <Setter Property="Foreground" Value="#FFACA8"/>
   </Style>
-  <Style Selector=".Futuristic ProgressBar.taskProgress">
-    <Setter Property="Foreground" Value="{DynamicResource FuturisticAccent}"/>
-  </Style>
   <Style Selector=".Futuristic Button.taskAction">
     <Setter Property="MinHeight" Value="44"/>
     <Setter Property="Margin" Value="0,2,6,0"/>
@@ -388,5 +408,118 @@
     <Setter Property="Padding" Value="7,2,0,0"/>
     <Setter Property="BorderThickness" Value="2,0,0,0"/>
     <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
+  <Style Selector=".Futuristic Border.statusChip">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="8,3"/>
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource FuturisticMuted}"/>
+    <Setter Property="TextBlock.FontSize" Value="12"/>
+  </Style>
+  <Style Selector="FlyoutPresenter.catalogFilterFlyout">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
+    <Setter Property="Padding" Value="10"/>
+  </Style>
+  <Style Selector="FlyoutPresenter.catalogFlyout">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
+    <Setter Property="Padding" Value="10"/>
+    <Setter Property="MaxWidth" Value="312"/>
+  </Style>
+  <Style Selector=".Futuristic Button.filterChip, .Futuristic Button.compactAction">
+    <Setter Property="Padding" Value="8,4"/>
+    <Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style Selector=".Futuristic Button.filterChip">
+    <Setter Property="CornerRadius" Value="18"/>
+  </Style>
+  <Style Selector=".Futuristic Button.filterChip.selected">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSelection}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
+  <Style Selector=".Futuristic Button.catalogToolbarToggle">
+    <Setter Property="Width" Value="44"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector=".Futuristic Button.catalogToolbarToggle.selected">
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+  </Style>
+  <Style Selector=".Futuristic Border.catalogStatusBadge">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector=".Futuristic PathIcon.catalogStatus">
+    <Setter Property="Width" Value="14"/>
+    <Setter Property="Height" Value="14"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style Selector=".Futuristic ToggleButton.statusFilter">
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Background" Value="{DynamicResource FuturisticBackground}"/>
+    <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="10,5"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="StatusFilterPresenter" Content="{TemplateBinding Content}"
+                          Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                          Padding="{TemplateBinding Padding}" VerticalContentAlignment="Center"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector=".Futuristic ToggleButton.statusFilter:pointerover /template/ ContentPresenter#StatusFilterPresenter">
+    <Setter Property="Background" Value="{DynamicResource FuturisticBorder}"/>
+  </Style>
+  <Style Selector=".Futuristic ToggleButton.statusFilter:checked /template/ ContentPresenter#StatusFilterPresenter">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSelection}"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+  </Style>
+
+  <Style Selector=".Futuristic Button.catalogReveal">
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="RevealSurface" Background="Transparent" CornerRadius="6"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector=".catalogCard.mouseHover Button.catalogReveal /template/ Border#RevealSurface">
+    <Setter Property="Background" Value="#19081118"/>
+  </Style>
+  <Style Selector=".Futuristic Button.catalogReveal:focus-visible /template/ Border#RevealSurface">
+    <Setter Property="BorderBrush" Value="{DynamicResource FuturisticAccent}"/>
+    <Setter Property="BorderThickness" Value="2"/>
+  </Style>
+  <Style Selector=".catalogCard Border.catalogFrame">
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+    <Setter Property="Transitions">
+      <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12"/></Transitions>
+    </Setter>
+  </Style>
+  <Style Selector=".catalogCard.mouseHover Border.catalogFrame">
+    <Setter Property="RenderTransform" Value="scale(1.018)"/>
+    <Setter Property="BoxShadow" Value="0 0 7 0 #A033424E"/>
+  </Style>
+  <Style Selector=".catalogCard.mouseHover Border.catalogFrame.development">
+    <Setter Property="BoxShadow" Value="0 0 7 0 #90BAA1FF"/>
+  </Style>
+  <Style Selector=".catalogCard.mouseHover Border.catalogFrame.missingDependencies">
+    <Setter Property="BoxShadow" Value="0 0 7 0 #90F46D73"/>
+  </Style>
+  <Style Selector=".catalogCard.mouseHover Border.catalogFrame.update">
+    <Setter Property="BoxShadow" Value="0 0 7 0 #9059ACFF"/>
+  </Style>
+  <Style Selector="MenuFlyoutPresenter.catalogMenu">
+    <Setter Property="Background" Value="{DynamicResource FuturisticSurface}"/>
+    <Setter Property="MaxHeight" Value="420"/>
+  </Style>
+  <Style Selector="MenuFlyoutPresenter.catalogMenu MenuItem">
+    <Setter Property="MinHeight" Value="38"/>
   </Style>
 </Styles>

@@ -11,7 +11,7 @@
             <TextBlock Classes="taskStatus" Classes.failed="{Binding IsFailed}" Classes.completed="{Binding IsCompleted}"
                        IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        Text="{Binding Status}" TextWrapping="Wrap"/>
-            <ProgressBar Classes="taskProgress" IsVisible="{Binding HasProgress}"
+      <ProgressBar IsVisible="{Binding HasProgress}"
                          Minimum="{Binding ProgressBarMin}" Maximum="{Binding ProgressBarMax}"
                          Value="{Binding ProgressCurrent}" ShowProgressText="{Binding ShowProgressText}"
                          AutomationProperties.Name="{Binding Name}"/>

@@ -256,6 +256,12 @@ namespace Knossos.NET.Classes.Settings
             set { if (_sortType != value) { _sortType = value; pendingChangesOnAppClose = true; } }
         }
 
+        [JsonPropertyName("mod_browser_list_mode")]
+        public bool? modBrowserListMode { get; set; }
+
+        [JsonPropertyName("mod_browser_options_expanded")]
+        public bool modBrowserOptionsExpanded { get; set; } = true;
+
         /* FSO Settings that use the fs2_open.ini are json ignored */
 
         /* Video Settings */
@@ -710,6 +716,8 @@ namespace Knossos.NET.Classes.Settings
                         warnLimitedDlcTestMode = tempSettings.warnLimitedDlcTestMode;
                         mainMenuOpen = tempSettings.mainMenuOpen;
                         sortType = tempSettings.sortType;
+                        modBrowserListMode = tempSettings.modBrowserListMode;
+                        modBrowserOptionsExpanded = tempSettings.modBrowserOptionsExpanded;
                         portableFsoPreferences = tempSettings.portableFsoPreferences;
                         closeToTray = tempSettings.closeToTray;
                         ignoredLauncherUpdates = tempSettings.ignoredLauncherUpdates;

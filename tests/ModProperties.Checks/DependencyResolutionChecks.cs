@@ -164,19 +164,19 @@ static partial class Program
                 root.GetMissingDependenciesList(filterdeps: true).Single().packages!.SequenceEqual(["voices"]),
                 "split packages satisfy the raw declarations but leave one missing package on the grouped release");
             Pump(card.CheckDependencyActiveVersion());
-            Check(Equals(card.BorderColor, KnUtils.GetResourceColor("ModCardBorderError")) &&
-                !Equals(card.BorderColor, KnUtils.GetResourceColor("ModCardBorderNormal")),
+            Check(Equals(card.BorderColor, KnUtils.GetResourceColor("FuturisticModMissingDependencies")) &&
+                !Equals(card.BorderColor, KnUtils.GetResourceColor("FuturisticBorder")),
                 "the mod card flags packages split across independently compatible releases");
 
             root.packages[0].dependencies![0].version = "~1.0.2";
             root.packages[1].dependencies![0].version = "<=1.0.1";
             Pump(card.CheckDependencyActiveVersion());
-            Check(Equals(card.BorderColor, KnUtils.GetResourceColor("ModCardBorderNormal")),
+            Check(Equals(card.BorderColor, KnUtils.GetResourceColor("FuturisticBorder")),
                 "a direct version conflict with both sides installed is not reported by the card as a missing dependency");
 
             UnregisterDependencyFixture(newest);
             Pump(card.CheckDependencyActiveVersion());
-            Check(Equals(card.BorderColor, KnUtils.GetResourceColor("ModCardBorderError")) &&
+            Check(Equals(card.BorderColor, KnUtils.GetResourceColor("FuturisticModMissingDependencies")) &&
                 root.GetMissingDependenciesList(filterdeps: true).Single().version == "~1.0.2",
                 "the card flags only the absent side when conflicting requirements are no longer both installed");
         }

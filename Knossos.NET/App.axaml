@@ -13,7 +13,6 @@
     </Application.DataTemplates>
 
     <Application.Styles>
-		<StyleInclude Source="/Styles/AppStyles.axaml" />
         <FluentTheme />
 		<StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
         <StyleInclude Source="/Styles/Futuristic.axaml" />

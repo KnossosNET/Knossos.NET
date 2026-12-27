@@ -1,0 +1,54 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Knossos.NET.Views.Templates.Mods"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             xmlns:mods="using:Knossos.NET.ViewModels.Templates.Mods"
+             x:Class="Knossos.NET.Views.Templates.Mods.ModBrowserResults" x:DataType="vm:ModBrowserViewModel">
+  <Grid>
+    <ListBox x:Name="ResultsList" Background="Transparent" BorderThickness="0" Padding="0"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+      <ListBox.ItemContainerTheme>
+        <ControlTheme TargetType="ListBoxItem">
+          <Setter Property="Focusable" Value="False"/>
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="Template">
+            <ControlTemplate>
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </ControlTemplate>
+          </Setter>
+        </ControlTheme>
+      </ListBox.ItemContainerTheme>
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.DataTemplates>
+        <DataTemplate DataType="mods:ModCardViewModel">
+          <local:ModCardView ListMode="True" Margin="0,0,18,6"/>
+        </DataTemplate>
+        <DataTemplate DataType="mods:NebulaModCardViewModel">
+          <local:NebulaModCardView ListMode="True" Margin="0,0,18,6"/>
+        </DataTemplate>
+        <DataTemplate DataType="local:ModCardStrip" x:DataType="local:ModCardStrip">
+          <ItemsControl ItemsSource="{Binding Cards}" Margin="4,4,4,6">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.DataTemplates>
+              <DataTemplate DataType="mods:ModCardViewModel"><local:ModCardView/></DataTemplate>
+              <DataTemplate DataType="mods:NebulaModCardViewModel"><local:NebulaModCardView/></DataTemplate>
+            </ItemsControl.DataTemplates>
+          </ItemsControl>
+        </DataTemplate>
+      </ListBox.DataTemplates>
+    </ListBox>
+    <StackPanel Spacing="8" Margin="12" VerticalAlignment="Top" IsVisible="{Binding IsLoading}">
+      <TextBlock Classes="muted" Text="Loading mods…"/>
+      <ProgressBar IsIndeterminate="True"/>
+    </StackPanel>
+    <Border Classes="surface" VerticalAlignment="Top" Padding="12" IsVisible="{Binding HasNoResults}">
+      <TextBlock Classes="muted" Text="No mods match the current filters." TextWrapping="Wrap"/>
+    </Border>
+  </Grid>
+</UserControl>

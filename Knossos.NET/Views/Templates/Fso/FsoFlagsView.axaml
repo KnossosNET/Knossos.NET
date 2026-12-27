@@ -6,19 +6,19 @@
              x:Class="Knossos.NET.Views.Templates.Fso.FsoFlagsView"
 	         xmlns:v="using:Knossos.NET.Views"
 			 xmlns:vm="using:Knossos.NET.ViewModels.Templates.Fso"
-			 x:DataType="vm:FsoFlagsViewModel">
+			 x:DataType="vm:FsoFlagsViewModel" Classes="Futuristic">
 
 	<Design.DataContext>
 		<vm:FsoFlagsViewModel/>
 	</Design.DataContext>
 
-	<StackPanel>
-		<Label>Global Settings:</Label>
-		<TextBox  Margin="5" HorizontalAlignment="Stretch" Text="{Binding GlobalCmd}" TextWrapping="Wrap" Height="50" Foreground="White" IsReadOnly="True"></TextBox>
-		<TextBlock FontSize="11" TextWrapping="Wrap" Margin="5">Global settings flags and values will always be added to the command line at launch and will override any custom value of the same flag here.</TextBlock>
+	<StackPanel Spacing="6">
+		<TextBlock Classes="sectionHeading" Text="Global settings"/>
+		<TextBox Classes="editorField" Text="{Binding GlobalCmd}" TextWrapping="Wrap" MinHeight="50" IsReadOnly="True" AutomationProperties.Name="Global settings"/>
+		<TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,0,0,6">Global settings flags and values will always be added to the command line at launch and will override any custom value of the same flag here.</TextBlock>
 		
-		<Label>Local Command Line:</Label>
-		<TextBox  Margin="5" HorizontalAlignment="Stretch" Text="{Binding CmdLine}" TextWrapping="Wrap" Height="100" Foreground="White"></TextBox>
+		<TextBlock Classes="sectionHeading" Text="Local command line"/>
+		<TextBox Classes="editorField" Text="{Binding CmdLine}" TextWrapping="Wrap" MinHeight="100" AutomationProperties.Name="Local command line"/>
 		
 		<TreeView ItemsSource="{Binding Flags}">
 			<TreeView.DataTemplates>
@@ -30,7 +30,7 @@
 						<CheckBox Command="{Binding ToggleFlag}" IsChecked="{Binding Enabled}">
 							<StackPanel>
 								<TextBlock Text="{Binding Description}" TextWrapping="Wrap"/>
-								<TextBlock Text="{Binding Cmd}" TextWrapping="Wrap" Opacity="0.7"/>
+							<TextBlock Classes="muted" Text="{Binding Cmd}" TextWrapping="Wrap"/>
 							</StackPanel>
 						</CheckBox>
 						<Button Grid.Column="1" Command="{Binding OpenFlagInfoURL}" AutomationProperties.Name="Flag documentation">?</Button>

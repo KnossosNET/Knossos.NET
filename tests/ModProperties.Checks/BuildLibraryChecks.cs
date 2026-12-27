@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Knossos.NET;
@@ -49,18 +51,13 @@ static partial class Program
         var host = new Window { Width = 850, Height = 450, Content = play };
         host.Show();
         Pump();
-        var filterButton = play.FindControl<Button>("FilterFlyout")!;
-        filterButton.Flyout!.ShowAt(filterButton);
-        Pump();
-        var filters = (WrapPanel)((Flyout)filterButton.Flyout).Content!;
-        var library = filters.Children.OfType<Expander>().Last();
-        var picker = (ComboBox)library.Content!;
-        Check((string?)library.Header == "Library" && library.IsVisible && picker.ItemCount == 3 &&
-              library.Bounds.Left >= filters.Children[1].Bounds.Right,
-            "the Play flyout shows Library to the right of Sort by and Filters");
+        var picker = play.GetVisualDescendants().OfType<ComboBox>().Single();
+        var cardsToggle = play.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Cards"));
+        Check(picker.IsEffectivelyVisible && picker.ItemCount == 3 && picker.SelectedItem is LibraryFilterOption { Path: null } &&
+              picker.TranslatePoint(default, play)?.X > cardsToggle.TranslatePoint(default, play)?.X,
+            "the desktop Play toolbar shows All libraries and the two configured libraries on the right");
         picker.SelectedIndex = 2;
-        Check(playModel.SelectedLibraryFilter?.Path == second, "the flyout selector updates the Play filter");
-        filterButton.Flyout.Hide();
+        Check(playModel.SelectedLibraryFilter?.Path == second, "the toolbar selector updates the Play filter");
 
         var settings = Knossos.NET.Knossos.globalSettings;
         var originalMode = settings.singleViewMode;
@@ -91,6 +88,8 @@ static partial class Program
                 Check(body.Bounds.Height > 100 && body.Bounds.Width < 520 &&
                       buttons.Children.OfType<Button>().All(b => b.Bounds.Right <= buttons.Bounds.Width + 1),
                     $"message wraps and all buttons fit in {(singleWindow ? "single-window overlay" : "native window")}");
+                Check(buttons.Children.OfType<Button>().All(b => b.HorizontalContentAlignment == HorizontalAlignment.Center),
+                    "Futuristic centers the confirmation button labels");
                 Check((string?)librarySelector.SelectedItem == first, "engine confirmation defaults to the first library");
                 if (singleWindow)
                 {
