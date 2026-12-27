@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Tasks;
+using Knossos.NET.Controls;
 using Knossos.NET.ViewModels;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
@@ -13,6 +15,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 
 static partial class Program
@@ -210,7 +213,40 @@ static partial class Program
 
         DownloadTaskChecks(tasks, output);
         UploadCancellationChecks(tasks, output);
+        TaskIconChecks(tasks, indicator);
         TaskLayoutChecks(tasks);
+    }
+
+    private static void TaskIconChecks(TaskViewModel tasks, TaskInfoButtonViewModel indicator)
+    {
+        var badge = new TaskInfoButtonView { DataContext = indicator };
+        var window = new Window { Content = badge, Width = 120, Height = 120 };
+        window.Show();
+        try
+        {
+            Pump();
+            var icon = badge.GetVisualDescendants().OfType<AnimatedImage>().Single();
+            var timerField = typeof(AnimatedImage).GetField("_timer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            bool IsTimerRunning() => timerField.GetValue(icon) is DispatcherTimer { IsEnabled: true };
+            Check(icon.Source != null && !icon.Playing && !IsTimerRunning(), "the idle task menu shows the APNG without advancing it");
+
+            using var operation = new ModInstallOperation(_ => { });
+            Check(icon.Playing && IsTimerRunning(), "an operation starts the icon before its first task row");
+            var finished = tasks.RunTaskAsync("Last task in the plan", queued: true, (_, _) => Task.FromResult(true),
+                result => result, false, operation: operation);
+            Pump(finished);
+            Check(finished.Result && tasks.QueuedTasks.Count == 0 && icon.Playing && IsTimerRunning(),
+                "the task icon animates until the operation finishes, including gaps between rows");
+
+            var frame = icon.Source;
+            Pump(Task.Run(operation.Dispose));
+            Check(tasks.IsSafeState() && !indicator.Animate && !icon.Playing && !IsTimerRunning() && ReferenceEquals(icon.Source, frame),
+                "finishing the last operation from a background thread pauses the APNG and keeps its frame visible");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static void UploadCancellationChecks(TaskViewModel tasks, string output)

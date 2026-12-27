@@ -30,6 +30,7 @@ namespace Knossos.NET.ViewModels
 
         [ObservableProperty] internal bool buttonsVisible = true;
         internal event Action? ActivityChanged;
+        internal event Action<bool>? BackgroundWorkChanged;
         internal event Action<string>? ModInstallStatusChanged;
 
         public TaskViewModel()
@@ -185,11 +186,13 @@ namespace Knossos.NET.ViewModels
         private void UpdateBackgroundWork(bool workAdded = false)
         {
             var active = activeTasks.Count != 0 || queue.Count != 0 || activeOperations.Count != 0;
+            var changed = active != hasBackgroundWork;
             // A new request can recover the Android service while another request is still cleaning up.
-            if (active == hasBackgroundWork && !workAdded) return;
+            if (!changed && !workAdded) return;
             hasBackgroundWork = active;
             try { AndroidHelper.UpdateTaskActivity?.Invoke(active); }
             catch (Exception error) { Log.Add(Log.LogSeverity.Error, nameof(UpdateBackgroundWork), error); }
+            if (changed) BackgroundWorkChanged?.Invoke(active);
         }
 
         public void CancelAllRunningTasks() => Dispatcher.UIThread.Invoke(() =>
