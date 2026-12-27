@@ -1,66 +1,70 @@
-﻿using System;
-using System.Threading.Tasks;
+using Avalonia.Threading;
+using System;
+using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels.Templates.Tasks
 {
-    public partial class TaskItemViewModel : ViewModelBase
+    public partial class TaskItemViewModel
     {
-        public async Task<bool> DecompressNebulaFile(string filepath, string? filename, string dest, CancellationTokenSource? cancelSource = null, bool extractFullPath = true)
+        public async Task<bool> DecompressNebulaFile(string filepath, string? filename, string dest,
+            CancellationTokenSource? cancelSource = null, bool extractFullPath = true)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
+            var cancellation = cancelSource ?? ownedCancellation!;
+            var token = cancellation.Token;
             try
             {
-                if (!TaskIsSet)
-                {
-                    TaskIsSet = true;
-                    CancelButtonVisible = false;
-                    Name = "Decompressing " + filename;
-                    ShowProgressText = true;
-                    ProgressBarMin = 0;
-                    ProgressCurrent = 0;
-                    ProgressBarMax = 100;
-                    if (cancelSource != null)
-                    {
-                        cancellationTokenSource = cancelSource;
-                    }
-                    else
-                    {
-                        cancellationTokenSource = new CancellationTokenSource();
-                    }
+                if (TaskIsSet) throw new InvalidOperationException("This task has already been assigned.");
+                TaskIsSet = true;
+                cancellationTokenSource = cancellation;
+                Name = "Extracting " + filename;
+                Info = string.Empty;
+                ProgressBarMax = 100;
+                if (token.IsCancellationRequested) return CompleteTaskCancellation();
 
-                    var extracted = await KnUtils.DecompressFile(filepath, dest, cancellationTokenSource, extractFullPath, deCompressionCallback);
-                    return cancellationTokenSource.IsCancellationRequested ? CompleteTaskCancellation() : extracted;
-                }
-                else
-                {
-                    throw new Exception("The task is already set, it cant be changed or re-assigned.");
-                }
+                if (!File.Exists(filepath)) throw new FileNotFoundException("The archive could not be found.", filepath);
+                if (!Directory.Exists(dest)) throw new DirectoryNotFoundException("The extraction folder is unavailable: " + dest);
+
+                var extracted = await KnUtils.DecompressFile(filepath, dest, cancellation, extractFullPath, deCompressionCallback);
+                if (token.IsCancellationRequested) return CompleteTaskCancellation();
+                if (!extracted)
+                    return CompleteTaskFailure("Could not extract the archive. Check the archive and available disk space.");
+
+                ProgressCurrent = ProgressBarMax;
+                CompleteTaskSuccess();
+                return true;
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                Info = "Task Cancelled";
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                Info = "Task Failed";
-                IsCompleted = false;
+                return CompleteTaskFailure(error, nameof(DecompressNebulaFile));
+            }
+            finally
+            {
                 CancelButtonVisible = false;
-                cancellationTokenSource?.Cancel();
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.DecompressTask()", ex);
-                return false;
+                cancellationTokenSource = null;
             }
         }
+
+        internal async Task<bool> ExtractChildArchiveAsync(string path, string filename, string destination, CancellationTokenSource cancellation)
+        {
+            var extraction = new TaskItemViewModel { Name = "Extracting " + filename };
+            await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, extraction));
+            var extracted = await extraction.DecompressNebulaFile(path, filename, destination, cancellation);
+            if (extracted)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(extraction));
+                return true;
+            }
+
+            if (cancellation.IsCancellationRequested) return false;
+            throw new IOException(filename + ": " + extraction.Info);
+        }
+
     }
 }

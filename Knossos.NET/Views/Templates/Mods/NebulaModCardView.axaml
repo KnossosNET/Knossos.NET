@@ -36,8 +36,8 @@
 		</StackPanel>
 		<!--Installing Overlay-->
 		<StackPanel IsVisible="{Binding IsInstalling}" Opacity="0.8" ZIndex="3" Background="Black" Width="150" Height="225" VerticalAlignment="Top">
-			<Label Content="Installing..." FontWeight="Bold" FontSize="14" VerticalContentAlignment="Center" CornerRadius="40" HorizontalContentAlignment="Center" HorizontalAlignment="Center" Margin="0,50,0,0" Width="100"></Label>
-			<Button Command="{Binding ButtonCommand}" CommandParameter="cancel" Content="Cancel"  Classes="Cancel Rounded" HorizontalAlignment="Center" Margin="0,5,0,0" Width="100" ></Button>
+			<Label Content="{Binding InstallStatus}" FontWeight="Bold" FontSize="14" VerticalContentAlignment="Center" CornerRadius="40" HorizontalContentAlignment="Center" HorizontalAlignment="Center" Margin="0,50,0,0" Width="100"></Label>
+			<Button Command="{Binding ButtonCommand}" CommandParameter="cancel" Content="Cancel" IsEnabled="{Binding CanCancelInstall}" Classes="Cancel Rounded" HorizontalAlignment="Center" Margin="0,5,0,0" Width="100" />
 		</StackPanel>
 	</Grid>
 	

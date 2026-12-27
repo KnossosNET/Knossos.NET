@@ -10,6 +10,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<bool> CreateModNebula(Mod mod, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -23,13 +24,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     IsFileDownloadTask = false;
                     Name = "Creating mod on Nebula Database";
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     var cleanMod = new Mod();
                     cleanMod.id = mod.id;
@@ -39,6 +36,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     cleanMod.tags = mod.tags;
                     cleanMod.isPrivate = true;
                     var result = await Nebula.CreateMod(cleanMod);
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                     if (result == null || result != "ok")
                     {
                         if (result != null)
@@ -49,11 +47,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         {
                             Info = "Create mod failed for unknown reasons.";
                         }
-                        throw new TaskCanceledException();
+                        throw new InvalidOperationException(Info);
                     }
                     Info = "Done";
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return true;
                 }
@@ -62,44 +59,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.CreateModNebula()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(CreateModNebula));
             }
         }
     }

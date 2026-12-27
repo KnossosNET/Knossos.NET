@@ -9,6 +9,7 @@ using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Templates.Tasks;
 
 static partial class Program
 {
@@ -220,7 +221,7 @@ static partial class Program
         {
             catalogField.SetValue(null, null);
             settingsField.SetValue(null, Activator.CreateInstance(settingsField.FieldType));
-            _ = new TaskViewModel();
+            var tasks = new TaskViewModel();
             httpFactory.SetValue(null, new CatalogHttpFactory(request =>
             {
                 var host = request.RequestUri!.Host;
@@ -251,6 +252,25 @@ static partial class Program
             primaryValid = true;
             Check(Refresh() && transfers.Count == 4,
                 "a failed catalog download does not mark its ETag as accepted");
+
+            int probes = 0;
+            httpFactory.SetValue(null, new CatalogHttpFactory(request =>
+            {
+                probes++;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Headers = { ETag = new EntityTagHeaderValue("\"replacement-catalog\"") },
+                    Content = new StringContent(validCatalog, Encoding.UTF8, "application/json")
+                };
+            }));
+            tasks.TaskList.CollectionChanged += (_, change) =>
+            {
+                if (change.NewItems?[0] is TaskItemViewModel child)
+                    child.CancelTaskCommand();
+            };
+            Check(!Refresh() && operation.IsCancellationRequested && probes == 1 && tasks.TaskList[^1].IsCancelled &&
+                  File.ReadAllText(path) == validCatalog && !File.Exists(temporary),
+                "cancelling a catalog download stops mirror fallback and preserves the last catalog");
         }
         finally
         {

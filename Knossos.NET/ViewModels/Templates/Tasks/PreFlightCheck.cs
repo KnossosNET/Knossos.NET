@@ -10,6 +10,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<string> PreFlightCheck(Mod mod, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -23,13 +24,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     IsFileDownloadTask = false;
                     Name = "Pre-flight Check";
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
                     if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    {
+                        CompleteTaskCancellation();
+                        return "fail";
+                    }
 
                     var cleanMod = new Mod();
                     cleanMod.id = mod.id;
@@ -52,20 +53,24 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     cleanMod.attachments = new string[0];
 
                     var result = await Nebula.PreflightCheck(cleanMod);
+                    if (cancellationTokenSource.IsCancellationRequested)
+                    {
+                        CompleteTaskCancellation();
+                        return "fail";
+                    }
                     if (result == null || (result != "ok" && result.ToLower() != "duplicated version"))
                     {
                         if (result != null)
                         {
-                            throw new TaskCanceledException("Preflight failed. Reason: " + result);
+                            throw new InvalidOperationException("Preflight failed. Reason: " + result);
                         }
                         else
                         {
-                            throw new TaskCanceledException("Preflight failed for unknown reasons.");
+                            throw new InvalidOperationException("Preflight failed for unknown reasons.");
                         }
                     }
                     Info = result;
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return result;
                 }
@@ -74,43 +79,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException tc)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = tc.InnerException?.Message ?? tc.Message;
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
+                CompleteTaskCancellation();
                 return "fail";
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PreFlightCheck()", ex);
+                CompleteTaskFailure(ex, nameof(PreFlightCheck));
                 return "fail";
             }
         }

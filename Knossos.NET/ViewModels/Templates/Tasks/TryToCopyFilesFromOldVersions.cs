@@ -39,6 +39,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         /// <returns>true if sucessfully copied all files for this package from an old version, false otherwise</returns>
         public async Task<bool> TryToCopyFilesFromOldVersions(Mod mod, List<Mod> oldVersions, ModFile file, ModPackage? package, bool compressMod, bool useHardlinks, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -85,10 +86,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         return false;
                     }
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
                     if (cancellationTokenSource.IsCancellationRequested)
                         return CompleteTaskCancellation();
@@ -227,8 +225,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     {
                                         Info = copySrcList.Count() + " files hardlinked OK";
                                     }
-                                    //IsCompleted = true;
                                     ProgressCurrent = ProgressBarMax;
+                                    CompleteTaskSuccess();
                                     return true;
                                 }
                             }
@@ -244,23 +242,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                Info = "Cancelled";
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Aborted, check log";
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.TryToCopyFilesFromOldVersions()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(TryToCopyFilesFromOldVersions));
             }
         }
     }

@@ -58,7 +58,7 @@
       <Border Classes="surface" Padding="12" IsVisible="{Binding IsBusy}">
         <StackPanel Spacing="6">
           <TextBlock Text="{Binding ActiveTask.Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-          <TextBlock Text="{Binding ActiveTask.Info}" Classes="muted" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding ActiveTask.Detail}" Classes="muted" TextWrapping="Wrap"/>
           <ProgressBar Minimum="0" Maximum="{Binding ActiveTask.ProgressBarMax}" Value="{Binding ActiveTask.ProgressCurrent}" Height="6"/>
           <Button Content="Cancel download" Command="{Binding CancelDownloadCommand}"/>
         </StackPanel>

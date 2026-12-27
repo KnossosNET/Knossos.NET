@@ -24,8 +24,9 @@ namespace Knossos.NET.Classes.FS2Installer
 
         internal static bool IsRetail(Mod mod) => mod.id == "FS2" && mod.parent == "FS2" && mod.type == ModType.tc;
 
-        internal static async Task MoveAsync(string source, string destination, CancellationToken token, Action<float> progress)
+        internal static async Task<bool> MoveAsync(string source, string destination, CancellationToken token, Action<float> progress)
         {
+            if (token.IsCancellationRequested) return false;
             source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
             destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
             if (Knossos.LibraryPathComparer.Equals(source, destination))
@@ -35,10 +36,11 @@ namespace Knossos.NET.Classes.FS2Installer
             var dataFiles = new List<RetailFile>();
             var dataDirectories = new List<RetailDirectory>();
             CollectData(source, dataFiles, dataDirectories, token);
+            if (token.IsCancellationRequested) return false;
             var files = rootFiles.Concat(dataFiles).OrderBy(file => file.IsMetadata).ToArray();
             var destinationPaths = files.Select(file => file.RelativePath);
             Fs2RetailFiles.CheckDestination(destination, destinationPaths);
-            token.ThrowIfCancellationRequested();
+            if (token.IsCancellationRequested) return false;
 
             var transactionName = ModLibraryMove.TemporaryDirectoryPrefix + "retail-" + Guid.NewGuid().ToString("N");
             var sourceTransaction = Path.Combine(source, transactionName);
@@ -56,9 +58,10 @@ namespace Knossos.NET.Classes.FS2Installer
             try
             {
                 await StageAsync(source, stage, files, token, progress).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return false;
                 Fs2RetailFiles.CheckDestination(destination, destinationPaths);
                 CheckOriginals(source, files, dataDirectories);
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return false;
 
                 // Publish the retail files and data tree without overwriting existing content.
                 // The installation becomes visible to Knossos when its metadata arrives.
@@ -122,6 +125,7 @@ namespace Knossos.NET.Classes.FS2Installer
                 }
             }
             progress(1);
+            return true;
         }
 
         private static RetailFile[] FindRootFiles(string source)
@@ -159,7 +163,7 @@ namespace Knossos.NET.Classes.FS2Installer
             pending.Push(data);
             while (pending.TryPop(out var directory))
             {
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return;
                 var path = Path.GetRelativePath(source, directory.FullName);
                 Fs2RetailFiles.EnsureOrdinaryDirectoryPath(source, path);
                 directories.Add(new RetailDirectory(path, directory.LastWriteTimeUtc));
@@ -187,7 +191,7 @@ namespace Knossos.NET.Classes.FS2Installer
             {
                 foreach (var file in files)
                 {
-                    token.ThrowIfCancellationRequested();
+                    if (token.IsCancellationRequested) return;
                     var target = Path.Combine(stage, file.RelativePath);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     await using (var input = new FileStream(Path.Combine(source, file.RelativePath),
@@ -196,7 +200,8 @@ namespace Knossos.NET.Classes.FS2Installer
                         FileShare.None, bufferSize, useAsync: true))
                     {
                         int count;
-                        while ((count = await input.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false)) > 0)
+                        while (!token.IsCancellationRequested &&
+                            (count = await input.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false)) > 0)
                         {
                             await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                             copied += count;
@@ -208,8 +213,12 @@ namespace Knossos.NET.Classes.FS2Installer
                             }
                         }
                     }
+                    if (token.IsCancellationRequested) return;
                     File.SetLastWriteTimeUtc(target, file.LastWriteTimeUtc);
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
             }
             finally
             {

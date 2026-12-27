@@ -6,6 +6,8 @@ using AndroidX.Core.View;
 using Avalonia.Android;
 using Avalonia.Threading;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.ViewModels;
+using Knossos.NET.Views;
 using AndroidNet = global::Android.Net;
 
 namespace Knossos.NET.Android;
@@ -23,7 +25,10 @@ namespace Knossos.NET.Android;
 public class MainActivity : AvaloniaMainActivity
 {
     private const string ApkMimeType = "application/vnd.android.package-archive";
+    private const int TaskNotificationPermissionRequest = 2017;
+    private const string TaskNotificationPermissionAsked = "TaskNotificationPermissionAsked";
     private static string? pendingApkInstallPath;
+    private bool resumed;
 
     public static MainActivity? Instance { get; private set; }
 
@@ -55,7 +60,7 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+        AndroidHelper.UpdateTaskActivity = UpdateTaskActivity;
         //Window?.AddFlags(WindowManagerFlags.Fullscreen);
 
         Instance = this;
@@ -77,6 +82,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        LauncherTaskService.Update(TaskViewModel.Instance?.HasBackgroundWork == true, launcherVisible: true);
         hideSystemUI();
 
         if (pendingApkInstallPath != null && PackageManager?.CanRequestPackageInstalls() == true)
@@ -84,6 +90,56 @@ public class MainActivity : AvaloniaMainActivity
             var apkPath = pendingApkInstallPath;
             pendingApkInstallPath = null;
             OpenPackageInstaller(apkPath);
+        }
+    }
+
+    protected override void OnPostResume()
+    {
+        base.OnPostResume();
+        resumed = true;
+        if (TaskViewModel.Instance?.HasBackgroundWork == true)
+            RequestTaskNotifications();
+    }
+
+    protected override void OnPause()
+    {
+        resumed = false;
+        base.OnPause();
+    }
+
+    private static void UpdateTaskActivity(bool active)
+    {
+        LauncherTaskService.Update(active, launcherVisible: Instance?.resumed == true);
+        if (active) Instance?.RequestTaskNotifications();
+    }
+
+    private void RequestTaskNotifications()
+    {
+        if (!resumed || !OperatingSystem.IsAndroidVersionAtLeast(33)) return;
+        const string permission = global::Android.Manifest.Permission.PostNotifications;
+        if (CheckSelfPermission(permission) == Permission.Granted) return;
+
+        try
+        {
+            using var preferences = GetPreferences(FileCreationMode.Private);
+            if (preferences == null || preferences.GetBoolean(TaskNotificationPermissionAsked, false)) return;
+            RequestPermissions(new[] { permission }, TaskNotificationPermissionRequest);
+            using var editor = preferences.Edit();
+            editor?.PutBoolean(TaskNotificationPermissionAsked, true);
+            editor?.Apply();
+        }
+        catch (Exception error)
+        {
+            Log.Add(Log.LogSeverity.Warning, nameof(RequestTaskNotifications), error);
+        }
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == TaskNotificationPermissionRequest && grantResults is [Permission.Denied])
+        {
+            MessageBox.Notify(null, "Tasks can still run in the background. To show download notifications, open Settings > Apps > Knossos.NET > Notifications.", "Task notifications");
         }
     }
 

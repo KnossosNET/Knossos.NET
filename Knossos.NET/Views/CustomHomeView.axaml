@@ -143,8 +143,10 @@
                             <Button x:Name="ButtonInfo" Content="More Info" Command="{Binding HardcodedButtonCommand}" CommandParameter="details"
                                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                     IsVisible="{Binding !Installing}" IsEnabled="{Binding NebulaVersionsAvailable}"/>
+                            <TextBlock Classes="muted" Text="{Binding InstallStatus}" TextWrapping="Wrap" IsVisible="{Binding Installing}"/>
                             <Button Classes="danger" Content="Cancel" Command="{Binding HardcodedButtonCommand}" CommandParameter="cancel"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="{Binding Installing}"/>
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="{Binding Installing}"
+                                    IsEnabled="{Binding CanCancelInstall}"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

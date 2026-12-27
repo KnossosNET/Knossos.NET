@@ -6,13 +6,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Views;
 using System.IO;
 using System.Threading.Tasks;
-using System.Threading;
 
 namespace Knossos.NET.ViewModels.Templates.Mods
 {
     public partial class NebulaModCardViewModel : ViewModelBase, IComparable<NebulaModCardViewModel>
     {
-        private CancellationTokenSource? cancellationTokenSource = null;
         public Mod? modJson { get; set; }
         public string? ID { get { return modJson != null ? modJson.id : null; } }
 
@@ -52,8 +50,13 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
         }
 
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(IsInstalling))]
+        internal string? installStatus;
+
+        internal bool IsInstalling => InstallStatus != null;
+
         [ObservableProperty]
-        internal bool isInstalling = false;
+        internal bool canCancelInstall;
 
         [ObservableProperty]
         internal bool cardVisible = true;
@@ -127,31 +130,10 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
         }
 
-        public void InstallingMod(CancellationTokenSource cancelToken)
-        {
-            IsInstalling = true;
-            cancellationTokenSource = cancelToken;
-            FreespaceViewModel.Instance?.SetInstalling(ID!, true);
-        }
-
-        public void CancelInstall()
-        {
-            IsInstalling = false;
-            cancellationTokenSource = null;
-            FreespaceViewModel.Instance?.SetInstalling(ID!, false);
-        }
-
         public void CancelInstallCommand()
         {
-            IsInstalling = false;
-            try
-            {
-                cancellationTokenSource?.Cancel();
-            }
-            catch { }
-            cancellationTokenSource = null;
-            TaskViewModel.Instance?.CancelAllInstallTaskWithID(ID!, ModVersion);
-            FreespaceViewModel.Instance?.SetInstalling(ID!,false);
+            if (ID is { } id && ModVersion is { } version)
+                TaskViewModel.Instance?.CancelAllInstallTaskWithID(id, version);
         }
 
         internal async void ButtonCommandDetails()

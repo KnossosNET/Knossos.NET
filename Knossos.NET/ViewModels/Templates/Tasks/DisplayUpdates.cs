@@ -16,7 +16,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 if (!TaskIsSet)
                 {
                     TaskIsSet = true;
-                    IsCompleted = true;
+                    CompleteTaskSuccess();
                     IsTextTask = true;
                     var newMods = updatedMods.Where(x => x.isNewMod && x.type == ModType.mod);
                     var newTCs = updatedMods.Where(x => x.isNewMod && x.type == ModType.tc);
@@ -77,7 +77,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             });
                         }
                     }
-                    Dispatcher.UIThread.InvokeAsync(() => TaskRoot.Add(this));
                 }
                 else
                 {

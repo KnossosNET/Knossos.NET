@@ -53,26 +53,24 @@ namespace Knossos.NET.Classes.Tasks
                 throw new IOException($"The destination library '{library}' is unavailable.");
         }
 
-        internal static async Task MoveAsync(Mod mod, string library, string destination, CancellationToken token, Action<float> progress)
+        internal static async Task<bool> MoveAsync(Mod mod, string library, string destination, CancellationToken token, Action<float> progress)
         {
+            if (token.IsCancellationRequested) return false;
             var source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mod.fullPath));
             if (Knossos.LibraryPathComparer.Equals(source, destination))
-                return;
+                return true;
             CheckLibrary(library, Knossos.GetLibraryPaths());
             if (Fs2RetailMove.IsRetail(mod))
-            {
-                await Fs2RetailMove.MoveAsync(source, destination, token, progress).ConfigureAwait(false);
-                return;
-            }
+                return await Fs2RetailMove.MoveAsync(source, destination, token, progress).ConfigureAwait(false);
 
             var destinationParent = Path.GetDirectoryName(destination)!;
             Directory.CreateDirectory(destinationParent);
-            token.ThrowIfCancellationRequested();
+            if (token.IsCancellationRequested) return false;
             try
             {
                 // A rename on the same filesystem preserves links, attributes and timestamps.
                 Directory.Move(source, destination);
-                return;
+                return true;
             }
             catch (IOException) when (Directory.Exists(source) && !Directory.Exists(destination) && !File.Exists(destination))
             {
@@ -84,11 +82,11 @@ namespace Knossos.NET.Classes.Tasks
             try
             {
                 var snapshot = CopyTree(source, staging, token, progress);
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return false;
                 CheckLibrary(library, Knossos.GetLibraryPaths());
                 if (snapshot?.FindChangedPath(token) is { } changedPath)
                     throw new IOException($"'{changedPath}' changed during the move. Try again after closing any applications using it.");
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return false;
                 Directory.Move(staging, destination);
                 try
                 {
@@ -101,6 +99,7 @@ namespace Knossos.NET.Classes.Tasks
                 }
 
                 CleanTemporaryDirectory(backup);
+                return true;
             }
             finally
             {

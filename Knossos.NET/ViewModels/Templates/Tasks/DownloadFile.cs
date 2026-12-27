@@ -1,23 +1,22 @@
-﻿using System;
-using System.Threading.Tasks;
-using System.Threading;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Tasks;
+using System;
+using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels.Templates.Tasks
 {
-    public partial class TaskItemViewModel : ViewModelBase
+    public partial class TaskItemViewModel
     {
+        private volatile CancellationTokenSource? restartCancellation;
         internal string? DownloadETag { get; private set; }
 
-        public async Task<bool?> DownloadFile(string url, string dest, string msg, bool showStopButton, string? tooltip, CancellationTokenSource? cancelSource = null)
-        {
-            string[] mirrors = { url };
-            return await DownloadFile(mirrors, dest, msg, showStopButton, tooltip, cancelSource);
-        }
+        public Task<bool?> DownloadFile(string url, string dest, string msg, bool showStopButton, string? tooltip,
+            CancellationTokenSource? cancelSource = null) =>
+            DownloadFile(new[] { url }, dest, msg, showStopButton, tooltip, cancelSource);
 
         public async Task<bool?> DownloadFile(string[] mirrors, string dest, string msg, bool showStopButton, string? tooltip,
             CancellationTokenSource? cancelSource = null, bool applyMirrorPreferences = false)
@@ -25,289 +24,176 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             var cancellation = cancelSource ?? ownedCancellation!;
             var token = cancellation.Token;
+            var temporary = dest + "." + Guid.NewGuid().ToString("N") + ".part";
+            var temporaryCreated = false;
+
             try
             {
-                if (!TaskIsSet)
+                if (TaskIsSet) throw new InvalidOperationException("This task has already been assigned.");
+                TaskIsSet = true;
+                cancellationTokenSource = cancellation;
+                CancelButtonVisible = showStopButton;
+                Name = msg;
+                Tooltip = tooltip?.Trim();
+                IsFileDownloadTask = true;
+
+                if (token.IsCancellationRequested) return CompleteTaskCancellation();
+                var eligible = applyMirrorPreferences ? Nebula.SelectArchiveUrls(mirrors) : mirrors;
+                if (eligible.Length == 0)
+                    return CompleteTaskFailure(mirrors.Length == 0 ? "No download URLs are available." : "All mirrors for this archive are disabled.");
+
+                var previousMirror = -1;
+                var attempts = 0;
+                const int maxAttempts = 15;
+                while (true)
                 {
-                    TaskIsSet = true;
-                    ProgressBarMax = 100;
+                    if (token.IsCancellationRequested) return CompleteTaskCancellation();
+                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    restartCancellation = attempt;
+                    restartDownload = false;
                     ProgressCurrent = 0;
-                    IsFileDownloadTask = true;
-                    cancellationTokenSource = cancellation;
-                    CancelButtonVisible = showStopButton;
-                    Name = msg;
-                    if (tooltip != null)
+                    ProgressBarMax = 0;
+                    Info = attempts == 0 ? "Connecting…" : $"Retrying download ({attempts + 1}/{maxAttempts})…";
+
+                    var skipPrevious = previousMirror >= 0 && eligible.Length > 1;
+                    var index = Random.Shared.Next(eligible.Length - (skipPrevious ? 1 : 0));
+                    if (skipPrevious && index >= previousMirror) index++;
+                    previousMirror = index;
+                    var uri = new Uri(eligible[index]);
+                    CurrentMirror = uri.Host;
+
+                    try
                     {
-                        Tooltip = tooltip.Trim();
-                        TooltipVisible = true;
-                    }
+                        temporaryCreated = true;
+                        var (finished, etag) = await DownloadToFileAsync(uri, temporary, attempt.Token).ConfigureAwait(false);
+                        if (!finished || restartDownload) continue;
 
-                    var downloadProgress = (long? filesize, long bytesDownloaded, string speed, double? progressPercentage) =>
-                    {
-                        if (token.IsCancellationRequested) return false;
-                        if (progressPercentage.HasValue && filesize.HasValue)
-                        {
-                            ProgressCurrent = (float)progressPercentage.Value;
-                            Info = KnUtils.FormatBytes(bytesDownloaded) + " / " + KnUtils.FormatBytes(filesize.Value) + " @ " + speed;
-                        }
-
-                        return restartDownload;
-                    };
-
-                    if (token.IsCancellationRequested) return CompleteTaskCancellation();
-
-                    var eligible = applyMirrorPreferences ? Nebula.SelectArchiveUrls(mirrors) : mirrors;
-                    if (eligible.Length == 0)
-                    {
-                        Info = mirrors.Length == 0 ? "No download URLs are available." : "All mirrors for this archive are disabled.";
-                        CancelButtonVisible = false;
-                        return false;
-                    }
-                    var result = await Download(eligible, dest, downloadProgress);
-
-                    if (token.IsCancellationRequested) return CompleteTaskCancellation();
-                    CancelButtonVisible = false;
-                    if (result)
-                    {
-                        IsCompleted = true;
+                        if (token.IsCancellationRequested) return CompleteTaskCancellation();
+                        File.Move(temporary, dest, overwrite: true);
+                        temporaryCreated = false;
+                        DownloadETag = etag;
+                        CompleteTaskSuccess();
                         return true;
                     }
-                    else
+                    catch (OperationCanceledException) when (restartDownload && !token.IsCancellationRequested)
                     {
-                        IsCompleted = false;
-                        return false;
+                        // An explicit restart does not use a retry.
                     }
-                }
-                else
-                {
-                    throw new Exception("The task is already set, it cant be changed or re-assigned.");
+                    catch (Exception error) when ((error is HttpRequestException or HttpIOException or OperationCanceledException or TimeoutException) &&
+                        !token.IsCancellationRequested)
+                    {
+                        if (++attempts == maxAttempts) throw;
+                        Log.Add(Log.LogSeverity.Warning, nameof(DownloadFile), error);
+                    }
+                    finally
+                    {
+                        restartCancellation = null;
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return CompleteTaskCancellation();
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.DownloadFile()", ex);
-                return false;
+                return CompleteTaskFailure(error, nameof(DownloadFile));
             }
             finally
             {
+                CancelButtonVisible = false;
                 if (ReferenceEquals(cancellationTokenSource, cancellation)) cancellationTokenSource = null;
+                if (temporaryCreated)
+                {
+                    try { File.Delete(temporary); }
+                    catch (Exception error) { Log.Add(Log.LogSeverity.Warning, nameof(DownloadFile), error); }
+                }
             }
         }
 
-        private async Task<bool> Download(string[] downloadMirrors, string destinationFilePath, Func<long?, long, string, double?, bool> progressChanged)
+        private async Task<(bool Finished, string? ETag)> DownloadToFileAsync(Uri url, string destination, CancellationToken token)
         {
-            Random rnd = new Random();
-            int maxRetries = 15;
-            int count = 0;
-            bool result = false;
-            IsFileDownloadTask = true;
-            int lastMirrorIndex = -1;
-            do
+            Log.Add(Log.LogSeverity.Information, nameof(DownloadFile), "Downloading file: " + url);
+            using var client = KnUtils.GetHttpClient();
+            var isJson = url.AbsolutePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+            if (isJson) client.DefaultRequestHeaders.Add("Accept-Encoding", "br, gzip, deflate");
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            var total = response.Content.Headers.ContentLength;
+            ProgressBarMax = total > 0 ? 100 : 0;
+            await using var responseStream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            var limit = Knossos.globalSettings.maxDownloadSpeed;
+            using var throttled = limit > 0 && !isJson
+                ? new ThrottledStream(responseStream, limit) : null;
+            var input = (Stream?)throttled ?? responseStream;
+            const int bufferSize = 262144;
+            await using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize, useAsync: true);
+            var buffer = new byte[throttled != null ? (int)Math.Clamp(limit, 1, bufferSize) : bufferSize];
+            var speedTimer = Stopwatch.StartNew();
+            var stallTimer = Stopwatch.StartNew();
+            long bytes = 0, bytesAtLastReport = 0, bytesAtLastStallCheck = 0;
+            var antiStuck = Knossos.globalSettings.antiStuck;
+            var stallWindow = TimeSpan.FromSeconds(30);
+            const long minimumBytesPerWindow = 102400;
+
+            while (!restartDownload)
             {
-                if (cancellationTokenSource!.IsCancellationRequested) return false;
-                if (restartDownload)
+                while (pauseDownload && !restartDownload)
                 {
-                    restartDownload = false;
+                    await Task.Delay(250, token).ConfigureAwait(false);
+                    speedTimer.Restart();
+                    stallTimer.Restart();
+                    bytesAtLastStallCheck = bytes;
+                    bytesAtLastReport = bytes;
                 }
-                else
+                if (restartDownload) break;
+
+                int received;
+                using (var timeout = antiStuck ? CancellationTokenSource.CreateLinkedTokenSource(token) : null)
                 {
-                    count++;
-                }
-                var skipPrevious = lastMirrorIndex >= 0 && downloadMirrors.Length > 1;
-                var mirrorIndex = rnd.Next(downloadMirrors.Length - (skipPrevious ? 1 : 0));
-                if (skipPrevious && mirrorIndex >= lastMirrorIndex) mirrorIndex++;
-                var uri = new Uri(downloadMirrors[mirrorIndex]);
-
-                CurrentMirror = uri.Host;
-                lastMirrorIndex = mirrorIndex;
-
-                if (count > 1)
-                {
-                    Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.Download(List<mirrors>)", "Retrying download of file: " + uri.ToString());
-                }
-                result = await Download(uri, destinationFilePath, progressChanged);
-            } while (result != true && count < maxRetries);
-
-            return result;
-        }
-
-        private async Task<bool> Download(Uri downloadUrl, string destinationFilePath, Func<long?, long, string, double?, bool> progressChanged)
-        {
-            var token = cancellationTokenSource!.Token;
-            try
-            {
-                bool isJson = false;
-                Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.Download()", "Downloading file: " + downloadUrl);
-                System.Diagnostics.Stopwatch stopwatch = new System.Diagnostics.Stopwatch();
-
-                // ANTI-STUCK CONFIG
-                // If less ANTI_STUCK_MIN_BYTES are downloaded in ANTI_STUCK_CHECK_SECONDS
-                // The download is restarted with a mirror swap
-                const int ANTI_STUCK_CHECK_SECONDS = 30;
-                const long ANTI_STUCK_MIN_BYTES = 102400; // 100 KB (3.33 KB/s)
-                DateTime lastStallCheck = DateTime.UtcNow;
-                long bytesAtLastCheck = 0;
-                // =================================
-
-                using var httpClient = KnUtils.GetHttpClient();
-                if (downloadUrl.ToString().ToLower().Contains(".json"))
-                {
-                    httpClient.DefaultRequestHeaders.Add("Accept-Encoding", "br, gzip, deflate");
-                    isJson = true;
-                }
-                using var response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
-                if (token.IsCancellationRequested) return false;
-                response.EnsureSuccessStatusCode();
-
-                long? totalBytes = response.Content.Headers.ContentLength;
-
-                if (!totalBytes.HasValue)
-                {
-                    foreach (string s in response.Headers.Vary)
+                    timeout?.CancelAfter(stallWindow);
+                    try { received = await input.ReadAsync(buffer.AsMemory(), timeout?.Token ?? token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !token.IsCancellationRequested)
                     {
-                        if (s == "Accept-Encoding")
-                        {
-                            using var c = KnUtils.GetHttpClient();
-                            c.Timeout = TimeSpan.FromSeconds(30);
-                            using var r = await c.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
-                            totalBytes = r.Content.Headers.ContentLength;
-                            continue;
-                        }
+                        throw new TimeoutException($"{url.Host} stopped sending data.");
                     }
                 }
 
-                using var contentStream = Knossos.globalSettings.maxDownloadSpeed > 0 && !isJson ? new ThrottledStream(response.Content.ReadAsStream(), Knossos.globalSettings.maxDownloadSpeed) : response.Content.ReadAsStream();
-                var totalBytesRead = 0L;
-                var totalBytesPerSecond = 0L;
-                var readCount = 0L;
-                var buffer = new byte[262144];
-                var isMoreToRead = true;
-                var speed = string.Empty;
-
-                static double? calculatePercentage(long? totalDownloadSize, long totalBytesRead) => totalDownloadSize.HasValue ? Math.Round((double)totalBytesRead / totalDownloadSize.Value * 100, 2) : null;
-
-                using var fileStream = new FileStream(destinationFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 262144, true);
-                stopwatch.Start();
-                do
+                if (received == 0)
                 {
-                    while (pauseDownload && !restartDownload)
-                    {
-                        await Task.Delay(500);
-                        if (token.IsCancellationRequested) return false;
-                        // Reset anti-stuck counter on paused downloads
-                        lastStallCheck = DateTime.UtcNow;
-                        bytesAtLastCheck = totalBytesRead;
-                    }
+                    if (total.HasValue && bytes != total.Value)
+                        throw new HttpRequestException($"Received {bytes} of {total} expected bytes from {url.Host}.");
 
-                    if (token.IsCancellationRequested) return false;
-
-                    int bytesRead = 0;
-                    if (Knossos.globalSettings.antiStuck)
-                    {
-                        //If there is zero progress, cancel (throws exception)
-                        using var readTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(ANTI_STUCK_CHECK_SECONDS));
-                        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, readTimeoutCts.Token);
-                        try
-                        {
-                            bytesRead = await contentStream.ReadAsync(buffer.AsMemory(), linkedCts.Token);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            if (readTimeoutCts.IsCancellationRequested && !token.IsCancellationRequested)
-                            {
-                                Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.Download",
-                                $"[ANTI-STUCK] Mirror {CurrentMirror ?? downloadUrl.Host} is stuck. " +
-                                "Changing to a diferent mirror...");
-                            }
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        bytesRead = await contentStream.ReadAsync(buffer.AsMemory(), token);
-                    }
-
-                    if (token.IsCancellationRequested) return false;
-
-                    if (bytesRead == 0)
-                    {
-                        isMoreToRead = false;
-
-                        if (progressChanged(totalBytes, totalBytesRead, string.Empty, calculatePercentage(totalBytes, totalBytesRead)))
-                        {
-                            stopwatch.Reset();
-                            return false;
-                        }
-
-                        continue;
-                    }
-
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-
-                    totalBytesRead += bytesRead;
-                    totalBytesPerSecond += bytesRead;
-                    readCount++;
-
-                    if (stopwatch.Elapsed.TotalSeconds >= 1)
-                    {
-                        speed = KnUtils.FormatBytes(totalBytesPerSecond) + "/s";
-                        totalBytesPerSecond = 0L;
-                        stopwatch.Restart();
-                    }
-
-                    // Anti-Stuck check
-                    if (Knossos.globalSettings.antiStuck && (DateTime.UtcNow - lastStallCheck).TotalSeconds >= ANTI_STUCK_CHECK_SECONDS)
-                    {
-                        long bytesInWindow = totalBytesRead - bytesAtLastCheck;
-
-                        if (bytesInWindow < ANTI_STUCK_MIN_BYTES)
-                        {
-                            string speedStr = KnUtils.FormatBytes(bytesInWindow / ANTI_STUCK_CHECK_SECONDS) + "/s";
-                            Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.Download",
-                                $"[ANTI-STUCK] Mirror {CurrentMirror ?? downloadUrl.Host} is stuck (too slow). " +
-                                $"Only {KnUtils.FormatBytes(bytesInWindow)} in {ANTI_STUCK_CHECK_SECONDS}s ({speedStr}). " +
-                                "Changing to a diferent mirror...");
-
-                            return false;
-                        }
-
-                        // reset counter
-                        lastStallCheck = DateTime.UtcNow;
-                        bytesAtLastCheck = totalBytesRead;
-                    }
-                    // =================================
-
-                    if (readCount % 100 == 0)
-                    {
-                        if (progressChanged(totalBytes, totalBytesRead, speed, calculatePercentage(totalBytes, totalBytesRead)))
-                        {
-                            stopwatch.Reset();
-                            return false;
-                        }
-                    }
+                    await output.FlushAsync(token).ConfigureAwait(false);
+                    Info = KnUtils.FormatBytes(bytes) + " downloaded";
+                    ProgressCurrent = ProgressBarMax;
+                    return (true, response.Headers.ETag?.Tag.Trim('"'));
                 }
-                while (isMoreToRead);
-                stopwatch.Reset();
-                DownloadETag = response.Headers.ETag?.ToString().Replace("\"", "");
-                return true;
+
+                await output.WriteAsync(buffer.AsMemory(0, received), token).ConfigureAwait(false);
+                bytes += received;
+                if (speedTimer.Elapsed.TotalSeconds >= 1)
+                {
+                    var rate = KnUtils.FormatBytes((long)((bytes - bytesAtLastReport) / speedTimer.Elapsed.TotalSeconds));
+                    if (total > 0) ProgressCurrent = (float)(100.0 * bytes / total.Value);
+                    var size = total.HasValue ? " / " + KnUtils.FormatBytes(total.Value) : string.Empty;
+                    Info = $"{KnUtils.FormatBytes(bytes)}{size} · {rate}/s";
+                    bytesAtLastReport = bytes;
+                    speedTimer.Restart();
+                }
+
+                if (antiStuck && stallTimer.Elapsed >= stallWindow)
+                {
+                    if (bytes - bytesAtLastStallCheck < minimumBytesPerWindow && (limit <= 0 || limit >= 4096))
+                        throw new TimeoutException($"{url.Host} is transferring data too slowly.");
+
+                    bytesAtLastStallCheck = bytes;
+                    stallTimer.Restart();
+                }
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                return false;
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.Download", ex);
-                return false;
-            }
+
+            return (false, null);
         }
     }
 }

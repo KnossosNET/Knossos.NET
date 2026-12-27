@@ -13,6 +13,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<bool> UploadModImages(Mod mod, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -26,13 +27,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     IsFileDownloadTask = false;
                     Name = "Uploading Mod Images";
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     //Screenshots
                     if (mod.screenshots != null && mod.screenshots.Any())
@@ -47,6 +44,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             Info = $"Screenshot Image {i} / {mod.screenshots.Length}";
                             ProgressCurrent++;
                             var checksum = await Nebula.UploadImage(mod.fullPath + Path.DirectorySeparatorChar + sc);
+                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                             if (checksum != null)
                             {
@@ -69,6 +67,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         Info = "Tile Image";
                         var checksum = await Nebula.UploadImage(mod.fullPath + Path.DirectorySeparatorChar + mod.tile);
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                         if (checksum != null)
                         {
@@ -86,6 +85,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         Info = "Banner Image";
                         var checksum = await Nebula.UploadImage(mod.fullPath + Path.DirectorySeparatorChar + mod.banner);
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                         if (checksum != null)
                         {
@@ -99,8 +99,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     }
                     ProgressCurrent++;
                     Info = "All images uploaded successfully";
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return true;
                 }
@@ -109,44 +108,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.UploadModImages()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(UploadModImages));
             }
         }
     }

@@ -14,13 +14,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 if (!TaskIsSet)
                 {
                     TaskIsSet = true;
-                    IsCompleted = true;
+                    CompleteTaskSuccess();
                     IsTextTask = true;
                     Name = msg;
                     if (tooltip != null)
                     {
                         Tooltip = tooltip.Trim();
-                        TooltipVisible = true;
+
                     }
                     if (textColor != null)
                     {

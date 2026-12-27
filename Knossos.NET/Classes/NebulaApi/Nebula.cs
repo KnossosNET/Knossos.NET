@@ -192,6 +192,7 @@ namespace Knossos.NET.Classes.NebulaApi
                     SaveSettings();
                 else displayUpdates = false;
 
+                if (token.IsCancellationRequested) return;
                 await RefreshCatalogTagsAsync().ConfigureAwait(false);
                 var updates = await InitialRepoLoad(token).ConfigureAwait(false);
                 if (updates is { Count: > 0 })
@@ -201,7 +202,7 @@ namespace Knossos.NET.Classes.NebulaApi
                         await Dispatcher.UIThread.InvokeAsync(() => TaskViewModel.Instance?.AddDisplayUpdatesTask(updates),
                             DispatcherPriority.Background);
                 }
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return;
                 if (userIsLoggedIn && CustomLauncher.CanUsePrivateCatalog)
                     await LoadPrivateMods(operation).ConfigureAwait(false);
                 repoLoaded = true;
@@ -240,8 +241,9 @@ namespace Knossos.NET.Classes.NebulaApi
             var unchanged = false;
             foreach (var url in RepoUrls)
             {
+                if (token.IsCancellationRequested) return false;
                 var mirror = await ProbeRepoMirrorAsync(url, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return false;
                 if (!mirror.Reachable) continue;
                 if (catalog != null && mirror.ETag != null && mirror.ETag == settings.repoV2Etag && url == settings.repoV2Source)
                 {
@@ -255,12 +257,12 @@ namespace Knossos.NET.Classes.NebulaApi
                 var downloaded = await Dispatcher.UIThread.InvokeAsync(() =>
                     tasks.AddFileDownloadTask(url, temporaryPath, task, true, description, operation, etag => downloadedETag = etag),
                     DispatcherPriority.Background).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
+                if (token.IsCancellationRequested) return false;
                 var candidate = downloaded == true
                     ? await TryReadCatalogAsync(temporaryPath, token).ConfigureAwait(false) : null;
                 if (candidate != null)
                 {
-                    token.ThrowIfCancellationRequested();
+                    if (token.IsCancellationRequested) return false;
                     try
                     {
                         File.Move(temporaryPath, repoPath, overwrite: true);
@@ -1952,11 +1954,9 @@ namespace Knossos.NET.Classes.NebulaApi
             /// </summary>
             /// <returns>true if the upload completed successfully or file is already uploaded, false otherwise</returns>
             /// <exception cref="ObjectDisposedException"></exception>
-            /// <exception cref="TaskCanceledException"></exception>
             public async Task<bool> Upload()
             {
-                if (cancellationTokenSource.IsCancellationRequested)
-                    throw new TaskCanceledException();
+                if (cancellationTokenSource.IsCancellationRequested) return false;
 
                 if (progressCallback != null)
                     progressCallback.Invoke("Starting Checkup...", 0, fileParts.Count());

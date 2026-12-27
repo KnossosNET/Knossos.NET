@@ -7,12 +7,12 @@
 	         xmlns:v="using:Knossos.NET.Views"
 			 xmlns:c="using:Knossos.NET.Controls"
 	         xmlns:vm="using:Knossos.NET.ViewModels.Templates.Tasks"
-	         x:DataType="vm:TaskInfoButtonViewModel">
+	         x:DataType="vm:TaskInfoButtonViewModel" Classes="Futuristic">
 	
 
 		<Grid>
 			<c:AnimatedImage ZIndex="0" VerticalAlignment="Center" HorizontalAlignment="Center" Stretch="Uniform" Extension="apng" Playing="{Binding Animate}" Path="avares://Knossos.NET/Assets/general/knossos.apng"/>
-			<TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding TaskNumber}"/>
+			<TextBlock FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding TaskNumber}"/>
 		</Grid>
 
 </UserControl>

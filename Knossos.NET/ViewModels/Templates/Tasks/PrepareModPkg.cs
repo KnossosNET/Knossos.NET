@@ -16,13 +16,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private static readonly SemaphoreSlim uploadRetryPromptLock = new(1, 1);
 
-        private async Task ConfirmPackageCompressionRetry(string archivePath, string modFullPath)
+        private async Task<bool> ConfirmPackageCompressionRetry(string archivePath, string modFullPath)
         {
-            await uploadRetryPromptLock.WaitAsync(cancellationTokenSource!.Token);
+            var cancellation = cancellationTokenSource!;
+            var token = cancellation.Token;
+            if (!await WaitForTaskCompletionAsync(uploadRetryPromptLock.WaitAsync(token), token)) return false;
             try
             {
-                if (cancellationTokenSource.IsCancellationRequested)
-                    throw new TaskCanceledException();
+                if (token.IsCancellationRequested) return false;
 
                 var libraryPath = Knossos.GetKnossosLibraryPath() ?? modFullPath;
                 var result = MessageBox.MessageBoxResult.Cancel;
@@ -38,8 +39,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         MessageBox.MessageBoxButtons.ContinueCancel);
                 });
 
-                if (result != MessageBox.MessageBoxResult.Continue)
-                    throw new TaskCanceledException();
+                if (result != MessageBox.MessageBoxResult.Continue) RequestCancellation(cancellation);
+                return !token.IsCancellationRequested;
             }
             finally
             {
@@ -49,6 +50,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
         private async Task<bool> PrepareModPkg(ModPackage pkg, string modFullPath, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -63,13 +65,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     Name = "Prepare Pkg: " + pkg.name;
                     var maxCrcAttempts = 25; //How many times try to compress a pkg with 7z in case of CRC error
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
                     //Create VP if needed
                     //Create filelist
@@ -79,27 +77,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     //Fill file.filename, file.checksum, file.dest, file.filesize
                     //Note: MacOSX builds must be compressed as tar.gz keeping symblinks as links
 
-                    if (!Directory.Exists(modFullPath + Path.DirectorySeparatorChar + pkg.folder))
-                    {
-                        Info = "Fail - No Dir";
-                        IsCompleted = true;
-                        CancelButtonVisible = false;
-                        ProgressCurrent = ProgressBarMax;
-                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Package folder: " + modFullPath + Path.DirectorySeparatorChar + pkg.folder + " does not exist.");
-                        throw new TaskCanceledException();
-                    }
+                    if (string.IsNullOrWhiteSpace(pkg.folder)) throw new IOException("The package has no folder: " + pkg.name);
+                    var packageFolder = Path.Combine(modFullPath, pkg.folder);
+                    if (!Directory.Exists(packageFolder))
+                        throw new DirectoryNotFoundException("Package folder is missing: " + packageFolder);
 
-                    var allfiles = Directory.GetFiles(modFullPath + Path.DirectorySeparatorChar + pkg.folder, "*.*", SearchOption.AllDirectories);
-                    if (!allfiles.Any())
-                    {
-                        Info = "Fail - No Files";
-                        IsCompleted = true;
-                        CancelButtonVisible = false;
-                        ProgressCurrent = ProgressBarMax;
-                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Package folder: " + modFullPath + Path.DirectorySeparatorChar + pkg.folder + " is empty.");
-                        throw new TaskCanceledException();
-                    }
-
+                    var allfiles = Directory.GetFiles(packageFolder, "*.*", SearchOption.AllDirectories);
+                    if (allfiles.Length == 0) throw new IOException("Package folder is empty: " + packageFolder);
 
                     var zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder + ".7z";
                     if (pkg.environment != null && pkg.environment.ToLower().Contains("macos"))
@@ -148,10 +132,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     if (!await compressor.CompressFile(vpPath, modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + "vps", zipPath, true))
                                     {
                                         Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Error while compressing the package");
-                                        //Disable failing and instead delete the file if it exists
-                                        //throw new TaskCanceledException();
                                         await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
-                                        await ConfirmPackageCompressionRetry(zipPath, modFullPath);
+                                        if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
+                                            return CompleteTaskCancellation();
                                     }
                                     else
                                     {
@@ -162,8 +145,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         {
                                             if(crcAttempt >= maxCrcAttempts)
                                             {
-                                                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ". Max attempts reached, cancelling upload...");
-                                                throw new TaskCanceledException();
+                                                throw new IOException("The compressed archive failed its integrity check after several attempts: " + zipPath);
                                             }
                                             Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ". Retrying...");
                                             ProgressBarMax = 100;
@@ -171,11 +153,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                             Info = "Retry: Compressing (7z)";
                                             await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
                                             crcAttempt++;
-                                            await ConfirmPackageCompressionRetry(zipPath, modFullPath);
+                                            if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
+                                                return CompleteTaskCancellation();
                                         }
                                     }
-                                    if (cancellationTokenSource.IsCancellationRequested)
-                                        throw new TaskCanceledException();
+                                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                                 } while (!crcResult);
                                 Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.PrepareModPkg()", "CRC Verify OK on File: " + zipPath);
                             }
@@ -187,7 +169,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         }
                         else
                         {
-                            throw new TaskCanceledException();
+                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                            throw new IOException("Could not read a file while preparing package " + pkg.name + ".");
                         }
 
                     }
@@ -213,7 +196,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 }
                                 else
                                 {
-                                    throw new TaskCanceledException();
+                                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                                    throw new IOException("Could not read a file while preparing package " + pkg.name + ".");
                                 }
                             }
                         }
@@ -232,10 +216,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     if (!await compressor.CompressFolderTarGz(modFullPath + Path.DirectorySeparatorChar + pkg.folder, zipPath))
                                     {
                                         Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Error while compressing the package");
-                                        //Disable failing and instead delete the file if it exists
-                                        //throw new TaskCanceledException();
                                         await KnUtils.DeleteFileSafe(zipPath + ".tar.gz", cancellationTokenSource);
-                                        await ConfirmPackageCompressionRetry(zipPath + ".tar.gz", modFullPath);
+                                        if (!await ConfirmPackageCompressionRetry(zipPath + ".tar.gz", modFullPath))
+                                            return CompleteTaskCancellation();
                                     }
                                     else
                                     {
@@ -247,8 +230,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                             /*
                                             if (crcAttempt >= maxCrcAttempts)
                                             {
-                                                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ".tar.gz. Max attempts reached, cancelling upload...");
-                                                throw new TaskCanceledException();
+                                                throw new IOException("The compressed archive failed its integrity check after several attempts: " + zipPath);
                                             }
                                             */
                                             Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ".tar.gz. Retrying...");
@@ -257,7 +239,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                             Info = "Retry: Compressing (.tar.gz)";
                                             await KnUtils.DeleteFileSafe(zipPath + ".tar.gz", cancellationTokenSource);
                                             crcAttempt++;
-                                            await ConfirmPackageCompressionRetry(zipPath + ".tar.gz", modFullPath);
+                                            if (!await ConfirmPackageCompressionRetry(zipPath + ".tar.gz", modFullPath))
+                                                return CompleteTaskCancellation();
                                         }
                                     }
                                 } while (!crcResult);
@@ -273,10 +256,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     if (!await compressor.CompressFolder(modFullPath + Path.DirectorySeparatorChar + pkg.folder, zipPath))
                                     {
                                         Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Error while compressing the package");
-                                        //Disable failing and instead delete the file if it exists
-                                        //throw new TaskCanceledException();
                                         await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
-                                        await ConfirmPackageCompressionRetry(zipPath, modFullPath);
+                                        if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
+                                            return CompleteTaskCancellation();
                                     }
                                     else
                                     {
@@ -288,8 +270,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                             /*
                                             if (crcAttempt >= maxCrcAttempts)
                                             {
-                                                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ". Max attempts reached, cancelling upload...");
-                                                throw new TaskCanceledException();
+                                                throw new IOException("The compressed archive failed its integrity check after several attempts: " + zipPath);
                                             }
                                             */
                                             Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ". Retrying...");
@@ -298,7 +279,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                             Info = "Retry: Compressing (7z)";
                                             await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
                                             crcAttempt++;
-                                            await ConfirmPackageCompressionRetry(zipPath, modFullPath);
+                                            if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
+                                                return CompleteTaskCancellation();
                                         }
                                     }
                                 } while (!crcResult);
@@ -313,8 +295,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         Info = "Waiting for file to be closed";
                         Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.PrepareModPkg()", "Waiting for file to be closed: " + zipPath);
                         await Task.Delay(100);
-                        if (cancellationTokenSource.IsCancellationRequested)
-                            throw new TaskCanceledException();
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                     }
 
                     Info = "Getting Hash";
@@ -340,7 +321,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     }
                     else
                     {
-                        throw new TaskCanceledException();
+                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                        throw new IOException("Could not read a file while preparing package " + pkg.name + ".");
                     }
                     pkgFile.urls = null;
                     pkg.files = files.ToArray();
@@ -354,8 +336,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         pkg.dependencies = new ModDependency[0];
                     }
                     Info = "OK";
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return true;
                 }
@@ -364,44 +345,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = "Task Cancelled";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                return false;
+                return CompleteTaskCancellation();
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", ex);
-                return false;
+                return CompleteTaskFailure(ex, nameof(PrepareModPkg));
             }
         }
     }

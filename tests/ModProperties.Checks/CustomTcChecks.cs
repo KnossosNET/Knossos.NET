@@ -297,8 +297,11 @@ static partial class Program
     static void CustomTcTaskMenuChecks(string output)
     {
         var originalView = MainView.instance;
-        var indicator = new TaskInfoButtonViewModel { TaskNumber = 2, Animate = false };
-        var taskEntry = new MainViewMenuItem(new TaskViewModel(), null, "Tasks", "Running tasks", TaskIndicator: indicator);
+        var tasks = new TaskViewModel();
+        tasks.AddMessageTask("Task one");
+        tasks.AddMessageTask("Task two");
+        var indicator = new TaskInfoButtonViewModel(tasks);
+        var taskEntry = new MainViewMenuItem(tasks, null, "Tasks", "Running tasks", TaskIndicator: indicator);
         var homeEntry = new MainViewMenuItem(new CustomHomeViewModel(), "avares://Knossos.NET/Assets/general/menu_home.png", "Home", "Home");
         var view = new MainView();
         var menu = view.FindControl<ListBox>("ButtomList")!;

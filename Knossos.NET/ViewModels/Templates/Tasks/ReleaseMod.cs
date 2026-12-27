@@ -13,6 +13,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private async Task<string> ReleaseMod(Mod mod, bool metaUpdate, CancellationTokenSource? cancelSource = null)
         {
+            using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
             {
                 if (!TaskIsSet)
@@ -30,13 +31,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     else
                         Name = "Release Mod";
 
-                    if (cancelSource != null)
-                        cancellationTokenSource = cancelSource;
-                    else
-                        cancellationTokenSource = new CancellationTokenSource();
+                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
                     if (cancellationTokenSource.IsCancellationRequested)
-                        throw new TaskCanceledException();
+                    {
+                        CompleteTaskCancellation();
+                        return "fail";
+                    }
 
                     var cleanMod = new Mod();
                     cleanMod.id = mod.id;
@@ -56,8 +57,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     //Update title and tile image
                     var identityUpdate = await Nebula.UpdateMod(cleanMod);
+                    if (cancellationTokenSource.IsCancellationRequested)
+                    {
+                        CompleteTaskCancellation();
+                        return "fail";
+                    }
                     if ((mod.type == ModType.dlc || cleanMod.tags != null) && identityUpdate != "ok")
-                        throw new TaskCanceledException("Mod metadata update failed. " + (identityUpdate ?? "Nebula did not respond."));
+                        throw new InvalidOperationException("Mod metadata update failed. " + (identityUpdate ?? "Nebula did not respond."));
 
                     cleanMod.type = mod.type;
                     cleanMod.parent = mod.parent;
@@ -96,20 +102,24 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         result = await Nebula.UpdateMetaData(cleanMod);
                     }
 
+                    if (cancellationTokenSource.IsCancellationRequested)
+                    {
+                        CompleteTaskCancellation();
+                        return "fail";
+                    }
                     if (result == null || result != "ok")
                     {
                         if (result != null)
                         {
-                            throw new TaskCanceledException("Release Mod failed. Reason: " + result);
+                            throw new InvalidOperationException("Release Mod failed. Reason: " + result);
                         }
                         else
                         {
-                            throw new TaskCanceledException("Release Mod failed for unknown reasons.");
+                            throw new InvalidOperationException("Release Mod failed for unknown reasons.");
                         }
                     }
                     Info = result;
-                    IsCompleted = true;
-                    CancelButtonVisible = false;
+                    CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;
                     return result;
                 }
@@ -118,43 +128,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     throw new Exception("The task is already set, it cant be changed or re-assigned.");
                 }
             }
-            catch (TaskCanceledException tc)
+            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
             {
-                //Task cancel requested by user
-                IsCompleted = false;
-                IsCancelled = true;
-                CancelButtonVisible = false;
-                Info = tc.InnerException?.Message ?? tc.Message;
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
+                CompleteTaskCancellation();
                 return "fail";
             }
             catch (Exception ex)
             {
-                //An exception has happened during task run
-                IsCompleted = false;
-                CancelButtonVisible = false;
-                IsCancelled = true;
-                Info = "Task Failed";
-                //Only dispose the token if it was created locally
-                if (cancelSource == null)
-                {
-                    cancellationTokenSource?.Dispose();
-                }
-                else
-                {
-                    //Call cancel task on the parent object
-                    cancellationTokenSource?.Cancel();
-                }
-                Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.ReleaseMod()", ex);
+                CompleteTaskFailure(ex, nameof(ReleaseMod));
                 return "fail";
             }
         }
