@@ -13,10 +13,18 @@ static partial class Program
     static void UploadArchiveSizeChecks(string output)
     {
         var method = typeof(TaskItemViewModel).GetMethod("PrepareModPkg", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        bool Prepare(ModPackage package, string path)
+        bool Prepare(ModPackage package, string path, List<string>? details = null)
         {
             using var cancellation = new CancellationTokenSource();
-            var task = (Task<bool>)method.Invoke(new TaskItemViewModel(),
+            var item = new TaskItemViewModel();
+            if (details != null)
+            {
+                item.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(item.Info)) details.Add(item.Info);
+                };
+            }
+            var task = (Task<bool>)method.Invoke(item,
                 new object[] { package, path, Knet.globalSettings.compressionMaxParallelism, cancellation })!;
             Pump(task);
             return task.Result;
@@ -55,9 +63,13 @@ static partial class Program
             "the upload verification reads through the XZ footer and rejects corruption after the TAR end");
 
         var vpPackage = new ModPackage { name = "payload", folder = "payload", isVp = true };
-        Check(Prepare(vpPackage, workspace) && vpPackage.files!.Single().extractedsize
+        var vpDetails = new List<string>();
+        Check(Prepare(vpPackage, workspace, vpDetails) && vpPackage.files!.Single().extractedsize
             == new FileInfo(Path.Combine(workspace, "kn_upload", "vps", "payload.vp")).Length,
             "a VP upload records the actual VP size, including its directory data");
+        var lastFileUpdate = vpDetails.FindLastIndex(detail => detail.EndsWith("fixture.tbl", StringComparison.Ordinal));
+        Check(lastFileUpdate >= 0 && lastFileUpdate < vpDetails.IndexOf("Compressing (.tar.xz)"),
+            "VP packing reports file progress before advancing to TAR.XZ compression");
         var tarPackage = new ModPackage { name = "payload", folder = "payload", environment = "macos" };
         Check(Prepare(tarPackage, workspace) && tarPackage.files!.Single().extractedsize == content.LongLength,
             "a macOS upload records its payload size without the TAR headers");

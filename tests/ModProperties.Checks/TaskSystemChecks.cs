@@ -17,6 +17,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
+using VP.NET;
 
 static partial class Program
 {
@@ -211,10 +212,64 @@ static partial class Program
         Check(!extractionFailure.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false } extraction &&
             extraction.Info.Contains("archive could not be found"), "invalid extraction leaves a descriptive failure and releases the runner");
 
+        Pump(VpProgressChecks(output));
         DownloadTaskChecks(tasks, output);
         UploadCancellationChecks(tasks, output);
         TaskIconChecks(tasks, indicator);
         TaskLayoutChecks(tasks);
+    }
+
+    private static async Task VpProgressChecks(string output)
+    {
+        var workspace = Path.Combine(output, "vp-progress");
+        var source = Path.Combine(workspace, "source");
+        string[] files = ["readme.txt", "data/ships.tbl", "data/tables/ships-extra.tbm", "data/tables/weapons-extra.tbm"];
+        var contents = new string('x', 32_768);
+        foreach (var file in files)
+        {
+            var path = Path.Combine(source, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, contents);
+        }
+
+        var expectedNames = files.Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal);
+        bool ReportsAllFiles(IEnumerable<(string Name, int Total)> updates) =>
+            updates.All(update => update.Total == files.Length) &&
+            updates.Skip(1).Select(update => update.Name).Order(StringComparer.Ordinal).SequenceEqual(expectedNames);
+
+        async Task CheckSaveAsync(VPContainer vp, string path, string operation)
+        {
+            var updates = new List<(string Name, int Total)>();
+            await vp.SaveAsAsync(path, (name, total) => updates.Add((name, total)));
+            Check(updates.FirstOrDefault() == (string.Empty, files.Length) && ReportsAllFiles(updates),
+                operation + " reports every file once, including files in nested VP folders");
+        }
+
+        var vpPath = Path.Combine(workspace, "package.vp");
+        var vpcPath = Path.Combine(workspace, "package.vpc");
+        var vp = new VPContainer();
+        vp.AddFolderToRoot(source);
+        await CheckSaveAsync(vp, vpPath, "Packing");
+        await vp.LoadVP(vpPath);
+        vp.EnableCompression();
+        await CheckSaveAsync(vp, vpcPath, "Compressing");
+        Check(new FileInfo(vpcPath).Length < new FileInfo(vpPath).Length, "the VP progress fixture produces compressed entries");
+
+        foreach (var path in new[] { vpPath, vpcPath })
+        {
+            await vp.LoadVP(path);
+            var destination = Directory.CreateDirectory(path + "-extracted").FullName;
+            var updates = new List<(string Name, int Step, int Total)>();
+            await vp.ExtractVpAsync(destination, (name, step, total) => updates.Add((name, step, total)));
+            Check(updates.FirstOrDefault() == (string.Empty, 0, files.Length) && updates.Skip(1).All(update => update.Step == 1) &&
+                ReportsAllFiles(updates.Select(update => (update.Name, update.Total))),
+                $"Extracting {Path.GetExtension(path)} reports one progress step for each file at every depth");
+            Check(files.All(file => File.ReadAllText(Path.Combine(destination, file)) == contents),
+                $"Extracting {Path.GetExtension(path)} preserves the files and directory structure");
+        }
+
+        vp.DisableCompression();
+        await CheckSaveAsync(vp, Path.Combine(workspace, "restored.vp"), "Decompressing");
     }
 
     private static void TaskIconChecks(TaskViewModel tasks, TaskInfoButtonViewModel indicator)

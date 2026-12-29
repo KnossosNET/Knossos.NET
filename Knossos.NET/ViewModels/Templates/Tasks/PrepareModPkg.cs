@@ -99,9 +99,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             }
                         }
 
-                        Info = "Compressing (.tar.xz)";
-                        ProgressBarMax = 100;
-                        ProgressCurrent = 0;
+                        // Apply queued VP progress before resetting the bar for XZ compression.
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            Info = "Compressing (.tar.xz)";
+                            ProgressBarMax = 100;
+                            ProgressCurrent = 0;
+                        }, DispatcherPriority.Background, token);
                         var size = entries.Sum(entry =>
                         {
                             var info = new FileInfo(entry.SourcePath);
