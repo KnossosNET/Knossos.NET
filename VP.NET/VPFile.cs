@@ -221,12 +221,11 @@ namespace VP.NET
                 case VPFileType.Directory:
                     if (files != null)
                     {
-                        Directory.CreateDirectory(path + Path.DirectorySeparatorChar + info.name);
+                        var directory = Path.Combine(path, info.name);
+                        Directory.CreateDirectory(directory);
                         foreach (var file in files)
                         {
-                            if (progressCallback != null)
-                                progressCallback(file.info.name, 1, vp!.numberFiles);
-                            await file.ExtractRecursiveAsync(path + Path.DirectorySeparatorChar + info.name);
+                            await file.ExtractRecursiveAsync(directory, progressCallback);
                         }
                     }
                     else

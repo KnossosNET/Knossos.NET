@@ -14,10 +14,18 @@ static partial class Program
     static void UploadArchiveSizeChecks(string output)
     {
         var method = typeof(TaskItemViewModel).GetMethod("PrepareModPkg", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        bool Prepare(ModPackage package, string path)
+        bool Prepare(ModPackage package, string path, List<string>? details = null)
         {
             using var cancellation = new CancellationTokenSource();
-            var task = (Task<bool>)method.Invoke(new TaskItemViewModel(), new object[] { package, path, cancellation })!;
+            var item = new TaskItemViewModel();
+            if (details != null)
+            {
+                item.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(item.Info)) details.Add(item.Info);
+                };
+            }
+            var task = (Task<bool>)method.Invoke(item, new object[] { package, path, cancellation })!;
             Pump(task);
             return task.Result;
         }
@@ -42,9 +50,13 @@ static partial class Program
                 && plainArchive.extractedsize == content.LongLength && plainArchive.filesize != content.LongLength,
                 "a normal upload records the extracted payload size separately from the compressed size");
             var vpPackage = new ModPackage { name = "payload", folder = "payload", isVp = true };
-            Check(Prepare(vpPackage, workspace) && vpPackage.files!.Single().extractedsize
+            var vpDetails = new List<string>();
+            Check(Prepare(vpPackage, workspace, vpDetails) && vpPackage.files!.Single().extractedsize
                 == new FileInfo(Path.Combine(workspace, "kn_upload", "vps", "payload.vp")).Length,
                 "a VP upload records the actual VP size, including its directory data");
+            var lastFileUpdate = vpDetails.FindLastIndex(detail => detail.EndsWith("fixture.tbl", StringComparison.Ordinal));
+            Check(lastFileUpdate >= 0 && lastFileUpdate < vpDetails.IndexOf("Get VP Checksum"),
+                "VP packing reports the file progress before advancing to the checksum and 7z stages");
             var tarPackage = new ModPackage { name = "payload", folder = "payload", environment = "macos" };
             Check(Prepare(tarPackage, workspace) && tarPackage.files!.Single().extractedsize == content.LongLength,
                 "a tar.gz upload records its payload size without the intermediate TAR headers");
