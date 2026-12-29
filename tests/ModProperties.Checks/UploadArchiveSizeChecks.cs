@@ -1,5 +1,4 @@
 using Knossos.NET;
-using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.ViewModels;
@@ -25,34 +24,42 @@ static partial class Program
         var workspace = Directory.CreateDirectory(Path.Combine(output, "archive-size-workspace")).FullName;
         Directory.CreateDirectory(Path.Combine(workspace, "kn_upload"));
         var folder = Directory.CreateDirectory(Path.Combine(workspace, "payload", "data")).FullName;
-        var content = new byte[4096];
+        var content = new byte[8 * 1024 * 1024];
+        new Random(42).NextBytes(content);
+        // Keep the input compressible so Restart interrupts the LZMA decoder inside an XZ block.
+        for (var index = 0; index < content.Length; index++)
+            content[index] &= 0x03;
         File.WriteAllBytes(Path.Combine(folder, "fixture.tbl"), content);
-        var bundled7Zip = KnUtils.IsWindows ? "win/7za.exe" : KnUtils.IsMacOS
-            ? "osx/7zz" : $"linux-{KnUtils.CpuArch.ToLowerInvariant()}/7zzs";
-        var compressorPath = Path.GetFullPath(Path.Combine("Knossos.NET.Desktop", "Assets", "utils", bundled7Zip));
-        Check(File.Exists(compressorPath), "the headless test can locate the desktop compressor");
-        var compressorField = typeof(SevenZipConsoleWrapper)
-            .GetField("pathToConsoleExecutable", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousCompressor = compressorField.GetValue(null);
-        compressorField.SetValue(null, compressorPath);
-        try
-        {
-            var plain = new ModPackage { name = "payload", folder = "payload" };
-            Check(Prepare(plain, workspace) && plain.files!.Single() is { } plainArchive
-                && plainArchive.extractedsize == content.LongLength && plainArchive.filesize != content.LongLength,
-                "a normal upload records the extracted payload size separately from the compressed size");
-            var vpPackage = new ModPackage { name = "payload", folder = "payload", isVp = true };
-            Check(Prepare(vpPackage, workspace) && vpPackage.files!.Single().extractedsize
-                == new FileInfo(Path.Combine(workspace, "kn_upload", "vps", "payload.vp")).Length,
-                "a VP upload records the actual VP size, including its directory data");
-            var tarPackage = new ModPackage { name = "payload", folder = "payload", environment = "macos" };
-            Check(Prepare(tarPackage, workspace) && tarPackage.files!.Single().extractedsize == content.LongLength,
-                "a tar.gz upload records its payload size without the intermediate TAR headers");
-        }
-        finally
-        {
-            compressorField.SetValue(null, previousCompressor);
-        }
+        var plain = new ModPackage { name = "payload", folder = "payload" };
+        Check(Prepare(plain, workspace) && plain.files!.Single() is { } plainArchive
+            && plainArchive.filename == "payload.tar.xz" && plain.filelist!.Single().archive == plainArchive.filename
+            && plainArchive.extractedsize == content.LongLength && plainArchive.filesize != content.LongLength,
+            "a normal upload records the TAR.XZ name and extracted payload size");
+        var preparedArchive = plain.files!.Single();
+        var prepared = Path.Combine(workspace, "kn_upload", preparedArchive.filename!);
+        Check(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(prepared))).Equals(
+            preparedArchive.checksum![1], StringComparison.OrdinalIgnoreCase),
+            "the published checksum matches the verified compressed archive");
+        StreamingArchiveChecks(workspace, prepared, preparedArchive.checksum!, content);
+
+        var corrupt = Path.Combine(workspace, "corrupt.tar.xz");
+        var corruptBytes = File.ReadAllBytes(prepared);
+        corruptBytes[^1] ^= 1;
+        File.WriteAllBytes(corrupt, corruptBytes);
+        var verify = typeof(Mod).Assembly.GetType("Knossos.NET.Classes.Tasks.NebulaPackageArchive")!
+            .GetMethod("VerifyAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var corruptCheck = (Task)verify.Invoke(null, new object[] { corrupt, CancellationToken.None })!;
+        Pump(corruptCheck.ContinueWith(_ => { }, TaskScheduler.Default));
+        Check(corruptCheck.Exception?.InnerException is InvalidDataException or IOException,
+            "the upload verification reads through the XZ footer and rejects corruption after the TAR end");
+
+        var vpPackage = new ModPackage { name = "payload", folder = "payload", isVp = true };
+        Check(Prepare(vpPackage, workspace) && vpPackage.files!.Single().extractedsize
+            == new FileInfo(Path.Combine(workspace, "kn_upload", "vps", "payload.vp")).Length,
+            "a VP upload records the actual VP size, including its directory data");
+        var tarPackage = new ModPackage { name = "payload", folder = "payload", environment = "macos" };
+        Check(Prepare(tarPackage, workspace) && tarPackage.files!.Single().extractedsize == content.LongLength,
+            "a macOS upload records its payload size without the TAR headers");
 
         var installed = Make("installed-archive-sizes", "1.0.0", Pkg("Core", "required"));
         installed.fullPath = workspace;

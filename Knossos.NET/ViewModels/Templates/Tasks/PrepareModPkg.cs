@@ -1,13 +1,13 @@
-﻿using Knossos.NET.Classes.Helpers;
+using Avalonia.Threading;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Tasks;
+using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Threading;
-using Avalonia.Threading;
-using Knossos.NET.Views;
+using System.Threading.Tasks;
 using VP.NET;
 
 namespace Knossos.NET.ViewModels.Templates.Tasks
@@ -16,31 +16,22 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private static readonly SemaphoreSlim uploadRetryPromptLock = new(1, 1);
 
-        private async Task<bool> ConfirmPackageCompressionRetry(string archivePath, string modFullPath)
+        private static async Task<bool> ConfirmPackageCompressionRetry(string archivePath, Exception error,
+            CancellationToken token)
         {
-            var cancellation = cancellationTokenSource!;
-            var token = cancellation.Token;
-            if (!await WaitForTaskCompletionAsync(uploadRetryPromptLock.WaitAsync(token), token)) return false;
+            await uploadRetryPromptLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 if (token.IsCancellationRequested) return false;
-
-                var libraryPath = Knossos.GetKnossosLibraryPath() ?? modFullPath;
-                var result = MessageBox.MessageBoxResult.Cancel;
-                await Dispatcher.UIThread.InvokeAsync(async () =>
-                {
-                    result = await MessageBox.Show(MainWindow.instance,
-                        "The package archive could not be created or failed its integrity check. " +
-                        "This may mean that the drive containing the Knossos.NET library has run out of free space.\n\n" +
-                        "Free some space in the library, then select Continue to retry.\n\n" +
-                        "Library path:\n" + libraryPath + "\n\n" +
-                        "Archive path:\n" + archivePath,
-                        "Package creation failed",
-                        MessageBox.MessageBoxButtons.ContinueCancel);
-                });
-
-                if (result != MessageBox.MessageBoxResult.Continue) RequestCancellation(cancellation);
-                return !token.IsCancellationRequested;
+                var result = await Dispatcher.UIThread.InvokeAsync(async () => await MessageBox.Show(
+                    MainWindow.instance,
+                    "The package archive could not be created or verified.\n\n" +
+                    error.Message + "\n\n" +
+                    "Check the available space and write permissions for this path, then select Continue to retry.\n" +
+                    archivePath,
+                    "Package creation failed",
+                    MessageBox.MessageBoxButtons.ContinueCancel));
+                return result == MessageBox.MessageBoxResult.Continue && !token.IsCancellationRequested;
             }
             finally
             {
@@ -51,307 +42,125 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         private async Task<bool> PrepareModPkg(ModPackage pkg, string modFullPath, CancellationTokenSource? cancelSource = null)
         {
             using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
+            var cancellation = cancelSource ?? ownedCancellation!;
+            var token = cancellation.Token;
             try
             {
-                if (!TaskIsSet)
+                if (TaskIsSet) throw new InvalidOperationException("This task has already been assigned.");
+                TaskIsSet = true;
+                ProgressBarMax = 0;
+                ProgressCurrent = 0;
+                ShowProgressText = false;
+                CancelButtonVisible = false;
+                IsTextTask = false;
+                IsFileDownloadTask = false;
+                Name = "Prepare Pkg: " + pkg.name;
+                cancellationTokenSource = cancellation;
+                token.ThrowIfCancellationRequested();
+
+                if (string.IsNullOrWhiteSpace(pkg.folder)) throw new IOException("The package has no folder: " + pkg.name);
+                var packageFolder = Path.Combine(modFullPath, pkg.folder);
+                if (!Directory.Exists(packageFolder))
+                    throw new DirectoryNotFoundException("Package folder is missing: " + packageFolder);
+                if (!Directory.EnumerateFiles(packageFolder, "*", SearchOption.AllDirectories).Any())
+                    throw new IOException("Package folder is empty: " + packageFolder);
+
+                var archiveName = pkg.folder + NebulaPackageArchive.Extension;
+                var uploadFolder = Path.Combine(modFullPath, "kn_upload");
+                var archivePath = Path.Combine(uploadFolder, archiveName);
+                IReadOnlyList<NebulaPackageArchive.Entry>? entries = null;
+                NebulaPackageArchive.Result result;
+                const int maxAttempts = 25;
+                for (var attempt = 1; ; attempt++)
                 {
-                    TaskIsSet = true;
-                    ProgressBarMax = 0;
-                    ProgressCurrent = 0;
-                    ShowProgressText = false;
-                    CancelButtonVisible = false;
-                    IsTextTask = false;
-                    IsFileDownloadTask = false;
-                    Name = "Prepare Pkg: " + pkg.name;
-                    var maxCrcAttempts = 25; //How many times try to compress a pkg with 7z in case of CRC error
-
-                    cancellationTokenSource = cancelSource ?? ownedCancellation!;
-
-                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-
-                    //Create VP if needed
-                    //Create filelist
-                    //Filename, archive(7z), orig_name, checksum
-                    //Compress with 7z
-                    //Clear files.urls
-                    //Fill file.filename, file.checksum, file.dest, file.filesize
-                    //Note: MacOSX builds must be compressed as tar.gz keeping symblinks as links
-
-                    if (string.IsNullOrWhiteSpace(pkg.folder)) throw new IOException("The package has no folder: " + pkg.name);
-                    var packageFolder = Path.Combine(modFullPath, pkg.folder);
-                    if (!Directory.Exists(packageFolder))
-                        throw new DirectoryNotFoundException("Package folder is missing: " + packageFolder);
-
-                    var allfiles = Directory.GetFiles(packageFolder, "*.*", SearchOption.AllDirectories);
-                    if (allfiles.Length == 0) throw new IOException("Package folder is empty: " + packageFolder);
-
-                    var zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder + ".7z";
-                    if (pkg.environment != null && pkg.environment.ToLower().Contains("macos"))
+                    token.ThrowIfCancellationRequested();
+                    try
                     {
-                        zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder;
-                    }
-                    if (File.Exists(zipPath))
-                    {
-                        File.Delete(zipPath);
-                    }
-
-                    var filelist = new List<ModFilelist>();
-                    var pkgFile = new ModFile();
-                    var files = new List<ModFile>() { pkgFile };
-                    long sourceSize = 0;
-
-                    if (pkg.isVp)
-                    {
-                        Info = "Creating VP";
-                        ProgressBarMax = 100;
-                        ProgressCurrent = 0;
-                        var vpPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + "vps" + Path.DirectorySeparatorChar + pkg.name + ".vp";
-                        Directory.CreateDirectory(modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + "vps");
-                        if (File.Exists(vpPath))
+                        if (entries == null)
                         {
-                            File.Delete(vpPath);
-                        }
-                        var vp = new VPContainer();
-                        vp.AddFolderToRoot(modFullPath + Path.DirectorySeparatorChar + pkg.folder);
-                        vp.DisableCompression();
-                        await vp.SaveAsAsync(vpPath, compressionCallback, cancellationTokenSource);
-                        Info = "Get VP Checksum";
-                        var checksumVP = await KnUtils.GetFileHash(vpPath);
-                        if (checksumVP != null)
-                        {
-                            sourceSize = new FileInfo(vpPath).Length;
-                            Info = "Compressing (7z)";
-                            ProgressBarMax = 100;
-                            ProgressCurrent = 0;
-                            using (var compressor = new SevenZipConsoleWrapper(sevenZipCallback, cancellationTokenSource))
+                            if (pkg.isVp)
                             {
-                                var crcAttempt = 0;
-                                var crcResult = false;
-                                do
-                                {
-                                    if (!await compressor.CompressFile(vpPath, modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + "vps", zipPath, true))
-                                    {
-                                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Error while compressing the package");
-                                        await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
-                                        if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
-                                            return CompleteTaskCancellation();
-                                    }
-                                    else
-                                    {
-                                        //CRC CHECK
-                                        Info = "CRC Check";
-                                        crcResult = await compressor.VerifyFile(zipPath);
-                                        if (!crcResult)
-                                        {
-                                            if(crcAttempt >= maxCrcAttempts)
-                                            {
-                                                throw new IOException("The compressed archive failed its integrity check after several attempts: " + zipPath);
-                                            }
-                                            Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ". Retrying...");
-                                            ProgressBarMax = 100;
-                                            ProgressCurrent = 0;
-                                            Info = "Retry: Compressing (7z)";
-                                            await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
-                                            crcAttempt++;
-                                            if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
-                                                return CompleteTaskCancellation();
-                                        }
-                                    }
-                                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                                } while (!crcResult);
-                                Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.PrepareModPkg()", "CRC Verify OK on File: " + zipPath);
-                            }
-                            var fl = new ModFilelist();
-                            fl.archive = pkg.folder + ".7z";
-                            fl.filename = fl.origName = pkg.folder + ".vp";
-                            fl.checksum = new string[2] { "sha256", checksumVP };
-                            filelist.Add(fl);
-                        }
-                        else
-                        {
-                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                            throw new IOException("Could not read a file while preparing package " + pkg.name + ".");
-                        }
-
-                    }
-                    else
-                    {
-                        Info = "Adding files";
-                        foreach (var file in allfiles)
-                        {
-                            //Do not add symblinks
-                            var fi = new FileInfo(file);
-                            if (fi.LinkTarget == null)
-                            {
-                                var relativePath = Path.GetRelativePath(modFullPath + Path.DirectorySeparatorChar + pkg.folder, file).Replace(@"\", @"/");
-                                var checksum = await KnUtils.GetFileHash(file);
-                                if (checksum != null)
-                                {
-                                    sourceSize = checked(sourceSize + fi.Length);
-                                    var fl = new ModFilelist();
-                                    fl.archive = pkg.folder + ".7z";
-                                    fl.filename = fl.origName = relativePath;
-                                    fl.checksum = new string[2] { "sha256", checksum };
-                                    filelist.Add(fl);
-                                }
-                                else
-                                {
-                                    if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                                    throw new IOException("Could not read a file while preparing package " + pkg.name + ".");
-                                }
-                            }
-                        }
-
-                        ProgressBarMax = 100;
-                        ProgressCurrent = 0;
-                        using (var compressor = new SevenZipConsoleWrapper(sevenZipCallback, cancellationTokenSource))
-                        {
-                            if (pkg.environment != null && pkg.environment.ToLower().Contains("macos"))
-                            {
-                                Info = "Compressing (.tar.gz)";
-                                var crcAttempt = 0;
-                                var crcResult = false;
-                                do
-                                {
-                                    if (!await compressor.CompressFolderTarGz(modFullPath + Path.DirectorySeparatorChar + pkg.folder, zipPath))
-                                    {
-                                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Error while compressing the package");
-                                        await KnUtils.DeleteFileSafe(zipPath + ".tar.gz", cancellationTokenSource);
-                                        if (!await ConfirmPackageCompressionRetry(zipPath + ".tar.gz", modFullPath))
-                                            return CompleteTaskCancellation();
-                                    }
-                                    else
-                                    {
-                                        //CRC CHECK
-                                        Info = "CRC Check";
-                                        crcResult = await compressor.VerifyFile(zipPath + ".tar.gz");
-                                        if (!crcResult)
-                                        {
-                                            /*
-                                            if (crcAttempt >= maxCrcAttempts)
-                                            {
-                                                throw new IOException("The compressed archive failed its integrity check after several attempts: " + zipPath);
-                                            }
-                                            */
-                                            Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ".tar.gz. Retrying...");
-                                            ProgressBarMax = 100;
-                                            ProgressCurrent = 0;
-                                            Info = "Retry: Compressing (.tar.gz)";
-                                            await KnUtils.DeleteFileSafe(zipPath + ".tar.gz", cancellationTokenSource);
-                                            crcAttempt++;
-                                            if (!await ConfirmPackageCompressionRetry(zipPath + ".tar.gz", modFullPath))
-                                                return CompleteTaskCancellation();
-                                        }
-                                    }
-                                } while (!crcResult);
-                                zipPath += ".tar.gz";
+                                Info = "Creating VP";
+                                ProgressBarMax = 100;
+                                ProgressCurrent = 0;
+                                var vpName = pkg.folder + ".vp";
+                                var vpPath = Path.Combine(uploadFolder, "vps", vpName);
+                                Directory.CreateDirectory(Path.GetDirectoryName(vpPath)!);
+                                var vp = new VPContainer();
+                                vp.AddFolderToRoot(packageFolder);
+                                vp.DisableCompression();
+                                await vp.SaveAsAsync(vpPath, compressionCallback, cancellation);
+                                entries = new[] { new NebulaPackageArchive.Entry(vpPath, vpName) };
                             }
                             else
                             {
-                                Info = "Compressing (7z)";
-                                var crcAttempt = 0;
-                                var crcResult = false;
-                                do
-                                {
-                                    if (!await compressor.CompressFolder(modFullPath + Path.DirectorySeparatorChar + pkg.folder, zipPath))
-                                    {
-                                        Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "Error while compressing the package");
-                                        await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
-                                        if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
-                                            return CompleteTaskCancellation();
-                                    }
-                                    else
-                                    {
-                                        //CRC CHECK
-                                        Info = "CRC Check";
-                                        crcResult = await compressor.VerifyFile(zipPath);
-                                        if (!crcResult)
-                                        {
-                                            /*
-                                            if (crcAttempt >= maxCrcAttempts)
-                                            {
-                                                throw new IOException("The compressed archive failed its integrity check after several attempts: " + zipPath);
-                                            }
-                                            */
-                                            Log.Add(Log.LogSeverity.Error, "TaskItemViewModel.PrepareModPkg()", "CRC error on file: " + zipPath + ". Retrying...");
-                                            ProgressBarMax = 100;
-                                            ProgressCurrent = 0;
-                                            Info = "Retry: Compressing (7z)";
-                                            await KnUtils.DeleteFileSafe(zipPath, cancellationTokenSource);
-                                            crcAttempt++;
-                                            if (!await ConfirmPackageCompressionRetry(zipPath, modFullPath))
-                                                return CompleteTaskCancellation();
-                                        }
-                                    }
-                                } while (!crcResult);
+                                entries = NebulaPackageArchive.EnumerateFolder(packageFolder).ToArray();
                             }
-                            Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.PrepareModPkg()", "CRC Verify OK on File: " + zipPath);
+                        }
+
+                        Info = "Compressing (.tar.xz)";
+                        ProgressBarMax = 100;
+                        ProgressCurrent = 0;
+                        var size = entries.Sum(entry =>
+                        {
+                            var info = new FileInfo(entry.SourcePath);
+                            return info.Exists && info.LinkTarget == null ? info.Length : 0L;
+                        });
+                        var progress = new Progress<long>(bytes =>
+                            PostProgress(() =>
+                            {
+                                if (Info == "Compressing (.tar.xz)" && size > 0)
+                                    ProgressCurrent = Math.Min(100f, (float)(100.0 * bytes / size));
+                            }));
+                        result = await NebulaPackageArchive.CreateAsync(archivePath, entries, progress,
+                            () => PostProgress(() => Info = "Verifying package archive"), token);
+                        break;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Log.Add(Log.LogSeverity.Error, nameof(PrepareModPkg), error);
+                        if (attempt >= maxAttempts) throw;
+                        if (!await ConfirmPackageCompressionRetry(archivePath, error, token))
+                        {
+                            RequestCancellation(cancellation);
+                            return CompleteTaskCancellation();
                         }
                     }
-
-                    //Wait for file to be closed
-                    while (KnUtils.IsFileInUse(zipPath))
-                    {
-                        Info = "Waiting for file to be closed";
-                        Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.PrepareModPkg()", "Waiting for file to be closed: " + zipPath);
-                        await Task.Delay(100);
-                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                    }
-
-                    Info = "Getting Hash";
-                    /*
-                     * TODO: it is unclear to me, at this moment, why this would be needed since 7z should extract with fullpath.
-                     * Using the pkg as work folder. 
-                     * FSO builds seems to use it.
-                     *
-                    */
-                    pkgFile.dest = "";
-                    var checksumZip = await KnUtils.GetFileHash(zipPath);
-                    if (checksumZip != null)
-                    {
-                        var fi = new FileInfo(zipPath);
-                        pkgFile.filesize = fi.Length;
-                        using var archiveReader = new SevenZipConsoleWrapper(cancelSource: cancellationTokenSource);
-                        // The installer opens the intermediate TAR after unpacking the gzip stream.
-                        var contentPath = zipPath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
-                            ? zipPath[..^3] : zipPath;
-                        pkgFile.extractedsize = await archiveReader.GetExtractedSize(contentPath) ?? sourceSize;
-                        pkgFile.filename = pkg.folder + ".7z";
-                        pkgFile.checksum = new string[2] { "sha256", checksumZip };
-                    }
-                    else
-                    {
-                        if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                        throw new IOException("Could not read a file while preparing package " + pkg.name + ".");
-                    }
-                    pkgFile.urls = null;
-                    pkg.files = files.ToArray();
-                    pkg.filelist = filelist.ToArray();
-                    if (pkg.executables == null)
-                    {
-                        pkg.executables = new List<ModExecutable>();
-                    }
-                    if (pkg.dependencies == null)
-                    {
-                        pkg.dependencies = new ModDependency[0];
-                    }
-                    Info = "OK";
-                    CompleteTaskSuccess();
-                    ProgressCurrent = ProgressBarMax;
-                    return true;
                 }
-                else
+
+                pkg.files = new[]
                 {
-                    throw new Exception("The task is already set, it cant be changed or re-assigned.");
-                }
+                    new ModFile
+                    {
+                        filename = archiveName,
+                        dest = "",
+                        filesize = result.Size,
+                        extractedsize = result.ExtractedSize,
+                        checksum = new[] { "sha256", result.Sha256 }
+                    }
+                };
+                pkg.filelist = result.Files.Select(file => new ModFilelist
+                {
+                    archive = archiveName,
+                    filename = file.Name,
+                    origName = file.Name,
+                    checksum = new[] { "sha256", file.Sha256 }
+                }).ToArray();
+                pkg.executables ??= new List<ModExecutable>();
+                pkg.dependencies ??= Array.Empty<ModDependency>();
+                Info = "OK";
+                CompleteTaskSuccess();
+                ProgressCurrent = ProgressBarMax;
+                return true;
             }
-            catch (OperationCanceledException) when (cancellationTokenSource?.IsCancellationRequested == true)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return CompleteTaskCancellation();
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                return CompleteTaskFailure(ex, nameof(PrepareModPkg));
+                return CompleteTaskFailure(error, nameof(PrepareModPkg));
             }
         }
     }

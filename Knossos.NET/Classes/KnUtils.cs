@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
@@ -1025,250 +1025,124 @@ namespace Knossos.NET
         }
 
         /// <summary>
-        /// Decompress a Zip, 7z, or tar.gz file to a folder
-        /// If not Decompressor method is specified the one saved in the global settings will be used
-        /// Decompression Method:
-        /// Auto(0) = First it tries with sharpcompress, and if it fails it then uses the SevepZip console utility
-        /// Sharpcompress(1) = Decompress only using Sharpcompress
-        /// SevenZip(2) = Decompress only using SevenZip cmdline utility
+        /// Extract a downloaded archive using SharpCompress.
         /// </summary>
-        /// <param name="compressedFilePath"></param>
-        /// <param name="destFolderPath"></param>
-        /// <param name="cancellationTokenSource"></param>
-        /// <param name="extractFullPath"></param>
-        /// <param name="progressCallback"></param>
-        /// <param name="decompressor"></param>
-        /// <returns> true if decompression was successfull, false otherwise</returns>
-        public async static Task<bool> DecompressFile(string compressedFilePath, string destFolderPath, CancellationTokenSource? cancellationTokenSource, bool extractFullPath = true, Action<int>? progressCallback = null, Decompressor? decompressor = null)
+        public static Task<bool> DecompressFile(string compressedFilePath, string destFolderPath,
+            CancellationTokenSource? cancellationTokenSource, bool extractFullPath = true, Action<int>? progressCallback = null)
         {
-            if (!File.Exists(compressedFilePath))
-            {
-                Log.Add(Log.LogSeverity.Error, "KnUtil.DecompressFile()", "File " + compressedFilePath + " does not exist!");
-                return false;
-            }
-            if (decompressor == null)
-            {
-                decompressor = Knossos.globalSettings.decompressor;
-            }
-
-            return await Task.Run(async () =>
+            var token = cancellationTokenSource?.Token ?? CancellationToken.None;
+            return Task.Run(async () =>
             {
                 try
                 {
-                    if (cancellationTokenSource == null)
-                        cancellationTokenSource = new CancellationTokenSource();
-
-                    if (cancellationTokenSource.IsCancellationRequested) return false;
+                    token.ThrowIfCancellationRequested();
                     progressCallback?.Invoke(0);
-
-                    bool result = false;
-
-                    switch (decompressor)
+                    using var stream = new ProgressStream(File.OpenRead(compressedFilePath), progressCallback);
+                    if (compressedFilePath.Contains(".tar", StringComparison.OrdinalIgnoreCase) ||
+                        compressedFilePath.Contains(".gz", StringComparison.OrdinalIgnoreCase))
                     {
-                        case Decompressor.Auto:
-                            try
+                        using var reader = ReaderFactory.OpenReader(stream);
+                        await ExtractTarEntriesAsync(reader, destFolderPath, extractFullPath, token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        using var archive = ArchiveFactory.OpenArchive(stream);
+                        var options = new ExtractionOptions { ExtractFullPath = extractFullPath, Overwrite = true };
+                        if (archive.IsSolid || archive.Type == ArchiveType.SevenZip)
+                        {
+                            using var reader = archive.ExtractAllEntries();
+                            while (reader.MoveToNextEntry())
                             {
-                                result = DecompressFileSharpCompress(compressedFilePath, destFolderPath, cancellationTokenSource, extractFullPath, progressCallback);
-                            }catch (Exception ex) 
-                            {
-                                Log.Add(Log.LogSeverity.Warning, "KnUtils.DecompressFile()", "Sharpcompress triggered an exception: " + ex.Message + ". Using SevenZip console utility instead.");
+                                token.ThrowIfCancellationRequested();
+                                if (!reader.Entry.IsDirectory && CanExtract(reader.Entry.Key, destFolderPath, extractFullPath))
+                                    reader.WriteEntryToDirectory(destFolderPath, options);
                             }
-                            if (!result && !cancellationTokenSource.IsCancellationRequested)
+                        }
+                        else
+                        {
+                            foreach (var entry in archive.Entries)
                             {
-                                result = await DecompressFileSevenZip(compressedFilePath, destFolderPath, cancellationTokenSource, extractFullPath, progressCallback).ConfigureAwait(false);
+                                token.ThrowIfCancellationRequested();
+                                if (!entry.IsDirectory && CanExtract(entry.Key, destFolderPath, extractFullPath))
+                                    entry.WriteToDirectory(destFolderPath, options);
                             }
-                            break;
-                        case Decompressor.SharpCompress:
-                            result = DecompressFileSharpCompress(compressedFilePath, destFolderPath, cancellationTokenSource, extractFullPath, progressCallback);
-                            break;
-                        case Decompressor.SevenZip:
-                            result = await DecompressFileSevenZip(compressedFilePath, destFolderPath, cancellationTokenSource, extractFullPath, progressCallback).ConfigureAwait(false);
-                            break;
+                        }
                     }
 
-                    if (!result)
-                        cancellationTokenSource?.Cancel();
-                    else
-                        progressCallback?.Invoke(100);
-
-                    return result;
+                    token.ThrowIfCancellationRequested();
+                    progressCallback?.Invoke(100);
+                    return true;
                 }
-                catch(Exception ex)
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
-                    Log.Add(Log.LogSeverity.Error, "KnUtils.DecompressFile()", ex);
-                    return false; 
+                    return false;
+                }
+                catch (Exception error)
+                {
+                    Log.Add(Log.LogSeverity.Error, nameof(DecompressFile), error);
+                    return false;
                 }
             });
         }
 
-        /// <summary>
-        /// Decompress a Zip, 7z, or tar.gz file using SevenZip cmdline utility
-        /// </summary>
-        /// <param name="compressedFilePath"></param>
-        /// <param name="destFolderPath"></param>
-        /// <param name="cancellationTokenSource"></param>
-        /// <param name="extractFullPath"></param>
-        /// <param name="progressCallback"></param>
-        /// <returns> true if decompression was successfull, false otherwise</returns>
-        private async static Task<bool> DecompressFileSevenZip(string compressedFilePath, string destFolderPath, CancellationTokenSource cancellationTokenSource, bool extractFullPath = true, Action<int>? progressCallback = null)
+        private static bool CanExtract(string? entryKey, string destination, bool extractFullPath)
         {
-            try
-            {
-                using (var sevenZip = new SevenZipConsoleWrapper(progressCallback, cancellationTokenSource))
-                {
-                    return await sevenZip.DecompressFile(compressedFilePath, destFolderPath, extractFullPath);
-                }
-            }
-            catch (TaskCanceledException)
-            {
-                Log.Add(Log.LogSeverity.Warning, "KnUtil.DecompressFileSevenZip()", "Decompression of file " + compressedFilePath + " was cancelled.");
-                return false;
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "KnUtil.DecompressFileSevenZip()", ex);
-                return false;
-            }
+            if (entryKey == null) return false;
+            if (!extractFullPath || IsSubPath(destination, entryKey.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar)))
+                return true;
+            Log.Add(Log.LogSeverity.Warning, nameof(DecompressFile), $"Skipping archive entry outside the destination: {entryKey}");
+            return false;
         }
 
-        /// <summary>
-        /// Decompress a Zip, 7z, or tar.gz file using SharpCompress lib
-        /// </summary>
-        /// <param name="compressedFilePath"></param>
-        /// <param name="destFolderPath"></param>
-        /// <param name="cancellationTokenSource"></param>
-        /// <param name="extractFullPath"></param>
-        /// <param name="progressCallback"></param>
-        /// <returns> true if decompression was successfull, false otherwise</returns>
-        private static bool DecompressFileSharpCompress(string compressedFilePath, string destFolderPath, CancellationTokenSource cancellationTokenSource, bool extractFullPath = true, Action<int>? progressCallback = null)
+        internal static async Task ExtractTarEntriesAsync(IReader reader, string destination, bool extractFullPath, CancellationToken token)
         {
-            try
+            while (reader.MoveToNextEntry())
             {
-                if (cancellationTokenSource.IsCancellationRequested)
-                    return false;
-
-                using (var fileStream = new ProgressStream(File.Open(compressedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read), progressCallback))
+                token.ThrowIfCancellationRequested();
+                var entry = reader.Entry;
+                if (!CanExtract(entry.Key, destination, extractFullPath)) continue;
+                var name = entry.Key!.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
+                if (!extractFullPath)
                 {
-                    //tar.gz
-                    if (compressedFilePath!.ToLower().Contains(".tar") || compressedFilePath.ToLower().Contains(".gz"))
-                    {
-                        using (var reader = ReaderFactory.OpenReader(fileStream))
-                        {
-                            while (reader.MoveToNextEntry())
-                            {
-                                if (!reader.Entry.IsDirectory)
-                                {
-                                    var entryKey = reader.Entry.Key?.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
-                                    if (entryKey != null && extractFullPath && !IsSubPath(destFolderPath, entryKey))
-                                    {
-                                        Log.Add(Log.LogSeverity.Warning, "KnUtils.DecompressFileSharpCompress()", $"Skipping potentially dangerous archive entry: {reader.Entry.Key}");
-                                        continue;
-                                    }
-
-                                    if (reader.Entry.Key == null)
-                                    {
-                                        continue;
-                                    }
-
-                                    var destinationPath = Path.Combine(destFolderPath, reader.Entry.Key);
-
-                                    // Detect SymbLink
-                                    if (reader.Entry.LinkTarget != null)
-                                    {
-                                        try
-                                        {
-                                            var resolvedTarget = Path.IsPathRooted(reader.Entry.LinkTarget)
-                                                ? reader.Entry.LinkTarget
-                                                : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(destinationPath)!, reader.Entry.LinkTarget));
-                                            if (!IsSubPath(destFolderPath, Path.GetRelativePath(destFolderPath, resolvedTarget)))
-                                            {
-                                                Log.Add(Log.LogSeverity.Warning, "KnUtils.DecompressFileSharpCompress()", $"Skipping symlink escaping destination: {destinationPath} -> {reader.Entry.LinkTarget}");
-                                                continue;
-                                            }
-
-                                            // Make sure destination parent dir exist
-                                            var symlinkParentDir = Path.GetDirectoryName(destinationPath);
-                                            if (symlinkParentDir != null && !Directory.Exists(symlinkParentDir))
-                                                Directory.CreateDirectory(symlinkParentDir);
-
-                                            File.CreateSymbolicLink(destinationPath, reader.Entry.LinkTarget);
-                                        }
-                                        catch (Exception ex)
-                                        {
-                                            Log.Add(Log.LogSeverity.Error, "KnUtils.DecompressFileSharpCompress()", ex);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        var parentDir = Path.GetDirectoryName(destinationPath);
-                                        if (parentDir != null)
-                                            Directory.CreateDirectory(parentDir);
-                                        reader.WriteEntryToFile(destinationPath, new ExtractionOptions
-                                        {
-                                            ExtractFullPath = extractFullPath,
-                                            Overwrite = true
-                                        });
-                                    }
-                                }
-                                if (cancellationTokenSource.IsCancellationRequested) return false;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        //Solid archives and 7z need sequential extraction; ZIP entries can be extracted individually.
-                        using (var archive = ArchiveFactory.OpenArchive(fileStream))
-                        {
-                            if (archive.IsSolid || archive.Type == ArchiveType.SevenZip)
-                            {
-                                using var reader = archive.ExtractAllEntries();
-                                while (reader.MoveToNextEntry())
-                                {
-                                    if (!reader.Entry.IsDirectory)
-                                    {
-                                        var entryKey = reader.Entry.Key?.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
-                                        if (entryKey != null && extractFullPath && !IsSubPath(destFolderPath, entryKey))
-                                        {
-                                            Log.Add(Log.LogSeverity.Warning, "KnUtils.DecompressFileSharpCompress()", $"Skipping potentially dangerous archive entry: {reader.Entry.Key}");
-                                            continue;
-                                        }
-                                        reader.WriteEntryToDirectory(destFolderPath, new ExtractionOptions() { ExtractFullPath = extractFullPath, Overwrite = true });
-                                    }
-                                    if (cancellationTokenSource.IsCancellationRequested) return false;
-                                }
-                            }
-                            else
-                            {
-                                foreach (var entry in archive.Entries)
-                                {
-                                    if (!entry.IsDirectory)
-                                    {
-                                        var entryKey = entry.Key?.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
-                                        if (entryKey != null && extractFullPath && !IsSubPath(destFolderPath, entryKey))
-                                        {
-                                            Log.Add(Log.LogSeverity.Warning, "KnUtils.DecompressFileSharpCompress()", $"Skipping potentially dangerous archive entry: {entry.Key}");
-                                            continue;
-                                        }
-                                        entry.WriteToDirectory(destFolderPath, new ExtractionOptions() { ExtractFullPath = extractFullPath, Overwrite = true });
-                                    }
-                                    if (cancellationTokenSource.IsCancellationRequested) return false;
-                                }
-                            }
-                        }
-                    }
-                    fileStream.Close();
-                    return true;
+                    if (entry.IsDirectory) continue;
+                    name = Path.GetFileName(name);
                 }
-            }
-            catch (TaskCanceledException)
-            {
-                Log.Add(Log.LogSeverity.Warning, "KnUtil.DecompressFileSharpCompress()", "Decompression of file " + compressedFilePath + " was cancelled.");
-                return false;
-            }
-            catch (Exception ex)
-            {
-                Log.Add(Log.LogSeverity.Error, "KnUtil.DecompressFileSharpCompress()", ex);
-                return false;
+
+                var path = Classes.Tasks.InstalledModFile.Resolve(destination, name);
+                if (entry.IsDirectory && entry.LinkTarget == null)
+                {
+                    Classes.Tasks.InstalledModFile.CreateUnlinkedDirectory(destination, path);
+                    continue;
+                }
+
+                var parent = Path.GetDirectoryName(path)!;
+                Classes.Tasks.InstalledModFile.CreateUnlinkedDirectory(destination, parent);
+                if (entry.LinkTarget is { } target)
+                {
+                    if (Path.IsPathRooted(target) ||
+                        !IsSubPath(destination, Path.GetRelativePath(destination, Path.GetFullPath(target, parent))))
+                    {
+                        Log.Add(Log.LogSeverity.Warning, nameof(DecompressFile), $"Skipping archive link outside the destination: {name}");
+                        continue;
+                    }
+
+                    try
+                    {
+                        if (entry.IsDirectory) Directory.CreateSymbolicLink(path, target);
+                        else File.CreateSymbolicLink(path, target);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                    {
+                        Log.Add(Log.LogSeverity.Warning, nameof(DecompressFile), error);
+                    }
+                    continue;
+                }
+
+                // Replace a link or hardlink as a directory entry before writing archive data.
+                File.Delete(path);
+                await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                using var input = reader.OpenEntryStream();
+                await input.CopyToAsync(output, token).ConfigureAwait(false);
             }
         }
 

@@ -1,0 +1,51 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Knossos.NET.Classes.Tasks
+{
+    internal sealed class DownloadInput(Func<Memory<byte>, ValueTask<int>> readNetwork) : Stream
+    {
+        private static ReadOnlySpan<byte> XzMagic => [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00];
+        private readonly byte[] prefix = new byte[XzMagic.Length];
+        private int prefixLength;
+        private int prefixRead;
+
+        internal async Task<bool> HasXzSignatureAsync()
+        {
+            while (prefixLength < prefix.Length)
+            {
+                var count = await readNetwork(prefix.AsMemory(prefixLength)).ConfigureAwait(false);
+                if (count == 0) return false;
+                prefixLength += count;
+            }
+            return prefix.AsSpan().SequenceEqual(XzMagic);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buffer.IsEmpty) return ValueTask.FromResult(0);
+            if (prefixRead == prefixLength) return readNetwork(buffer);
+
+            var count = Math.Min(buffer.Length, prefixLength - prefixRead);
+            prefix.AsMemory(prefixRead, count).CopyTo(buffer);
+            prefixRead += count;
+            return ValueTask.FromResult(count);
+        }
+    }
+}

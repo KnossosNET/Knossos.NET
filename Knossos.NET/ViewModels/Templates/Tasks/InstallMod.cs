@@ -375,9 +375,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                         if (!copiedFromOldVersion)
                         {
-                            //The good old way: download the file from nebula and extract
-                            //Download
-                                if (file.dest == null)
+                            if (file.dest == null)
                             {
                                 file.dest = string.Empty;
                             }
@@ -386,15 +384,17 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 throw new InvalidDataException($"Invalid archive name in the mod manifest: '{file.filename}'.");
                             }
                             var downloadRoot = isolateArchives ? Path.Combine(staging ?? modPath, ".archive-" + Guid.NewGuid().ToString("N")) : modPath;
+                            var streamedFolder = Path.Combine(downloadRoot, ".extract-" + Guid.NewGuid().ToString("N"));
                             Directory.CreateDirectory(downloadRoot);
                             try
                             {
                                 if (!KnUtils.IsSubPath(downloadRoot, file.dest)) throw new IOException("Invalid package destination.");
-                                Directory.CreateDirectory(Path.Combine(downloadRoot, file.dest));
+                                var destination = Path.Combine(downloadRoot, file.dest);
+                                InstalledModFile.CreateUnlinkedDirectory(downloadRoot, destination);
                                 var fileFullPath = InstalledModFile.Resolve(downloadRoot, file.filename);
                                 var fileTask = new TaskItemViewModel();
                                 await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
-                                var result = await fileTask.DownloadFile(file.urls ?? Array.Empty<string>(), fileFullPath, "Downloading " + file.filename, false, null, workerCancellation, applyMirrorPreferences: true);
+                                var result = await fileTask.DownloadNebulaArchive(file, fileFullPath, streamedFolder, workerCancellation);
 
                                 if (token.IsCancellationRequested) return;
 
@@ -408,7 +408,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 }
 
                                 //Checksum
-                                if (file.checksum != null && file.checksum.Count() > 0)
+                                if (!fileTask.ExtractedWhileDownloading && file.checksum is { Length: >= 2 })
                                 {
                                     if (file.checksum[0].Equals("sha256", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -416,7 +416,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         if (hash == null || token.IsCancellationRequested) return;
                                         var hashValue = Convert.ToHexString(hash);
                                         if (!hashValue.Equals(file.checksum[1], StringComparison.OrdinalIgnoreCase))
-                                            {
+                                        {
                                             Log.Add(Log.LogSeverity.Error, nameof(InstallMod), $"Checksum mismatch for {file.filename}: expected {file.checksum[1]}, received {hashValue}.");
                                             fileTask.CompleteTaskFailure("The downloaded archive failed its checksum check.");
                                             throw new IOException(file.filename + ": " + fileTask.Info);
@@ -432,14 +432,24 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                                 if (token.IsCancellationRequested) return;
 
-                                var extracted = await ExtractChildArchiveAsync(fileFullPath, file.filename, Path.Combine(downloadRoot, file.dest), workerCancellation);
-                                if (!extracted || token.IsCancellationRequested) return;
-                                File.Delete(fileFullPath);
+                                if (fileTask.ExtractedWhileDownloading)
+                                {
+                                    if (!InstalledModFile.PublishFiles(streamedFolder, destination, token)) return;
+                                    Directory.Delete(streamedFolder, recursive: true);
+                                    await Dispatcher.UIThread.InvokeAsync(() => TaskList.Remove(fileTask));
+                                }
+                                else
+                                {
+                                    var extracted = await ExtractChildArchiveAsync(fileFullPath, file.filename, destination, workerCancellation);
+                                    if (!extracted || token.IsCancellationRequested) return;
+                                    File.Delete(fileFullPath);
+                                }
                                 if (isolateArchives && !InstalledModFile.PublishFiles(downloadRoot, modPath, token, removeCompressedAlternates: stageRepairFiles)) return;
                             }
                             finally
                             {
                                 if (isolateArchives) Directory.Delete(downloadRoot, recursive: true);
+                                else if (Directory.Exists(streamedFolder)) Directory.Delete(streamedFolder, recursive: true);
                             }
                             await Dispatcher.UIThread.InvokeAsync(AdvanceTaskProgress);
                         }

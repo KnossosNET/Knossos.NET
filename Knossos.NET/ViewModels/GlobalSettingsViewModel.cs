@@ -204,7 +204,7 @@ namespace Knossos.NET.ViewModels
             }
         }
 
-        private int compressionMaxParallelism = 2;
+        private int compressionMaxParallelism = 4;
         internal int CompressionMaxParallelism
         {
             get { return compressionMaxParallelism; }

@@ -73,7 +73,6 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal string? InstallId { get; init; }
         internal string? InstallVersion { get; init; }
         internal bool ShowsModInstallStatus { get; init; }
-        private volatile bool restartDownload;
         private volatile bool pauseDownload;
 
         private void PostProgress(Action update)
@@ -91,8 +90,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             Info = text;
         });
 
-        private void sevenZipCallback(int percentage) => PostProgress(() => ProgressCurrent = percentage);
-        private void deCompressionCallback(int progress) => sevenZipCallback(progress);
+        private void deCompressionCallback(int progress) => PostProgress(() => ProgressCurrent = progress);
         private void copyCallback(string filename) => PostProgress(() => ReportFileProgress(filename));
         private void compressionCallback(string filename, int maxFiles) => PostProgress(() =>
         {
@@ -199,9 +197,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
         internal void RestartDownloadCommand()
         {
-            restartDownload = true;
+            var attempt = restartCancellation;
             ResumeDownloadCommand();
-            RequestCancellation(restartCancellation);
+            RequestCancellation(attempt);
         }
     }
 }
