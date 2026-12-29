@@ -16,7 +16,8 @@ static partial class Program
         bool Prepare(ModPackage package, string path)
         {
             using var cancellation = new CancellationTokenSource();
-            var task = (Task<bool>)method.Invoke(new TaskItemViewModel(), new object[] { package, path, cancellation })!;
+            var task = (Task<bool>)method.Invoke(new TaskItemViewModel(),
+                new object[] { package, path, Knet.globalSettings.compressionMaxParallelism, cancellation })!;
             Pump(task);
             return task.Result;
         }

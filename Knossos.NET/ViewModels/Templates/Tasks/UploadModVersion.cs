@@ -83,6 +83,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             //We are good. Im leaving image upload for meta stage
                             Info = "Prepare Packages";
                             Directory.CreateDirectory(mod.fullPath + Path.DirectorySeparatorChar + "kn_upload");
+                            var compressionThreads = Math.Max(1, Knossos.globalSettings.compressionMaxParallelism);
                             //Prepare packages, update data on mod
                             var preparation = Parallel.ForEachAsync(mod.packages, new ParallelOptions { MaxDegreeOfParallelism = parallelCompression, CancellationToken = cancellation }, async (pkg, token) =>
                             {
@@ -125,7 +126,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         pkg.isVp = false;
                                     var newTask = new TaskItemViewModel();
                                     await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, newTask));
-                                    var prepared = await newTask.PrepareModPkg(pkg, mod.fullPath, cancellationTokenSource);
+                                    var prepared = await newTask.PrepareModPkg(pkg, mod.fullPath, compressionThreads, cancellationTokenSource);
                                     if (!CheckChildResult(prepared, newTask, token)) return;
                                 }
                                 ProgressCurrent++;

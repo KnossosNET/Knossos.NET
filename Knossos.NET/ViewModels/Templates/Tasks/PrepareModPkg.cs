@@ -39,7 +39,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             }
         }
 
-        private async Task<bool> PrepareModPkg(ModPackage pkg, string modFullPath, CancellationTokenSource? cancelSource = null)
+        private async Task<bool> PrepareModPkg(ModPackage pkg, string modFullPath, int compressionThreads,
+            CancellationTokenSource? cancelSource = null)
         {
             using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             var cancellation = cancelSource ?? ownedCancellation!;
@@ -112,7 +113,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 if (Info == "Compressing (.tar.xz)" && size > 0)
                                     ProgressCurrent = Math.Min(100f, (float)(100.0 * bytes / size));
                             }));
-                        result = await NebulaPackageArchive.CreateAsync(archivePath, entries, progress,
+                        result = await NebulaPackageArchive.CreateAsync(archivePath, entries, compressionThreads, progress,
                             () => PostProgress(() => Info = "Verifying package archive"), token);
                         break;
                     }

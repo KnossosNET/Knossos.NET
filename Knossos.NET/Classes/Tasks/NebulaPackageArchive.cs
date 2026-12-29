@@ -36,7 +36,7 @@ namespace Knossos.NET.Classes.Tasks
             }
         }
 
-        internal static async Task<Result> CreateAsync(string destination, IReadOnlyList<Entry> entries,
+        internal static async Task<Result> CreateAsync(string destination, IReadOnlyList<Entry> entries, int threads,
             IProgress<long>? progress, Action? beginVerification, CancellationToken token)
         {
             var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -48,7 +48,7 @@ namespace Knossos.NET.Classes.Tasks
                     Preset = 7,
                     BlockSize = 128 * 1024 * 1024,
                     DictionarySize = 16 * 1024 * 1024,
-                    Threads = 2,
+                    Threads = threads,
                     CheckType = XzCheckType.Crc64,
                     Progress = progress
                 };

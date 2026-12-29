@@ -83,9 +83,9 @@
                                     <ComboBoxItem Tag="2">Forced On</ComboBoxItem>
                                     <ComboBoxItem Tag="3">Automatic</ComboBoxItem>
                                 </ComboBox>
-                                <NumericUpDown IsEnabled="{Binding ModCompression}" Width="120" Minimum="1" Maximum="8"
-                                    Value="{Binding CompressionMaxParallelism}" ToolTip.Tip="Max number of parallel compression tasks"
-                                    AutomationProperties.Name="Concurrent compression tasks"/>
+                                <NumericUpDown Width="120" Minimum="1" Maximum="8"
+                                    Value="{Binding CompressionMaxParallelism}" ToolTip.Tip="Parallel file operations for local mod compression and XZ threads per package for Nebula uploads."
+                                    AutomationProperties.Name="Compression parallelism"/>
                             </WrapPanel>
                             <WrapPanel IsVisible="{Binding !IsAndroid}" Classes="settingRow">
                                 <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Classes="settingLabel">Close to tray</TextBlock>
