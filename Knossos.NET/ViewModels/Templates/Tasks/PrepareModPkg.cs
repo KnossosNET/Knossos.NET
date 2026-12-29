@@ -115,7 +115,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         vp.AddFolderToRoot(modFullPath + Path.DirectorySeparatorChar + pkg.folder);
                         vp.DisableCompression();
                         await vp.SaveAsAsync(vpPath, compressionCallback, cancellationTokenSource);
-                        Info = "Get VP Checksum";
+                        // Apply the queued VP progress before advancing to the next stage.
+                        await Dispatcher.UIThread.InvokeAsync(() => Info = "Get VP Checksum", DispatcherPriority.Background);
                         var checksumVP = await KnUtils.GetFileHash(vpPath);
                         if (checksumVP != null)
                         {
