@@ -1,3 +1,4 @@
+using Knossos.NET;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using System.Net;
@@ -24,10 +25,10 @@ static partial class Program
         static void Command(TaskItemViewModel row, string name) =>
             typeof(TaskItemViewModel).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(row, null);
 
-        Task<bool?> Download(TaskItemViewModel row, CancellationTokenSource cancellation) =>
+        Task<bool?> Download(TaskItemViewModel row, CancellationTokenSource cancellation, string[]? urls = null) =>
             (Task<bool?>)method.Invoke(row, new object[]
             {
-                new ModFile { filename = "package.tar.xz", urls = endpoints, checksum = checksum },
+                new ModFile { filename = "package.tar.xz", urls = urls ?? endpoints, checksum = checksum },
                 destination, extracted, cancellation, true
             })!;
 
@@ -143,6 +144,42 @@ static partial class Program
             }
         }
 
+        var httpFactory = typeof(KnUtils).GetField("httpClientFactory", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var originalFactory = httpFactory.GetValue(null);
+        var requests = 0;
+        var interruptedExtraction = false;
+        var cleanAfterError = false;
+        httpFactory.SetValue(null, new DownloadClientFactory(() =>
+        {
+            switch (++requests)
+            {
+                case 1:
+                    throw new WebException("Canceled", WebExceptionStatus.RequestCanceled);
+                case 2:
+                    var partial = new StreamContent(new DisconnectedResponseStream(archive[..(archive.Length / 2)],
+                        () => interruptedExtraction |= File.Exists(payload)));
+                    partial.Headers.ContentLength = archive.Length;
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = partial };
+                default:
+                    cleanAfterError = !Directory.Exists(extracted);
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
+            }
+        }));
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            var download = Download(new TaskItemViewModel(), cancellation, new[] { endpoints[0] });
+            Pump(download);
+            Check(download.Result == true && requests == 3 && interruptedExtraction && cleanAfterError &&
+                File.ReadAllBytes(payload).SequenceEqual(expected),
+                "a single mirror retries a canceled HTTP request and a closed TLS response, cleaning partial extraction first");
+            Directory.Delete(extracted, recursive: true);
+        }
+        finally
+        {
+            httpFactory.SetValue(null, originalFactory);
+        }
+
         var responseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stalled = ServeAsync(archive, 8, async _ =>
@@ -167,6 +204,27 @@ static partial class Program
                 releaseResponse.TrySetResult();
                 Pump(stalled);
             }
+        }
+    }
+
+    private sealed class DownloadClientFactory(Func<HttpResponseMessage> respond) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new DownloadResponseHandler(respond));
+
+        private sealed class DownloadResponseHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(respond());
+        }
+    }
+
+    private sealed class DisconnectedResponseStream(byte[] prefix, Action onDisconnect) : MemoryStream(prefix)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position < Length) return base.ReadAsync(buffer, cancellationToken);
+            onDisconnect();
+            return ValueTask.FromException<int>(new ObjectDisposedException("System.Net.Security.SslStream"));
         }
     }
 }
