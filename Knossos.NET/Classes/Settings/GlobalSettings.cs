@@ -139,8 +139,11 @@ namespace Knossos.NET.Classes.Settings
         public Dictionary<string, string[]> disabledNebulaMirrors { get; set; } = new();
         [JsonPropertyName("mod_compression")]
         public CompressionSettings modCompression { get; set; } = CompressionSettings.Manual;
+
+        internal const int DefaultCompressionMaxParallelism = 4;
         [JsonPropertyName("compression_max_parallelism")]
-        public int compressionMaxParallelism { get; set; } = 4;
+        public int compressionMaxParallelism { get; set; } = DefaultCompressionMaxParallelism;
+        internal int XzCompressionThreads => Math.Max(1, compressionMaxParallelism);
         [JsonPropertyName("auto_update")]
         public bool autoUpdate { get; set; } = false;
         [JsonPropertyName("check_updates")]

@@ -23,11 +23,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             try
             {
                 if (token.IsCancellationRequested) return false;
+                var recovery = error is InvalidDataException
+                    ? "The archive failed its integrity check. Select Continue to rebuild it."
+                    : "Check the available space and write permissions for this path, then select Continue to retry.";
                 var result = await Dispatcher.UIThread.InvokeAsync(async () => await MessageBox.Show(
                     MainWindow.instance,
                     "The package archive could not be created or verified.\n\n" +
                     error.Message + "\n\n" +
-                    "Check the available space and write permissions for this path, then select Continue to retry.\n" +
+                    recovery + "\n" +
                     archivePath,
                     "Package creation failed",
                     MessageBox.MessageBoxButtons.ContinueCancel));

@@ -1041,7 +1041,7 @@ namespace Knossos.NET
                     if (compressedFilePath.Contains(".tar", StringComparison.OrdinalIgnoreCase) ||
                         compressedFilePath.Contains(".gz", StringComparison.OrdinalIgnoreCase))
                     {
-                        using var reader = ReaderFactory.OpenReader(stream);
+                        await using var reader = await ReaderFactory.OpenAsyncReader(stream, cancellationToken: token).ConfigureAwait(false);
                         await ExtractTarEntriesAsync(reader, destFolderPath, extractFullPath, token).ConfigureAwait(false);
                     }
                     else
@@ -1094,9 +1094,9 @@ namespace Knossos.NET
             return false;
         }
 
-        internal static async Task ExtractTarEntriesAsync(IReader reader, string destination, bool extractFullPath, CancellationToken token)
+        internal static async Task ExtractTarEntriesAsync(IAsyncReader reader, string destination, bool extractFullPath, CancellationToken token)
         {
-            while (reader.MoveToNextEntry())
+            while (await reader.MoveToNextEntryAsync(token).ConfigureAwait(false))
             {
                 token.ThrowIfCancellationRequested();
                 var entry = reader.Entry;
@@ -1141,8 +1141,7 @@ namespace Knossos.NET
                 // Replace a link or hardlink as a directory entry before writing archive data.
                 File.Delete(path);
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                using var input = reader.OpenEntryStream();
-                await input.CopyToAsync(output, token).ConfigureAwait(false);
+                await reader.WriteEntryToAsync(output, token).ConfigureAwait(false);
             }
         }
 

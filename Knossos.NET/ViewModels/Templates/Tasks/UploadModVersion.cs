@@ -83,7 +83,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             //We are good. Im leaving image upload for meta stage
                             Info = "Prepare Packages";
                             Directory.CreateDirectory(mod.fullPath + Path.DirectorySeparatorChar + "kn_upload");
-                            var compressionThreads = Math.Max(1, Knossos.globalSettings.compressionMaxParallelism);
+                            var compressionThreads = Knossos.globalSettings.XzCompressionThreads;
                             //Prepare packages, update data on mod
                             var preparation = Parallel.ForEachAsync(mod.packages, new ParallelOptions { MaxDegreeOfParallelism = parallelCompression, CancellationToken = cancellation }, async (pkg, token) =>
                             {

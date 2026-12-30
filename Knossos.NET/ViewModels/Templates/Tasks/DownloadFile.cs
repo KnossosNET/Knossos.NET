@@ -105,15 +105,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         CompleteTaskSuccess();
                         return true;
                     }
-                    catch (Exception) when (token.IsCancellationRequested || attempt.IsCancellationRequested)
+                    catch (Exception error) when (error is HttpRequestException or HttpIOException or OperationCanceledException or TimeoutException)
                     {
-                        // An interrupted decoder may report a data error while unwinding.
                         if (token.IsCancellationRequested) return CompleteTaskCancellation();
-                        // An explicit restart does not use a retry.
-                    }
-                    catch (Exception error) when ((error is HttpRequestException or HttpIOException or OperationCanceledException or TimeoutException) &&
-                        !token.IsCancellationRequested)
-                    {
+                        if (attempt.IsCancellationRequested) continue;
                         if (++attempts == maxAttempts) throw;
                         Log.Add(Log.LogSeverity.Warning, nameof(DownloadFile), error);
                     }
@@ -177,25 +172,28 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             using var checksum = archive == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var hashEnabled = checksum != null;
 
-            async ValueTask<int> ReadNetworkAsync(Memory<byte> buffer)
+            async ValueTask<int> ReadNetworkAsync(Memory<byte> buffer, CancellationToken readToken)
             {
+                using var linked = readToken.CanBeCanceled && readToken != token
+                    ? CancellationTokenSource.CreateLinkedTokenSource(token, readToken) : null;
+                var readCancellation = linked?.Token ?? token;
                 while (pauseDownload)
                 {
-                    await Task.Delay(250, token).ConfigureAwait(false);
+                    await Task.Delay(250, readCancellation).ConfigureAwait(false);
                     speedTimer.Restart();
                     stallTimer.Reset();
                     bytesAtLastStallCheck = bytes;
                     bytesAtLastReport = bytes;
                 }
-                token.ThrowIfCancellationRequested();
+                readCancellation.ThrowIfCancellationRequested();
 
                 int received;
                 stallTimer.Start();
-                using (var timeout = antiStuck ? CancellationTokenSource.CreateLinkedTokenSource(token) : null)
+                using (var timeout = antiStuck ? CancellationTokenSource.CreateLinkedTokenSource(readCancellation) : null)
                 {
                     timeout?.CancelAfter(stallWindow);
-                    try { received = await input.ReadAsync(buffer[..Math.Min(buffer.Length, chunkSize)], timeout?.Token ?? token).ConfigureAwait(false); }
-                    catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !token.IsCancellationRequested)
+                    try { received = await input.ReadAsync(buffer[..Math.Min(buffer.Length, chunkSize)], timeout?.Token ?? readCancellation).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !readCancellation.IsCancellationRequested)
                     {
                         throw new TimeoutException($"{url.Host} stopped sending data.");
                     }
@@ -234,7 +232,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             }
 
             using var download = new DownloadInput(ReadNetworkAsync);
-            var streamed = archive != null && await download.HasXzSignatureAsync().ConfigureAwait(false);
+            var streamed = archive != null && await download.HasXzSignatureAsync(token).ConfigureAwait(false);
             if (streamed)
             {
                 Name = "Downloading and extracting " + archive!.Name;
@@ -242,8 +240,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 using var buffered = new BufferedStream(download, bufferSize);
                 try
                 {
-                    using var reader = ReaderFactory.OpenReader(buffered, new ReaderOptions { LeaveStreamOpen = true });
+                    await using var reader = await ReaderFactory.OpenAsyncReader(buffered,
+                        new ReaderOptions { LeaveStreamOpen = true }, token).ConfigureAwait(false);
                     await KnUtils.ExtractTarEntriesAsync(reader, archive.Destination, true, token).ConfigureAwait(false);
+                }
+                catch (SharpCompressException error) when (token.IsCancellationRequested)
+                {
+                    // The decoder may report a data error when a read is interrupted.
+                    throw new OperationCanceledException("Archive decoding was interrupted.", error, token);
                 }
                 catch (Exception error) when (error is InvalidDataException or InvalidFormatException
                     or IncompleteArchiveException or EndOfStreamException)

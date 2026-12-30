@@ -5,18 +5,18 @@ using System.Threading.Tasks;
 
 namespace Knossos.NET.Classes.Tasks
 {
-    internal sealed class DownloadInput(Func<Memory<byte>, ValueTask<int>> readNetwork) : Stream
+    internal sealed class DownloadInput(Func<Memory<byte>, CancellationToken, ValueTask<int>> readNetwork) : Stream
     {
         private static ReadOnlySpan<byte> XzMagic => [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00];
         private readonly byte[] prefix = new byte[XzMagic.Length];
         private int prefixLength;
         private int prefixRead;
 
-        internal async Task<bool> HasXzSignatureAsync()
+        internal async Task<bool> HasXzSignatureAsync(CancellationToken token)
         {
             while (prefixLength < prefix.Length)
             {
-                var count = await readNetwork(prefix.AsMemory(prefixLength)).ConfigureAwait(false);
+                var count = await readNetwork(prefix.AsMemory(prefixLength), token).ConfigureAwait(false);
                 if (count == 0) return false;
                 prefixLength += count;
             }
@@ -33,14 +33,16 @@ namespace Knossos.NET.Classes.Tasks
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
-        public override int Read(byte[] buffer, int offset, int count) =>
-            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (buffer.IsEmpty) return ValueTask.FromResult(0);
-            if (prefixRead == prefixLength) return readNetwork(buffer);
+            if (prefixRead == prefixLength) return readNetwork(buffer, cancellationToken);
 
             var count = Math.Min(buffer.Length, prefixLength - prefixRead);
             prefix.AsMemory(prefixRead, count).CopyTo(buffer);
