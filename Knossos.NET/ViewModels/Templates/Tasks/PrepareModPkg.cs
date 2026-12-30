@@ -102,26 +102,27 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             }
                         }
 
-                        // Apply queued VP progress before resetting the bar for XZ compression.
+                        // Apply queued VP progress before resetting the bar for TAR creation.
                         await Dispatcher.UIThread.InvokeAsync(() =>
                         {
-                            Info = "Compressing (.tar.xz)";
+                            Info = "Creating TAR";
                             ProgressBarMax = 100;
                             ProgressCurrent = 0;
+                            ShowProgressText = true;
                         }, DispatcherPriority.Background, token);
-                        var size = entries.Sum(entry =>
-                        {
-                            var info = new FileInfo(entry.SourcePath);
-                            return info.Exists && info.LinkTarget == null ? info.Length : 0L;
-                        });
-                        var progress = new Progress<long>(bytes =>
-                            PostProgress(() =>
+                        result = await NebulaPackageArchive.CreateAsync(archivePath, entries, compressionThreads,
+                            update => PostProgress(() =>
                             {
-                                if (Info == "Compressing (.tar.xz)" && size > 0)
-                                    ProgressCurrent = Math.Min(100f, (float)(100.0 * bytes / size));
-                            }));
-                        result = await NebulaPackageArchive.CreateAsync(archivePath, entries, compressionThreads, progress,
-                            () => PostProgress(() => Info = "Verifying package archive"), token);
+                                Info = update.Stage switch
+                                {
+                                    NebulaPackageArchive.Stage.WritingTar => "Creating TAR",
+                                    NebulaPackageArchive.Stage.CompressingXz => "Compressing (.tar.xz)",
+                                    _ => "Verifying package archive"
+                                };
+                                ProgressBarMax = update.Stage == NebulaPackageArchive.Stage.Verifying ? 0 : 100;
+                                ProgressCurrent = update.Percent;
+                                ShowProgressText = ProgressBarMax > 0;
+                            }), token);
                         break;
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)

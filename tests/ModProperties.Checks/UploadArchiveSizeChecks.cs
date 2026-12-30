@@ -13,15 +13,25 @@ static partial class Program
     static void UploadArchiveSizeChecks(string output)
     {
         var method = typeof(TaskItemViewModel).GetMethod("PrepareModPkg", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        bool Prepare(ModPackage package, string path, List<string>? details = null)
+        const string compressingLabel = "Compressing (.tar.xz)";
+        bool Prepare(ModPackage package, string path, List<string>? details = null, string? cancelAt = null,
+            List<float>? xzPercentages = null)
         {
             using var cancellation = new CancellationTokenSource();
             var item = new TaskItemViewModel();
-            if (details != null)
+            if (details != null || cancelAt != null || xzPercentages != null)
             {
                 item.PropertyChanged += (_, args) =>
                 {
-                    if (args.PropertyName == nameof(item.Info)) details.Add(item.Info);
+                    if (args.PropertyName == nameof(item.Info))
+                    {
+                        details?.Add(item.Info);
+                        if (item.Info == cancelAt) cancellation.Cancel();
+                    }
+                    else if (args.PropertyName == nameof(item.ProgressCurrent) && item.Info == compressingLabel)
+                    {
+                        xzPercentages?.Add(item.ProgressCurrent);
+                    }
                 };
             }
             var task = (Task<bool>)method.Invoke(item,
@@ -64,12 +74,26 @@ static partial class Program
 
         var vpPackage = new ModPackage { name = "payload", folder = "payload", isVp = true };
         var vpDetails = new List<string>();
-        Check(Prepare(vpPackage, workspace, vpDetails) && vpPackage.files!.Single().extractedsize
+        var xzPercentages = new List<float>();
+        Check(Prepare(vpPackage, workspace, vpDetails, xzPercentages: xzPercentages) && vpPackage.files!.Single().extractedsize
             == new FileInfo(Path.Combine(workspace, "kn_upload", "vps", "payload.vp")).Length,
             "a VP upload records the actual VP size, including its directory data");
         var lastFileUpdate = vpDetails.FindLastIndex(detail => detail.EndsWith("fixture.tbl", StringComparison.Ordinal));
-        Check(lastFileUpdate >= 0 && lastFileUpdate < vpDetails.IndexOf("Compressing (.tar.xz)"),
-            "VP packing reports file progress before advancing to TAR.XZ compression");
+        var writingTar = vpDetails.IndexOf("Creating TAR");
+        var compressing = vpDetails.IndexOf(compressingLabel);
+        var verifying = vpDetails.IndexOf("Verifying package archive");
+        Check(lastFileUpdate >= 0 && lastFileUpdate < writingTar && writingTar < compressing && compressing < verifying,
+            "VP upload reports file progress before TAR creation, XZ compression and verification");
+        Check(xzPercentages.Contains(100) && xzPercentages.All(percent => percent is 0 or 100),
+            "single-block XZ compression advances only when the block has been compressed");
+        Check(!Directory.EnumerateFiles(Path.Combine(workspace, "kn_upload"), "*.part*").Any(),
+            "archive preparation removes its temporary TAR");
+        var verifiedBeforeCancel = SHA256.HashData(File.ReadAllBytes(prepared));
+        var cancelledPackage = new ModPackage { name = "payload", folder = "payload" };
+        Check(!Prepare(cancelledPackage, workspace, cancelAt: compressingLabel) &&
+            !Directory.EnumerateFiles(Path.Combine(workspace, "kn_upload"), "*.part*").Any() &&
+            SHA256.HashData(File.ReadAllBytes(prepared)).SequenceEqual(verifiedBeforeCancel),
+            "cancelling XZ compression removes the temporary TAR and preserves the previous archive");
         var tarPackage = new ModPackage { name = "payload", folder = "payload", environment = "macos" };
         Check(Prepare(tarPackage, workspace) && tarPackage.files!.Single().extractedsize == content.LongLength,
             "a macOS upload records its payload size without the TAR headers");
