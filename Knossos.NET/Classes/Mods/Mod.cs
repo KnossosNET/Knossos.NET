@@ -752,14 +752,16 @@ namespace Knossos.NET.Classes.Mods
         /// <param name="modA"></param>
         /// <param name="modB"></param>
         /// <returns></returns>
-        public static int SortMods(Mod? modA, Mod? modB)
+        public static int SortMods(Mod? modA, Mod? modB) => SortMods(modA, modB, Knossos.globalSettings.sortType);
+
+        internal static int SortMods(Mod? modA, Mod? modB, ModSortType sort)
         {
             if (modA == null && modB == null) return 0;
             if (modA == null && modB != null) return 1;
             if (modA != null && modB == null) return -1;
             try
             {
-                switch (Knossos.globalSettings.sortType)
+                switch (sort)
                 {
                     case ModSortType.name:
                         return Mod.CompareTitles(modA!.title, modB!.title);
@@ -768,10 +770,8 @@ namespace Knossos.NET.Classes.Mods
                             return 0;
                         if (modA.firstRelease != null && modB.firstRelease != null)
                         {
-                            if (DateTime.Parse(modA.firstRelease, CultureInfo.InvariantCulture) < DateTime.Parse(modB.firstRelease, CultureInfo.InvariantCulture))
-                                return 1;
-                            else
-                                return -1;
+                            return DateTime.Parse(modB.firstRelease, CultureInfo.InvariantCulture)
+                                .CompareTo(DateTime.Parse(modA.firstRelease, CultureInfo.InvariantCulture));
                         }
                         else
                         {
@@ -785,10 +785,8 @@ namespace Knossos.NET.Classes.Mods
                             return 0;
                         if (modA.lastUpdate != null && modB.lastUpdate != null)
                         {
-                            if (DateTime.Parse(modA.lastUpdate, CultureInfo.InvariantCulture) < DateTime.Parse(modB.lastUpdate, CultureInfo.InvariantCulture))
-                                return 1;
-                            else
-                                return -1;
+                            return DateTime.Parse(modB.lastUpdate, CultureInfo.InvariantCulture)
+                                .CompareTo(DateTime.Parse(modA.lastUpdate, CultureInfo.InvariantCulture));
                         }
                         else
                         {

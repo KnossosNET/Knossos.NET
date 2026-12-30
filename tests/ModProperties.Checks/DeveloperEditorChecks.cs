@@ -16,7 +16,9 @@ using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
 using Knossos.NET.Views;
 using Knossos.NET.ViewModels.Templates.ModEditor;
+using Knossos.NET.ViewModels.Templates.NebulaAccount;
 using Knossos.NET.Views.Templates.ModEditor;
+using Knossos.NET.Views.Templates.NebulaAccount;
 using System.Reflection;
 using System.Text.Json;
 using Knet = Knossos.NET.Knossos;
@@ -36,6 +38,7 @@ static partial class Program
         try
         {
             DeveloperEditorChecksWithSettings(output, settingsPath);
+            CheckNebulaAccountLayout(output);
             TouchUIChecks(output);
             UploadArchiveSizeChecks(output);
             CheckLimitedDlcWarningPreference();
@@ -45,6 +48,47 @@ static partial class Program
             Knet.globalSettings = originalSettings;
             portableMode.SetValue(null, originalMode);
             File.Delete(settingsPath);
+        }
+    }
+
+    static void CheckNebulaAccountLayout(string output)
+    {
+        var model = new NebulaLoginViewModel();
+        var view = new NebulaLoginView { DataContext = model };
+        var host = new Window { Width = 320, Height = 560, Content = view };
+        host.Show();
+        try
+        {
+            Pump();
+            var fields = view.GetVisualDescendants().OfType<TextBox>().Where(box => box.IsEffectivelyVisible).ToArray();
+            var actions = view.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.Content is string).ToArray();
+            Check(fields.Length == 2 && fields.All(box => box.Bounds.Width < 320) &&
+                actions.Length == 3 && actions.Select(button => button.Bounds.Y).Distinct().Count() > 1,
+                "Nebula account fields fit narrow screens and its actions wrap");
+
+            model.RegisterNewUser = true;
+            Pump();
+            Check(view.GetVisualDescendants().OfType<TextBox>().Any(box => box.IsEffectivelyVisible && box.PlaceholderText == "Email"),
+                "Nebula registration shows the email field");
+
+            model.RegisterNewUser = false;
+            model.UserLoggedIn = true;
+            model.EditableIDs.Add("example");
+            model.PrivateMods.Add(new ListBoxItem { Content = "Private example" });
+            Pump();
+            var privateMods = view.FindControl<Border>("PrivateModsPanel")!;
+            Check(Grid.GetRow(privateMods) == 1 && Grid.GetColumn(privateMods) == 0,
+                "Nebula account lists stack at phone width");
+            host.Width = 1000;
+            Pump();
+            Check(Grid.GetRow(privateMods) == 0 && Grid.GetColumn(privateMods) == 1,
+                "Nebula account lists sit side by side at desktop width");
+            host.CaptureRenderedFrame()!.Save(Path.Combine(output, "nebula-account-desktop.png"), PngBitmapEncoderOptions.Default);
+        }
+        finally
+        {
+            host.Close();
         }
     }
 

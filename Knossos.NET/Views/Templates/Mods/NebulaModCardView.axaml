@@ -1,44 +1,97 @@
-<UserControl IsVisible="{Binding CardVisible}"  xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="155" d:DesignHeight="265"
-             x:Class="Knossos.NET.Views.Templates.Mods.NebulaModCardView"
-	         xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels.Templates.Mods"
-			 x:DataType="vm:NebulaModCardViewModel"
-			 Width="154"
-			 Height="264"
-			 Background="Black">
-	
-	<Design.DataContext>
-		<vm:NebulaModCardViewModel/>
-	</Design.DataContext>
+             xmlns:vm="using:Knossos.NET.ViewModels.Templates.Mods"
+             xmlns:local="using:Knossos.NET.Views.Templates.Mods"
+             x:Class="Knossos.NET.Views.Templates.Mods.NebulaModCardView" x:DataType="vm:NebulaModCardViewModel"
+             x:Name="Root" Classes="Futuristic" Classes.catalogRow="{Binding #Root.ListMode}"
+             Classes.catalogCard="{Binding !#Root.ListMode}">
+  <UserControl.Styles>
+    <Style Selector="local|NebulaModCardView:not(.catalogRow)">
+      <Setter Property="Width" Value="154"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView:not(.catalogRow) local|NebulaThumbnail#Cover">
+      <Setter Property="Grid.ColumnSpan" Value="3"/>
+      <Setter Property="Height" Value="225"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView:not(.catalogRow) Grid#Caption">
+      <Setter Property="Grid.Row" Value="1"/>
+      <Setter Property="Grid.ColumnSpan" Value="3"/>
+      <Setter Property="Height" Value="54"/>
+      <Setter Property="Margin" Value="6,4"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView.catalogRow Grid#Entry">
+      <Setter Property="ColumnSpacing" Value="8"/>
+      <Setter Property="Margin" Value="6"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView.catalogRow local|NebulaThumbnail#Cover">
+      <Setter Property="Grid.Row" Value="0"/>
+      <Setter Property="Grid.RowSpan" Value="2"/>
+      <Setter Property="Grid.ColumnSpan" Value="1"/>
+      <Setter Property="Height" Value="58"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView.catalogRow Grid#Caption">
+      <Setter Property="Grid.Row" Value="0"/>
+      <Setter Property="Grid.Column" Value="1"/>
+      <Setter Property="Grid.ColumnSpan" Value="1"/>
+      <Setter Property="Margin" Value="0"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView.catalogRow.narrow Grid#Caption">
+      <Setter Property="Grid.ColumnSpan" Value="2"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView.catalogRow WrapPanel#RowActions">
+      <Setter Property="Grid.Column" Value="2"/>
+    </Style>
+    <Style Selector="local|NebulaModCardView.catalogRow.narrow WrapPanel#RowActions">
+      <Setter Property="Grid.Row" Value="2"/>
+      <Setter Property="Grid.Column" Value="0"/>
+      <Setter Property="Grid.ColumnSpan" Value="3"/>
+      <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
+  </UserControl.Styles>
 
-	<UserControl.Styles>
-		<Style Selector="StackPanel#Overlay:pointerover" >
-			<Setter Property="Opacity" Value="0.8"/>
-		</Style>
-		<Style Selector="StackPanel#Overlay:not(:pointerover)" >
-			<Setter Property="Opacity" Value="0"/>
-		</Style>
-	</UserControl.Styles>
-	
-	<Grid Background="{StaticResource BackgroundColorSecondary}" Width="150" Height="260" VerticalAlignment="Center" HorizontalAlignment="Center">
-		<!--Default-->
-		<Image VerticalAlignment="Top" Source="{Binding TileImage}" Width="150" Height="225"></Image>
-		<TextBlock Margin="0,222,0,0" VerticalAlignment="Center" HorizontalAlignment="Center" Width="150" Text="{Binding Name}" TextWrapping="Wrap" MaxLines="2" TextAlignment="Center" FontSize="14" Foreground="White"/>
-		<!--Nebula Overlay-->
-		<StackPanel IsVisible="{Binding !IsInstalling}" Name="Overlay" ZIndex="1" Background="Black" Height="225" Width="150" VerticalAlignment="Top" PointerPressed="StackPanel_PointerPressed">
-			<Label Content="{Binding ModVersion}" FontWeight="Bold" FontSize="14" Width="150" VerticalContentAlignment="Top" HorizontalContentAlignment="Center" Foreground="White"/>
-			<Button Margin="0,55,0,0" Command="{Binding ButtonCommand}" CommandParameter="install" Content="Install" Classes="Accept Rounded" HorizontalAlignment="Center" Width="100" ></Button>
-			<Button Margin="0,10,0,0" Command="{Binding ButtonCommand}" CommandParameter="details" Content="Details" Classes="Option Rounded" HorizontalAlignment="Center" Width="100" ></Button>
-		</StackPanel>
-		<!--Installing Overlay-->
-		<StackPanel IsVisible="{Binding IsInstalling}" Opacity="0.8" ZIndex="3" Background="Black" Width="150" Height="225" VerticalAlignment="Top">
-			<Label Content="{Binding InstallStatus}" FontWeight="Bold" FontSize="14" VerticalContentAlignment="Center" CornerRadius="40" HorizontalContentAlignment="Center" HorizontalAlignment="Center" Margin="0,50,0,0" Width="100"></Label>
-			<Button Command="{Binding ButtonCommand}" CommandParameter="cancel" Content="Cancel" IsEnabled="{Binding CanCancelInstall}" Classes="Cancel Rounded" HorizontalAlignment="Center" Margin="0,5,0,0" Width="100" />
-		</StackPanel>
-	</Grid>
-	
+  <Border Classes="surface catalogFrame" BorderThickness="2">
+    <Grid x:Name="Entry" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="48,*,Auto">
+      <local:NebulaThumbnail x:Name="Cover" ClipToBounds="True" Source="{Binding TileImage}" IsHitTestVisible="False"/>
+      <local:CardActionsButton Grid.ColumnSpan="3" Grid.RowSpan="3" ZIndex="1" Classes="catalogReveal" IsVisible="{Binding !#Root.ListMode}" IsEnabled="{Binding !IsInstalling}"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.Name="Show mod actions">
+        <local:CardActionsButton.Flyout>
+          <MenuFlyout FlyoutPresenterClasses="Futuristic catalogMenu">
+            <MenuItem Header="Install" Command="{Binding ButtonCommand}" CommandParameter="install"/>
+            <MenuItem Header="Properties" Command="{Binding ButtonCommand}" CommandParameter="details"/>
+          </MenuFlyout>
+        </local:CardActionsButton.Flyout>
+      </local:CardActionsButton>
+      <Border Grid.ColumnSpan="3" ZIndex="2" Margin="8" VerticalAlignment="Center"
+              IsVisible="{Binding !#Root.ListMode}">
+        <Border Classes="surface" Padding="8" IsVisible="{Binding IsInstalling}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding InstallStatus}" TextAlignment="Center" TextWrapping="Wrap"/>
+            <Button Classes="danger" HorizontalAlignment="Center" Content="Cancel" IsEnabled="{Binding CanCancelInstall}"
+                    Command="{Binding CancelInstallCommand}"/>
+          </StackPanel>
+        </Border>
+      </Border>
+
+      <Grid x:Name="Caption" RowDefinitions="*,Auto" RowSpacing="3" VerticalAlignment="Center">
+        <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" FontWeight="SemiBold"
+                   MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="5">
+          <TextBlock x:Name="VersionLabel" Classes="muted" FontSize="12" VerticalAlignment="Center"
+                     Text="{Binding ModVersion}" TextTrimming="CharacterEllipsis"/>
+          <Border IsVisible="{Binding #Root.ListMode}">
+            <TextBlock Classes="muted" FontSize="12" Text="{Binding InstallStatus}" IsVisible="{Binding IsInstalling}"/>
+          </Border>
+        </StackPanel>
+      </Grid>
+      <WrapPanel x:Name="RowActions" HorizontalAlignment="Right" VerticalAlignment="Center"
+                 IsVisible="{Binding #Root.ListMode}" ItemSpacing="4" LineSpacing="4">
+        <Button Classes="accent compactAction" IsVisible="{Binding !IsInstalling}" Content="Install"
+                Command="{Binding ButtonCommand}" CommandParameter="install"/>
+        <Button Classes="compactAction" Content="Properties" Command="{Binding ButtonCommand}" CommandParameter="details"/>
+        <Button Classes="danger compactAction" IsVisible="{Binding IsInstalling}" Content="Cancel"
+                IsEnabled="{Binding CanCancelInstall}" Command="{Binding CancelInstallCommand}"/>
+      </WrapPanel>
+    </Grid>
+  </Border>
 </UserControl>

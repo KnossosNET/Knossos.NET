@@ -637,6 +637,8 @@ namespace Knossos.NET.ViewModels
         {
             Dispatcher.UIThread.Invoke(() => {
                 IsMenuOpen = Knossos.globalSettings.mainMenuOpen;
+                InstalledModsView?.LoadDisplayPreferences();
+                NebulaModsView?.LoadDisplayPreferences();
                 InstalledModsView?.RefreshLibraryFilter();
                 InstalledModsView?.ChangeSort(Knossos.globalSettings.sortType);
                 NebulaModsView?.ChangeSort(Knossos.globalSettings.sortType);
@@ -690,7 +692,7 @@ namespace Knossos.NET.ViewModels
         {
             IsMenuOpen = !IsMenuOpen;
             Knossos.globalSettings.mainMenuOpen = IsMenuOpen;
-            Knossos.globalSettings.Save(writeIni: false);
+            _ = Task.Run(() => Knossos.globalSettings.Save(writeIni: false));
         }
 
         private void RefreshModInstallStatus(string id)

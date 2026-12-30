@@ -1,41 +1,24 @@
 <views:KnossosWindow xmlns="https://github.com/avaloniaui"
-               xmlns:views="using:Knossos.NET.Views"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="380"
-        x:Class="Knossos.NET.Views.ReportModView"
-		x:Name="ReportModWindow"
-		Icon="/Assets/knossos-icon.ico"
-		CanResize="False"
-		WindowStartupLocation="CenterOwner"
-		SizeToContent="Width"
-		MinHeight="400"
-	    MinWidth="400"
-		WindowHeight="400"
-		WindowWidth="600"
-        Title="Report Mod"
-		xmlns:v="using:Knossos.NET.Views"
-		xmlns:vm="using:Knossos.NET.ViewModels"
-		x:DataType="vm:ReportModViewModel">
-	
-	<Design.DataContext>
-		<vm:ReportModViewModel/>
-	</Design.DataContext>
-
-	<ScrollViewer Background="{StaticResource BackgroundColorPrimary}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-		<Grid HorizontalAlignment="Center" ColumnDefinitions="Auto, Auto" RowDefinitions="Auto,Auto,Auto,Auto">
-			<Label Grid.Row="0" Grid.Column="0" Margin="10" FontWeight="Bold" FontSize="16">Mod</Label>
-			<Label Grid.Row="0" Grid.Column="1" Margin="10" FontSize="16" Content="{Binding ModName, Converter={StaticResource escapeUnderscoresConverter}}"></Label>
-			<Label Grid.Row="1" Grid.Column="0" Margin="10" FontWeight="Bold" FontSize="16">Version</Label>
-			<Label Grid.Row="1" Grid.Column="1" Margin="10" FontSize="16" Content="{Binding ModVersion}"></Label>
-			<Label Grid.Row="2" Grid.Column="0" Margin="10" FontWeight="Bold" FontSize="16">Reason</Label>
-			<TextBox Text="{Binding ReasonString}" Grid.Row="2" MinHeight="200" MinWidth="500" Grid.Column="1" Margin="10" FontSize="16"></TextBox>
-			<WrapPanel Grid.Row="4" Grid.Column="1" HorizontalAlignment="Center">
-				<Button Margin="10" Command="{Binding Submit}" Width="150" Classes="Accept">Submit Report</Button>
-				<Button Margin="10" Command="{Binding Cancel}" Width="150" Classes="Cancel">Cancel</Button>
-			</WrapPanel>
-		</Grid>
-	</ScrollViewer>
-	
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:views="using:Knossos.NET.Views"
+                     xmlns:vm="using:Knossos.NET.ViewModels"
+                     x:Class="Knossos.NET.Views.ReportModView"
+                     x:DataType="vm:ReportModViewModel" Classes="Futuristic workspace"
+                     Icon="/Assets/knossos-icon.ico" Title="Report Mod"
+                     CanResize="False" WindowStartupLocation="CenterOwner"
+                     MinHeight="400" MinWidth="400" WindowHeight="400" WindowWidth="600">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <Border Classes="surface" Margin="12" Padding="16">
+      <StackPanel Spacing="10">
+        <TextBlock Classes="sectionHeading" Text="{Binding ModName}" TextWrapping="Wrap"/>
+        <TextBlock Classes="muted" Text="{Binding ModVersion, StringFormat='Version {0}'}" TextWrapping="Wrap"/>
+        <TextBox Classes="field" Text="{Binding ReasonString}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160"
+                 PlaceholderText="Describe the problem…" AutomationProperties.Name="Report reason"/>
+        <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+          <Button Command="{Binding Cancel}" Content="Cancel"/>
+          <Button Classes="accent" Command="{Binding Submit}" Content="Submit report"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+  </ScrollViewer>
 </views:KnossosWindow>

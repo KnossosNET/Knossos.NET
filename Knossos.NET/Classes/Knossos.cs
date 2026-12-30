@@ -1049,7 +1049,7 @@ namespace Knossos.NET
                 if (!isQuickLaunch)
                 {
                     //Sort/Re-sort installed mods
-                    MainViewModel.Instance?.InstalledModsView?.ChangeSort(globalSettings.sortType);
+                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.InstalledModsView?.CompleteLoad());
 
                     //Red border for mod with missing deps
                     Dispatcher.UIThread.Invoke(() =>
@@ -1077,11 +1077,8 @@ namespace Knossos.NET
                     await QuickLaunch();
                 }
 
-                //generate mod tag buttons
                 Dispatcher.UIThread.Invoke(() =>
                 {                                      
-                    NebulaModListView.Instance?.GenerateFilterButtons();
-                    ModListView.Instance?.GenerateFilterButtons();
                     MainViewModel.Instance?.NebulaModsView?.UpdateFS2InstallButton();
                     MainViewModel.Instance?.InstalledModsView?.UpdateFS2InstallButton();
                     FreespaceViewModel.Instance?.SetLoading(false);
@@ -1203,7 +1200,15 @@ namespace Knossos.NET
         /// <param name="standalonePort"></param>
         public static async void PlayMod(Mod mod, FsoExecType fsoExecType, bool standaloneServer = false, int standalonePort = 0, bool vrMode = false, FsoBuild? specifiedBuild = null, string? additionalCmd = null)
         {
-            await PlayModAsync(mod, fsoExecType, standaloneServer, standalonePort, vrMode, specifiedBuild, additionalCmd);
+            try
+            {
+                await PlayModAsync(mod, fsoExecType, standaloneServer, standalonePort, vrMode, specifiedBuild, additionalCmd);
+            }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Error, nameof(PlayMod), ex);
+                MessageBox.Notify(KnUtils.GetActiveWindow(), ex.Message, "Unable to launch mod");
+            }
         }
 
         internal static async Task PlayDeveloperDlcAsync(Mod dlc, Mod target, FsoExecType executableType)
@@ -1379,7 +1384,7 @@ namespace Knossos.NET
             FsoModLaunch? launch;
             try
             {
-                launch = FsoModLaunch.Create(mod, modList, standaloneServer);
+                launch = await Task.Run(() => FsoModLaunch.Create(mod, modList, standaloneServer));
             }
             catch (Exception ex)
             {

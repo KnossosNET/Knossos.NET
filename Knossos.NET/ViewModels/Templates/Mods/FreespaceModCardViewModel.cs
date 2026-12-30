@@ -1,42 +1,41 @@
-﻿using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using Knossos.NET.Views;
-using Microsoft.VisualBasic;
-using System;
+using Knossos.NET.Classes.Mods;
 
 namespace Knossos.NET.ViewModels.Templates.Mods
 {
     public partial class FreespaceModCardViewModel : ViewModelBase
     {
+        internal ModArtwork Artwork { get; }
+        internal string Title { get; }
         [ObservableProperty]
-        internal Bitmap? bannerImage;
-        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsBusy), nameof(BusyStatus), nameof(NeedsRetailFiles), nameof(CanManage))]
         internal bool installingOverlay = false;
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsBusy), nameof(BusyStatus), nameof(NeedsRetailFiles), nameof(CanManage))]
         internal bool loadingOverlay = false;
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsBusy), nameof(BusyStatus), nameof(NeedsRetailFiles), nameof(CanManage))]
         internal bool retailOverlay = false;
         [ObservableProperty]
         internal bool installed = false;
         [ObservableProperty]
-        internal string tooltip = "Test";
+        internal string description;
+
+        internal bool IsBusy => LoadingOverlay || InstallingOverlay;
+        internal string BusyStatus => InstallingOverlay ? "Installing…" : "Loading library…";
+        internal bool NeedsRetailFiles => RetailOverlay && !IsBusy;
+        internal bool CanManage => !RetailOverlay && !IsBusy;
 
         public readonly string ModID;
         public readonly bool NeedsRetail = false;
 
-        public FreespaceModCardViewModel() 
-        {
-            ModID = "";
-            BannerImage = new Bitmap(AssetLoader.Open(new Uri("avares://Knossos.NET/Assets/fs2_res/fs2_demo_banner.png")));
-        }
-
-        public FreespaceModCardViewModel(string modID, string modTooltip, string assetBannerPath, bool needsFs2Retail)
+        public FreespaceModCardViewModel(string modID, string title, string modTooltip, string assetBannerPath, bool needsFs2Retail)
         {
             ModID = modID;
-            Tooltip = modTooltip;
-            BannerImage = new Bitmap(AssetLoader.Open(new Uri(assetBannerPath)));
+            Description = modTooltip;
+            Title = title;
+            Artwork = new ModArtwork(string.Empty, assetBannerPath);
             NeedsRetail = needsFs2Retail;
             LoadingOverlay = true;
             if(NeedsRetail)
@@ -69,7 +68,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             var card = FindModCard();
             if (card != null)
             {
-                card.ButtonCommandRelay("play");
+                card.ButtonCommand("play");
             }
             else
             {
@@ -82,7 +81,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             var card = FindModCard();
             if (card != null)
             {
-                card.ButtonCommandRelay("settings");
+                card.ButtonCommand("settings");
             }
             else
             {
@@ -95,7 +94,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             var card = FindModCard();
             if (card != null)
             {
-                card.ButtonCommandRelay("modify");
+                card.ButtonCommand("modify");
             }
             else
             {
@@ -108,7 +107,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             var card = FindModCard();
             if (card != null)
             {
-                card.ButtonCommandRelay("details");
+                card.ButtonCommand("details");
             }
             else
             {
@@ -121,7 +120,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             var card = FindNebulaModCard();
             if (card != null)
             {
-                card.ButtonCommandRelay("install");
+                card.ButtonCommand("install");
             }
             else
             {

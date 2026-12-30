@@ -1,6 +1,6 @@
 # Futuristic UI
 
-Add `Classes="Futuristic"` to a view root to opt into Futuristic.axaml, which is included after the Fluent theme. Existing screens retain their appearance until they opt in. Shared resource names describe visual roles rather than individual screens.
+Add `Classes="Futuristic"` to a view root to use Futuristic.axaml, which is included after the Fluent theme. Child views can inherit the styles from their containing view. Shared resource names describe visual roles. `AppStyles.axaml` is kept for reference. Use `Futuristic.axaml` for shared styles and resources.
 
 ## Visual language
 

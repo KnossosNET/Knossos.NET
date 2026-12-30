@@ -1,116 +1,54 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-			 x:Class="Knossos.NET.Views.ModListView"
-			 xmlns:modViews="using:Knossos.NET.Views.Templates.Mods"
-			 xmlns:sharedViews="using:Knossos.NET.Views.Templates.Shared"
-			 xmlns:vm="using:Knossos.NET.ViewModels"
-			 x:DataType="vm:ModListViewModel">
-	
-	<Design.DataContext>
-		<vm:ModListViewModel/>
-	</Design.DataContext>
-	
-	<Grid RowDefinitions="Auto,*">
-		<Grid Grid.Row="0">
-			<WrapPanel Margin="10" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Left">
-				<Button Name="FilterFlyout" ToolTip.Tip="Sort by and filters" Margin="0,0,5,0" HorizontalAlignment="Right">
-					<PathIcon Height="30" Width="30" Data="{StaticResource FilterRegular}"/>
-					<Button.Flyout>
-						<Flyout Flyout.FlyoutPresenterClasses="filterFlyout" Placement="BottomEdgeAlignedLeft">
-							<WrapPanel VerticalAlignment="Top" HorizontalAlignment="Left">
-								<!--================================SORTS====================================-->
-								<Expander Margin="2" IsExpanded="True" VerticalAlignment="Top">
-									<Expander.Header>
-										Sort by
-									</Expander.Header>
-									<StackPanel Name="SortPanel">
-										<Button Command="{Binding ChangeSort}" CommandParameter="name" Width="120">Name</Button>
-										<Button Command="{Binding ChangeSort}" CommandParameter="update" Width="120">Update date</Button>
-										<Button Command="{Binding ChangeSort}" CommandParameter="release" Width="120">Release date</Button>
-									</StackPanel>
-								</Expander>
-								<!--================================FILTERS==================================-->
-								<Expander Margin="2" IsExpanded="True" VerticalAlignment="Top">
-									<Expander.Header>
-										Filters
-									</Expander.Header>
-									<ScrollViewer MaxWidth="570" MaxHeight="700">
-										<WrapPanel Name="FilterPanel" MaxWidth="550">
-											<!--Buttons to be added by code on the view-->
-										</WrapPanel>
-									</ScrollViewer>
-								</Expander>
-								<Expander Header="Library" Margin="2" Width="220" IsExpanded="True" VerticalAlignment="Top"
-										  IsVisible="{Binding ShowLibraryFilter}">
-									<ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding LibraryFilters}"
-											  SelectedItem="{Binding SelectedLibraryFilter, Mode=TwoWay}" AutomationProperties.Name="Filter by library">
-										<ComboBox.ItemTemplate>
-											<DataTemplate x:DataType="vm:LibraryFilterOption">
-												<TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
-											</DataTemplate>
-										</ComboBox.ItemTemplate>
-									</ComboBox>
-								</Expander>
-							</WrapPanel>
-						</Flyout>
-					</Button.Flyout>
-				</Button>
-				<TextBox VerticalContentAlignment="Center" Text="{Binding Search}" FontSize="16" Width="300"></TextBox>
-				<StackPanel Margin="10,0,0,0">
-					<Label Content="{Binding SortString}" FontSize="12">
-					</Label>
-					<Label Content="{Binding FilterString}" FontSize="12">
-					</Label>
-				</StackPanel>
-			</WrapPanel>
-			<WrapPanel Margin="10" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right">
-				<Button Margin="0,0,5,0" Height="42" Width="100" HorizontalAlignment="Right" Classes="Primary" IsVisible="{Binding !Fs2Present}" Command="{Binding InstallFS2Command}" FontSize="12" ToolTip.Tip="Add Freespace 2 to your knossos.NET library by pointing at a current installation or by using the GOG.com installer.  Mods with a Freespace dependency will not appear without this in your library.">
-					<TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="100" TextWrapping="Wrap">
-						Find/Install Freespace 2
-					</TextBlock>
-				</Button>
-				<Button ToolTip.Tip="View Color Codes" HorizontalAlignment="Right">
-					<Image Height="30" Width="30" Source="/Assets/general/questionmark.png"></Image>
-					<Button.Flyout>
-						<Flyout Placement="Left">
-							<WrapPanel>
-								<Border Margin="0,0,0,0"  Background="{StaticResource ModCardBorderDevMode}" Height="30" CornerRadius="5">
-									<Label VerticalAlignment="Center">Dev Mode</Label>
-								</Border>
-								<Border Margin="20,0,0,0" Background="{StaticResource ModCardBorderUpdate}" Height="30" CornerRadius="5">
-									<Label VerticalAlignment="Center">Update Available</Label>
-								</Border>
-								<Border Margin="20,0,0,0" Background="{StaticResource ModCardBorderError}" Height="30" CornerRadius="5">
-									<Label VerticalAlignment="Center">Problem Detected</Label>
-								</Border>
-							</WrapPanel>
-						</Flyout>
-					</Button.Flyout>
-				</Button>
-			</WrapPanel>
-		</Grid>
-		<ScrollViewer Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AllowAutoHide="False">
-			<StackPanel>
-				<StackPanel IsVisible="{Binding Sorting}">
-					<sharedViews:LoadingIconView Width="80" Height="80" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="50,50,0,0" Content="{Binding LoadingAnimation}"/>
-					<Label FontWeight="Bold" FontSize="20" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="60,0,0,0">Loading...</Label>
-				</StackPanel>
-				<ItemsControl IsVisible="{Binding !Sorting}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ItemsSource="{Binding CardsView}">
-					<ItemsControl.ItemTemplate>
-						<DataTemplate>
-							<modViews:ModCardView Margin="2.5" Content="{Binding}"/>
-						</DataTemplate>
-					</ItemsControl.ItemTemplate>
-					<ItemsControl.ItemsPanel>
-						<ItemsPanelTemplate>
-							<WrapPanel />
-						</ItemsPanelTemplate>
-					</ItemsControl.ItemsPanel>
-				</ItemsControl>
-			</StackPanel>
-		</ScrollViewer>
-	</Grid>
+             xmlns:mods="using:Knossos.NET.Views.Templates.Mods"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             x:Class="Knossos.NET.Views.ModListView" x:DataType="vm:ModListViewModel"
+             Classes="Futuristic" Background="{DynamicResource FuturisticBackdrop}">
+  <Grid Margin="12" RowDefinitions="Auto,*" RowSpacing="8">
+    <mods:ModBrowserToolbar>
+      <mods:ModBrowserToolbar.Actions>
+        <WrapPanel ItemSpacing="6" LineSpacing="4">
+          <ComboBox IsVisible="{Binding ShowLibraryFilter}" ItemsSource="{Binding LibraryFilters}"
+                    MinHeight="44" MinWidth="128" MaxWidth="220" SelectedItem="{Binding SelectedLibraryFilter, Mode=TwoWay}"
+                    AutomationProperties.Name="Filter by library">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LibraryFilterOption">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Content="Status filters" Classes.accent="{Binding HasStatusFilter}">
+            <Button.Flyout>
+              <Flyout FlyoutPresenterClasses="Futuristic catalogFlyout">
+                <StackPanel Spacing="6">
+                  <ToggleButton Classes="statusFilter" BorderBrush="{StaticResource FuturisticModDevelopment}"
+                                IsChecked="{Binding FilterDevelopment, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Classes="catalogStatus" Data="{StaticResource FuturisticToolIcon}" Foreground="{StaticResource FuturisticModDevelopment}"/>
+                      <TextBlock Text="Development mod" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </ToggleButton>
+                  <ToggleButton Classes="statusFilter" BorderBrush="{StaticResource FuturisticModUpdate}"
+                                IsChecked="{Binding FilterUpdates, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Classes="catalogStatus" Data="{StaticResource FuturisticUpdateIcon}" Foreground="{StaticResource FuturisticModUpdate}"/>
+                      <TextBlock Text="Update available" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </ToggleButton>
+                  <ToggleButton Classes="statusFilter" BorderBrush="{StaticResource FuturisticModMissingDependencies}"
+                                IsChecked="{Binding FilterMissingDependencies, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <PathIcon Classes="catalogStatus" Data="{StaticResource FuturisticWarningIcon}" Foreground="{StaticResource FuturisticModMissingDependencies}"/>
+                      <TextBlock Text="Missing dependencies" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </ToggleButton>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+        </WrapPanel>
+      </mods:ModBrowserToolbar.Actions>
+    </mods:ModBrowserToolbar>
+    <mods:ModBrowserResults Grid.Row="1" ListMode="{Binding ListMode}" Results="{Binding Results}"/>
+  </Grid>
 </UserControl>

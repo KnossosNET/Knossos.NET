@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Knossos.NET.ViewModels"
+             xmlns:local="using:Knossos.NET.Views.Templates.Mods"
+             x:Class="Knossos.NET.Views.Templates.Mods.ModBrowserToolbar"
+             x:DataType="vm:ModBrowserViewModel" x:Name="Toolbar" Classes="Futuristic">
+  <UserControl.Styles>
+    <Style Selector="local|ModBrowserToolbar.narrow ContentControl#PageActions">
+      <Setter Property="Grid.Row" Value="1"/>
+      <Setter Property="Grid.Column" Value="0"/>
+      <Setter Property="Grid.ColumnSpan" Value="2"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="local|ModBrowserToolbar:not(.narrow) ContentControl#PageActions">
+      <Setter Property="Grid.Column" Value="1"/>
+      <Setter Property="HorizontalAlignment" Value="Right"/>
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="surface" Padding="8">
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBox Classes="editorField" MinHeight="44" PlaceholderText="Search mods" AutomationProperties.Name="Search mods"
+                 Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"/>
+        <Button Grid.Column="1" Content="Filters" AutomationProperties.Name="Sort and filter mods">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="Futuristic catalogFilterFlyout" Opening="UpdateFilters">
+              <ScrollViewer x:Name="FilterScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="FilterContent" Spacing="8">
+                  <TextBlock Text="Sort by" FontWeight="SemiBold"/>
+                  <WrapPanel x:Name="SortChoices" ItemSpacing="4" LineSpacing="4">
+                    <Button Classes="filterChip" Content="Name" Click="SelectSort" Tag="name"/>
+                    <Button Classes="filterChip" Content="Update date" Click="SelectSort" Tag="update"/>
+                    <Button Classes="filterChip" Content="Release date" Click="SelectSort" Tag="release"/>
+                  </WrapPanel>
+                  <TextBlock Text="Tags" FontWeight="SemiBold"/>
+                  <WrapPanel x:Name="TagChoices" ItemSpacing="4" LineSpacing="4"/>
+                </StackPanel>
+              </ScrollViewer>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <Button x:Name="OptionsToggle" Grid.Column="2" Classes="catalogToolbarToggle" Classes.selected="{Binding OptionsExpanded}"
+                Click="ToggleOptions" AutomationProperties.Name="Toggle view options" ToolTip.Tip="Show or hide view options">
+          <Grid>
+            <PathIcon Data="{StaticResource FuturisticChevronDownIcon}" IsVisible="{Binding !OptionsExpanded}"/>
+            <PathIcon Data="{StaticResource FuturisticChevronUpIcon}" IsVisible="{Binding OptionsExpanded}"/>
+          </Grid>
+        </Button>
+      </Grid>
+      <StackPanel x:Name="ViewOptions" Spacing="8" IsVisible="{Binding OptionsExpanded}">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+          <WrapPanel ItemSpacing="6" LineSpacing="4">
+            <Button Classes="tabHeader" Classes.selected="{Binding !ListMode}" Content="Cards" Click="ShowCards"/>
+            <Button Classes="tabHeader" Classes.selected="{Binding ListMode}" Content="List" Click="ShowList"/>
+            <Button Classes="accent" Content="Find / install FreeSpace 2"
+                    IsVisible="{Binding !Fs2Present}" Command="{Binding InstallFS2Command}"/>
+          </WrapPanel>
+          <ContentControl x:Name="PageActions" VerticalContentAlignment="Center" Content="{Binding #Toolbar.Actions}"/>
+        </Grid>
+        <WrapPanel ItemSpacing="6" LineSpacing="4">
+          <Border Classes="statusChip"><TextBlock Text="{Binding SortString, StringFormat='Sort: {0}'}"/></Border>
+          <Border Classes="statusChip">
+            <TextBlock Text="{Binding FilterString}" MaxWidth="210" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FilterString}"/>
+          </Border>
+        </WrapPanel>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

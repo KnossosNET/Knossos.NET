@@ -166,7 +166,7 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                     item.Tag = "custom";
                     item.FontWeight = FontWeight.Bold;
                     item.IsVisible = !HideCustom;
-                    item.Foreground = KnUtils.GetResourceColor("PrimaryColorMouseOver");
+                    item.Foreground = KnUtils.GetResourceColor("FuturisticSuccess");
                     BuildItems.Add(item);
                     if (preSelected != null)
                     {
@@ -194,7 +194,7 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                     item.Tag = "rc";
                     item.IsVisible = !HideRC;
                     item.FontWeight = FontWeight.Bold;
-                    item.Foreground = KnUtils.GetResourceColor("SecondaryColorMouseOver");
+                    item.Foreground = KnUtils.GetResourceColor("FuturisticCaution");
                     BuildItems.Add(item);
                     if (preSelected != null)
                     {
@@ -222,7 +222,7 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                     item.Tag = "nightly";
                     item.IsVisible = !HideNightly;
                     item.FontWeight = FontWeight.Bold;
-                    item.Foreground = KnUtils.GetResourceColor("TertiaryColor");
+                    item.Foreground = KnUtils.GetResourceColor("FuturisticBuildNightly");
                     BuildItems.Add(item);
                     if (preSelected != null)
                     {
@@ -249,7 +249,7 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                 item.Content = preSelected;
                 item.Tag = "directexec";
                 item.FontWeight = FontWeight.Bold;
-                item.Foreground = KnUtils.GetResourceColor("QuaternaryColorMouseOver");
+                item.Foreground = KnUtils.GetResourceColor("FuturisticAccent");
                 BuildItems.Add(item);
                 selectedItem = item;
             }
@@ -286,7 +286,7 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                 item.Tag = "directexec";
                 item.IsSelected = true;
                 item.FontWeight = FontWeight.Bold;
-                item.Foreground = KnUtils.GetResourceColor("QuaternaryColorMouseOver");
+                item.Foreground = KnUtils.GetResourceColor("FuturisticAccent");
                 BuildItems.Add(item);
                 BuildSelectedIndex = BuildItems.IndexOf(item);  
             }

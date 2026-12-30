@@ -20,15 +20,15 @@ namespace Knossos.NET.ViewModels
         public FreespaceViewModel()
         {
             CardList = new ObservableList<FreespaceModCardViewModel>() {
-                    new FreespaceModCardViewModel("fs2_org_demo", "The original Freespace 2 Demo with no modifications", "avares://Knossos.NET/Assets/fs2_res/fs2_demo_banner.png", false),
-                    new FreespaceModCardViewModel("FS2", "Freespace 2 Retail without any graphics upgrades", "avares://Knossos.NET/Assets/fs2_res/kn_banner.png", true),
-                    new FreespaceModCardViewModel("MVPS", "Freespace 2 with the newerest graphics upgrades", "avares://Knossos.NET/Assets/fs2_res/mvps_banner.png", true),
-                    new FreespaceModCardViewModel("fsport", "FSPort is a conversion of Freespace 1 story to Freespace 2. No graphics upgrades.", "avares://Knossos.NET/Assets/fs2_res/fsport_banner.png", true),
-                    new FreespaceModCardViewModel("fsport-mediavps", "FSPort (Freespace 1 Story) with all the graphic upgrades", "avares://Knossos.NET/Assets/fs2_res/fsport_mvps_banner.png", true),
-                    new FreespaceModCardViewModel("str", "A retell of the Freespace 1 expansion 'Silent Threat', includes all the graphic upgrades", "avares://Knossos.NET/Assets/fs2_res/str_banner.png", true),
-                    new FreespaceModCardViewModel("fs2coopup", "This mod includes multiplayer coop missions to play the entire Freespace 2 story with friends.", "avares://Knossos.NET/Assets/fs2_res/fs2_coop_banner.jpg", true),
-                    new FreespaceModCardViewModel("fs1coopup", "This mod includes multiplayer coop missions to play the entire Freespace 1 story with friends.", "avares://Knossos.NET/Assets/fs2_res/fs1_coop_banner.png", true),
-                    new FreespaceModCardViewModel("strcoopup", "This mod includes multiplayer coop missions to play the entire Silent Threat Reborn story with friends.", "avares://Knossos.NET/Assets/fs2_res/str_coop_banner.jpg", true)
+                    new FreespaceModCardViewModel("fs2_org_demo", "FreeSpace 2 Demo", "The original Freespace 2 Demo with no modifications", "avares://Knossos.NET/Assets/fs2_res/fs2_demo_banner.png", false),
+                    new FreespaceModCardViewModel("FS2", "FreeSpace 2", "Freespace 2 Retail without any graphics upgrades", "avares://Knossos.NET/Assets/fs2_res/kn_banner.png", true),
+                    new FreespaceModCardViewModel("MVPS", "FreeSpace 2 MediaVPs", "Freespace 2 with the latest graphics upgrades", "avares://Knossos.NET/Assets/fs2_res/mvps_banner.png", true),
+                    new FreespaceModCardViewModel("fsport", "FreeSpace Port", "FSPort is a conversion of Freespace 1 story to Freespace 2. No graphics upgrades.", "avares://Knossos.NET/Assets/fs2_res/fsport_banner.png", true),
+                    new FreespaceModCardViewModel("fsport-mediavps", "FreeSpace Port MediaVPs", "FSPort (Freespace 1 Story) with all the graphic upgrades", "avares://Knossos.NET/Assets/fs2_res/fsport_mvps_banner.png", true),
+                    new FreespaceModCardViewModel("str", "Silent Threat: Reborn", "A retell of the Freespace 1 expansion 'Silent Threat', includes all the graphic upgrades", "avares://Knossos.NET/Assets/fs2_res/str_banner.png", true),
+                    new FreespaceModCardViewModel("fs2coopup", "FreeSpace 2 Co-op", "This mod includes multiplayer coop missions to play the entire Freespace 2 story with friends.", "avares://Knossos.NET/Assets/fs2_res/fs2_coop_banner.jpg", true),
+                    new FreespaceModCardViewModel("fs1coopup", "FreeSpace 1 Co-op", "This mod includes multiplayer coop missions to play the entire Freespace 1 story with friends.", "avares://Knossos.NET/Assets/fs2_res/fs1_coop_banner.png", true),
+                    new FreespaceModCardViewModel("strcoopup", "Silent Threat: Reborn Co-op", "This mod includes multiplayer coop missions to play the entire Silent Threat Reborn story with friends.", "avares://Knossos.NET/Assets/fs2_res/str_coop_banner.jpg", true)
             };
 
             Instance = this;

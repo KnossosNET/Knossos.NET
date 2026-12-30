@@ -1,40 +1,63 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
-             x:Class="Knossos.NET.Views.Templates.NebulaAccount.NebulaLoginView"    
-	         xmlns:v="using:Knossos.NET.Views"
-			 xmlns:vm="using:Knossos.NET.ViewModels.Templates.NebulaAccount"
-			 x:DataType="vm:NebulaLoginViewModel">
-	<Design.DataContext>
-		<vm:NebulaLoginViewModel/>
-	</Design.DataContext>
+             xmlns:vm="using:Knossos.NET.ViewModels.Templates.NebulaAccount"
+             x:Class="Knossos.NET.Views.Templates.NebulaAccount.NebulaLoginView"
+             x:DataType="vm:NebulaLoginViewModel" Classes="Futuristic workspace">
+  <UserControl.Styles>
+    <Style Selector="Grid#AccountLists > Border#PrivateModsPanel">
+      <Setter Property="Grid.Column" Value="1"/>
+    </Style>
+    <Style Selector="Grid#AccountLists.compact > Border">
+      <Setter Property="Grid.ColumnSpan" Value="2"/>
+    </Style>
+    <Style Selector="Grid#AccountLists.compact Border#PrivateModsPanel">
+      <Setter Property="Grid.Column" Value="0"/>
+      <Setter Property="Grid.Row" Value="1"/>
+    </Style>
+  </UserControl.Styles>
 
-	<ScrollViewer Background="Transparent">
-		<StackPanel Background="Transparent" HorizontalAlignment="Center" Name="MainPanel">
-			<Label Content="{Binding Title}" HorizontalContentAlignment="Center" FontWeight="Black" FontSize="24"/>
-			<TextBox Text="{Binding UserName}" PlaceholderText="Username" Width="300" Margin="5"></TextBox>
-			<TextBox Text="{Binding UserPass}" PlaceholderText="Password" PasswordChar="*" Width="300" Margin="5"></TextBox>
-			<TextBox IsVisible="{Binding RegisterNewUser}" Text="{Binding UserEmail}" PlaceholderText="Email" Width="300" Margin="5"></TextBox>
-			<Label IsVisible="{Binding UserLoggedIn}" HorizontalAlignment="Center" Foreground="Green" FontSize="14">Logged In!</Label>
-			<Button IsVisible="{Binding UserLoggedIn}" Margin="0,3,0,0" Command="{Binding LogOff}" Classes="Cancel" HorizontalAlignment="Center">Logout</Button>
-			<WrapPanel HorizontalAlignment="Center" IsVisible="{Binding !UserLoggedIn}">
-				<Button IsVisible="{Binding !RegisterNewUser}" Width="135" Command="{Binding LogIn}" Margin="5" Classes="Accept">Login</Button>
-				<Button IsVisible="{Binding !RegisterNewUser}" Width="135" Command="{Binding Reset}" Margin="5" Classes="Secondary">Reset Password</Button>
-				<Button IsVisible="{Binding !RegisterNewUser}" Width="135" Command="{Binding SwitchToRegister}" Margin="5" Classes="Settings">Create new user</Button>
-				<Button IsVisible="{Binding RegisterNewUser}" Width="135" Command="{Binding SwitchToLogin}" Margin="5" Classes="Cancel">Cancel</Button>
-				<Button IsVisible="{Binding RegisterNewUser}" Width="135" Command="{Binding Register}" Margin="5" Classes="Accept">Register</Button>
-			</WrapPanel>
-			<Grid HorizontalAlignment="Center" ColumnDefinitions="Auto, Auto" RowDefinitions="Auto,*">
-				<Label HorizontalAlignment="Center" Grid.Row="0" Grid.Column="0" IsVisible="{Binding UserLoggedIn}" Margin="20" FontSize="20">Mods IDs you have write access to</Label>
-				<ListBox MaxHeight="700" Grid.Row="1" Margin="5" Grid.Column="0" Background="Transparent" IsVisible="{Binding UserLoggedIn}" ItemsSource="{Binding EditableIDs}"></ListBox>
-				<Label HorizontalAlignment="Center" Grid.Row="0" Grid.Column="1" IsVisible="{Binding UserLoggedIn}" Margin="20" FontSize="20">Private mods you have access to</Label>
-				<StackPanel Grid.Row="1" Grid.Column="1" IsVisible="{Binding UserLoggedIn}">
-					<ListBox MaxHeight="700" Margin="5" Background="Transparent" ItemsSource="{Binding PrivateMods}"/>
-					<Button Command="{Binding Install}" HorizontalAlignment="Center" Classes="Accept" Margin="5">Install Selected</Button>
-				</StackPanel>
-			</Grid>
-		</StackPanel>
-	</ScrollViewer>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="12" MaxWidth="980" Spacing="12">
+      <Border Classes="surface" MaxWidth="480" Padding="16">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" Classes="heading" TextWrapping="Wrap"/>
+          <TextBox Classes="field" Text="{Binding UserName}" PlaceholderText="Username" AutomationProperties.Name="Username"/>
+          <TextBox Classes="field" Text="{Binding UserPass}" PlaceholderText="Password" PasswordChar="*" AutomationProperties.Name="Password"/>
+          <TextBox Classes="field" IsVisible="{Binding RegisterNewUser}" Text="{Binding UserEmail}" PlaceholderText="Email" AutomationProperties.Name="Email"/>
+          <WrapPanel IsVisible="{Binding UserLoggedIn}" ItemSpacing="8" LineSpacing="6">
+            <Border Classes="statusTag success" VerticalAlignment="Center">
+              <TextBlock Text="Logged in"/>
+            </Border>
+            <Button Command="{Binding LogOff}" Content="Logout"/>
+          </WrapPanel>
+          <WrapPanel IsVisible="{Binding !UserLoggedIn}" ItemSpacing="8" LineSpacing="6">
+            <Button Classes="accent" IsVisible="{Binding !RegisterNewUser}" Command="{Binding LogIn}" Content="Login"/>
+            <Button IsVisible="{Binding !RegisterNewUser}" Command="{Binding Reset}" Content="Reset password"/>
+            <Button IsVisible="{Binding !RegisterNewUser}" Command="{Binding SwitchToRegister}" Content="Create new user"/>
+            <Button Classes="accent" IsVisible="{Binding RegisterNewUser}" Command="{Binding Register}" Content="Register"/>
+            <Button IsVisible="{Binding RegisterNewUser}" Command="{Binding SwitchToLogin}" Content="Cancel"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <Grid x:Name="AccountLists" IsVisible="{Binding UserLoggedIn}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+            ColumnSpacing="12" RowSpacing="12">
+        <Border Classes="surface" Padding="12" VerticalAlignment="Top">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="sectionHeading" Text="Mods you can edit"/>
+            <ListBox MaxHeight="280" Background="Transparent" ItemsSource="{Binding EditableIDs}"
+                     AutomationProperties.Name="Mods you can edit"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="PrivateModsPanel" Classes="surface" Padding="12" VerticalAlignment="Top">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="sectionHeading" Text="Private mods you can access"/>
+            <ListBox MaxHeight="280" Background="Transparent" ItemsSource="{Binding PrivateMods}"
+                     AutomationProperties.Name="Private mods you can access"/>
+            <Button Classes="accent" Command="{Binding Install}" HorizontalAlignment="Left" Content="Install selected"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

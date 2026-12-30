@@ -7,7 +7,7 @@
 			 xmlns:v="using:Knossos.NET.Views"
 			 xmlns:vm="using:Knossos.NET.ViewModels.Templates.Content"
 			 x:DataType="vm:HtmlContentViewModel"
-			 Background="{StaticResource BackgroundColorPrimary}"
+			 Classes="Futuristic" Background="{DynamicResource FuturisticBackdrop}"
 			 xmlns:cvt="clr-namespace:Knossos.NET.Converters;assembly=Knossos.NET"
 			 xmlns:HtmlRenderer="clr-namespace:TheArtOfDev.HtmlRenderer.Avalonia;assembly=Avalonia.HtmlRenderer">
 	

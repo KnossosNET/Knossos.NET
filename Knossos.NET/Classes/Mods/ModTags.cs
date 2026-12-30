@@ -49,6 +49,21 @@ namespace Knossos.NET.Classes.Mods
             IsPresetFilter(tag) && catalogTags.TryGetValue(id, out var tags)
                 && tags.Contains(tag, StringComparer.OrdinalIgnoreCase);
 
+        internal static IEnumerable<string> GetBrowserTags(Mod mod)
+        {
+            var published = catalogTags.GetValueOrDefault(mod.id) ?? Array.Empty<string>();
+            foreach (var tag in published) yield return tag;
+            if (!string.IsNullOrWhiteSpace(mod.tags))
+                foreach (var tag in ParseTags(mod.tags)) yield return tag;
+
+            // Retail never needs a catalog entry. Some published and older installed
+            // total conversions have no tags, but still carry their game type.
+            if (mod.id.Equals("FS2", StringComparison.OrdinalIgnoreCase))
+                yield return nameof(Filters.Retail_FS2);
+            else if (mod.type == ModType.tc)
+                yield return nameof(Filters.Total_Conversion);
+        }
+
         internal static bool MatchesSearch(string id, string search) =>
             catalogTags.TryGetValue(id, out var tags) && MatchesTagSearch(tags, search);
 
