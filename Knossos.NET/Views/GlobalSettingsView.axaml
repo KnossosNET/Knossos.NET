@@ -64,9 +64,27 @@
                                     <TextBlock Text="{Binding NumberOfMods}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                     <TextBlock FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center">Builds:</TextBlock>
                                     <TextBlock Text="{Binding NumberOfBuilds}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                </WrapPanel>
+                                <WrapPanel Classes="settingRow">
                                     <Button Command="{Binding CleanupLibraryCommand}">Remove Unused Dependencies</Button>
+                                    <Button Content="Import mods" Click="ImportModsClicked"/>
+                                    <Button Content="Export mods" Click="ExportModsClicked"/>
                                 </WrapPanel>
                             </StackPanel>
+                            <Border Classes="surface" Padding="10" IsVisible="{Binding ShowLibraryNetwork}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Knossos Network" FontWeight="SemiBold"/>
+                                    <CheckBox IsChecked="{Binding AllowLibraryNetwork, Mode=TwoWay}" MinHeight="44">
+                                        <TextBlock Text="Allow local Knossos clients to import from this library" TextWrapping="Wrap"/>
+                                    </CheckBox>
+                                    <CheckBox IsVisible="{Binding AllowLibraryNetwork}" IsChecked="{Binding RequireLibraryNetworkPin, Mode=TwoWay}" MinHeight="44"
+                                              Content="Require a PIN"/>
+                                    <SelectableTextBlock IsVisible="{Binding AllowLibraryNetwork}" Text="{Binding LibraryNetworkAddress}" TextWrapping="Wrap"/>
+                                    <SelectableTextBlock IsVisible="{Binding ShowLibraryNetworkPin}" Text="{Binding LibraryNetworkPin, StringFormat='PIN {0}'}"/>
+                                    <TextBlock IsVisible="{Binding ShowAndroidLibraryNetworkNote}" TextWrapping="Wrap"
+                                               Text="Keep Knossos.NET open to accept new requests. Existing transfers can continue in the background."/>
+                                </StackPanel>
+                            </Border>
                             <WrapPanel Classes="settingRow">
                                 <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Classes="settingLabel">Retail Freespace 2</TextBlock>
                                 <CheckBox IsVisible="{Binding Fs2RootPack}" IsEnabled="False" IsChecked="{Binding Fs2RootPack}"

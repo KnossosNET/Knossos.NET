@@ -2,6 +2,7 @@
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Tasks;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -12,7 +13,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
-        public async Task<bool> CompressMod(Mod mod, CancellationTokenSource? cancelSource = null, bool isSubTask = false, bool onlyIfNeeded = false)
+        public Task<bool> CompressMod(Mod mod, CancellationTokenSource? cancelSource = null, bool isSubTask = false, bool onlyIfNeeded = false)
+            => CompressModAsync(mod, cancelSource, isSubTask, onlyIfNeeded, preservedFiles: null);
+
+        internal async Task<bool> CompressModAsync(Mod mod, CancellationTokenSource? cancelSource, bool isSubTask, bool onlyIfNeeded,
+            IReadOnlySet<string>? preservedFiles)
         {
             using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             try
@@ -56,7 +61,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.CompressMod()", "Starting to compress Mod: " + mod.title);
 
                     if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                    var vpFiles = Directory.EnumerateFiles(mod.fullPath, "*.vp", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive }).ToList();
+                    var vpFiles = Directory.EnumerateFiles(mod.fullPath, "*.vp", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive })
+                        .Where(CanRenameFile).ToHashSet(Knossos.LibraryPathComparer);
                     ProgressBarMax = vpFiles.Count() + 1;
 
                     //Loose Files Compression
@@ -64,7 +70,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (mod.devMode || dataFolder.Exists && (dataFolder.Attributes & FileAttributes.ReparsePoint) == 0)
                     {
                         var searchDir = mod.devMode ? mod.fullPath : dataFolder.FullName;
-                        var allFilesInDataFolder = Directory.EnumerateFiles(searchDir, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).ToList();
+                        var allFilesInDataFolder = Directory.EnumerateFiles(searchDir, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+                            .Where(CanRenameFile).ToList();
                         int skipped = 0;
                         //Filter
                         foreach (var fileInData in allFilesInDataFolder.ToList())
@@ -73,11 +80,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                             if (file.IsReadOnly || file.Length < VPCompression.MinimumSize || VPCompression.ExtensionIgnoreList.Contains(file.Extension.ToLower()) || file.Extension.ToLower() == ".lz41")
                             {
-                                if (!file.IsReadOnly && file.Extension.Equals(".vp", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    vpFiles.Add(fileInData);
+                                if (!file.IsReadOnly && file.Extension.Equals(".vp", StringComparison.OrdinalIgnoreCase) && vpFiles.Add(fileInData))
                                     ProgressBarMax++;
-                                }
                                 allFilesInDataFolder.Remove(fileInData);
                                 skipped++;
                             }
@@ -137,6 +141,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             {
                 CancelButtonVisible = false;
             }
+
+            bool CanRenameFile(string file) => preservedFiles == null ||
+                !preservedFiles.Contains(file) && !preservedFiles.Contains(InstalledModFile.CompressedPath(file));
         }
     }
 }

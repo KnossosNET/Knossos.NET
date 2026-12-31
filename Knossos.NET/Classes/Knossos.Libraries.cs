@@ -215,7 +215,7 @@ namespace Knossos.NET
                    (Path.EndsInDirectorySeparator(root) || path[root.Length] == Path.DirectorySeparatorChar);
         }
 
-        private static string ResolveLibraryPath(string path)
+        internal static string ResolveLibraryPath(string path)
         {
             var directory = new DirectoryInfo(path);
             var parts = new Stack<DirectoryInfo>();

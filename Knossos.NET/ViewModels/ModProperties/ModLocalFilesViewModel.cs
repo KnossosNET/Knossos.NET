@@ -1,6 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Knossos.NET.ViewModels.LibraryTransfer;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.LibraryTransfer;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using System;
@@ -39,6 +41,12 @@ namespace Knossos.NET.ViewModels
         public string Version => "Version " + owner.ActiveVersion.version;
         public bool ShowFolderButtons => canOpenFolders;
         public bool IsCompressed => owner.ActiveVersion.modSettings.isCompressed;
+
+        public bool CanExport => !LibraryTransferPolicy.IsRetail(owner.ActiveVersion);
+        public string ExportHint => CanExport ? "Create an archive of this mod." : LibraryTransferPolicy.RetailContentBlocked;
+
+        [RelayCommand(CanExecute = nameof(CanExport))]
+        private Task Export() => LibraryTransferWorkflow.ExportAsync(owner.ActiveVersion);
         public bool ShowDecompress => IsCompressed || HasCompressedFiles;
         public string CompressionLabel => ShowDecompress ? "Decompress Mod" : "Compress Mod";
         public string CompressionHint => ShowDecompress ? "Restore files to their original format." :
@@ -106,6 +114,8 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(IsCompressed));
             OnPropertyChanged(nameof(CompressionLabel));
             OnPropertyChanged(nameof(CompressionHint));
+            OnPropertyChanged(nameof(ExportHint));
+            ExportCommand.NotifyCanExecuteChanged();
             VerifyCommand.NotifyCanExecuteChanged();
             ChangeCompressionCommand.NotifyCanExecuteChanged();
             OpenLibraryCommand.NotifyCanExecuteChanged();

@@ -6,6 +6,7 @@ using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Views;
+using Knossos.NET.ViewModels.LibraryTransfer;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -120,6 +121,9 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
         }
 
         /* Button Commands */
+
+        internal Task ExportVersion() => editor is { IsDisposed: false }
+            ? LibraryTransferWorkflow.ExportAsync(editor.ActiveVersion, developerOnly: true) : Task.CompletedTask;
 
         internal async void LoadVersionsFromNebula()
         {

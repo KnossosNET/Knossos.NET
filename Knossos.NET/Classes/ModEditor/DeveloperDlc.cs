@@ -1,6 +1,7 @@
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -59,12 +60,14 @@ namespace Knossos.NET.Classes.ModEditor
             dlc.type == ModType.dlc && dlc.installed &&
             Directory.Exists(GetContentPath(dlc)) && MatchesTarget(dlc, target);
 
-        internal static Mod[] GetEnabledForLaunch(Mod target)
+        internal static Mod[] GetEnabledForLaunch(Mod target) => GetEnabledDlcs(target, null);
+
+        internal static Mod[] GetEnabledDlcs(Mod target, IEnumerable<Mod>? installed)
         {
             if (target.modSettings.EnabledDlcs is not { Count: > 0 } enabled)
                 return Array.Empty<Mod>();
 
-            return Knossos.GetInstalledDlcs()
+            return (installed ?? Knossos.GetInstalledDlcs())
                 .Where(dlc => enabled.TryGetValue(dlc.id, out var version) && version == dlc.version && IsInstalledFor(dlc, target))
                 .GroupBy(dlc => dlc.id, StringComparer.Ordinal)
                 .Select(group => group.First())

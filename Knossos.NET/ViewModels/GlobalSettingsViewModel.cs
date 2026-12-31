@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.LibraryTransfer;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Views;
@@ -26,6 +27,48 @@ namespace Knossos.NET.ViewModels
 
         internal bool IsAndroid { get; } = KnUtils.IsAndroid;
         public VulkanDriverManagerViewModel? VulkanDrivers { get; } = KnUtils.IsAndroid ? new() : null;
+
+        public bool ShowLibraryNetwork => !KnUtils.IsBrowser;
+        public bool ShowAndroidLibraryNetworkNote => KnUtils.IsAndroid && AllowLibraryNetwork;
+        public bool AllowLibraryNetwork
+        {
+            get => Knossos.globalSettings.allowLibraryNetwork;
+            set
+            {
+                if (value == AllowLibraryNetwork) return;
+                Knossos.globalSettings.allowLibraryNetwork = value;
+                ApplyLibraryNetworkSettings();
+            }
+        }
+        public bool RequireLibraryNetworkPin
+        {
+            get => Knossos.globalSettings.requireLibraryNetworkPin;
+            set
+            {
+                if (value == RequireLibraryNetworkPin) return;
+                Knossos.globalSettings.requireLibraryNetworkPin = value;
+                ApplyLibraryNetworkSettings();
+            }
+        }
+        public bool ShowLibraryNetworkPin => AllowLibraryNetwork && RequireLibraryNetworkPin && LibraryNetworkHost.Error == null;
+        public string LibraryNetworkPin => LibraryNetworkHost.Pin;
+        public string LibraryNetworkAddress => LibraryNetworkHost.Error ?? LibraryNetworkHost.Addresses;
+
+        private void ApplyLibraryNetworkSettings()
+        {
+            LibraryNetworkHost.Configure(AllowLibraryNetwork, RequireLibraryNetworkPin);
+            Knossos.globalSettings.Save(writeIni: false);
+            NotifyLibraryNetworkSettings();
+        }
+
+        private void NotifyLibraryNetworkSettings()
+        {
+            OnPropertyChanged(nameof(AllowLibraryNetwork));
+            OnPropertyChanged(nameof(RequireLibraryNetworkPin));
+            OnPropertyChanged(nameof(ShowLibraryNetworkPin));
+            OnPropertyChanged(nameof(ShowAndroidLibraryNetworkNote));
+            OnPropertyChanged(nameof(LibraryNetworkAddress));
+        }
 
         [ObservableProperty]
         private IReadOnlyList<string> libraryPaths = Array.Empty<string>();
@@ -740,6 +783,8 @@ namespace Knossos.NET.ViewModels
 
             ModCompression = Knossos.globalSettings.modCompression;
             CompressionMaxParallelism = Knossos.globalSettings.compressionMaxParallelism;
+            LibraryNetworkHost.Configure(AllowLibraryNetwork, RequireLibraryNetworkPin);
+            NotifyLibraryNetworkSettings();
             CheckUpdates = Knossos.globalSettings.checkUpdate;
             AutoUpdate = Knossos.globalSettings.autoUpdate;
             DeleteUploadedFiles = Knossos.globalSettings.deleteUploadedFiles;

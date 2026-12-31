@@ -144,6 +144,11 @@ namespace Knossos.NET.Classes.Settings
         [JsonPropertyName("compression_max_parallelism")]
         public int compressionMaxParallelism { get; set; } = DefaultCompressionMaxParallelism;
         internal int XzCompressionThreads => Math.Max(1, compressionMaxParallelism);
+
+        [JsonPropertyName("share_library_on_local_network")]
+        public bool allowLibraryNetwork { get; set; }
+        [JsonPropertyName("require_library_network_pin")]
+        public bool requireLibraryNetworkPin { get; set; } = true;
         [JsonPropertyName("auto_update")]
         public bool autoUpdate { get; set; } = false;
         [JsonPropertyName("check_updates")]
@@ -689,6 +694,8 @@ namespace Knossos.NET.Classes.Settings
                         disabledNebulaMirrors = tempSettings.disabledNebulaMirrors ?? new();
                         modCompression = tempSettings.modCompression;
                         compressionMaxParallelism = tempSettings.compressionMaxParallelism;
+                        allowLibraryNetwork = tempSettings.allowLibraryNetwork;
+                        requireLibraryNetworkPin = tempSettings.requireLibraryNetworkPin;
                         autoUpdate = tempSettings.autoUpdate;
                         checkUpdate = tempSettings.checkUpdate;
                         ttsVoiceName = tempSettings.ttsVoiceName;

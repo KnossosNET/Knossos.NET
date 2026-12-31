@@ -1,0 +1,99 @@
+<views:KnossosWindow xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Knossos.NET.Views" xmlns:local="using:Knossos.NET.Views.LibraryTransfer" xmlns:vm="using:Knossos.NET.ViewModels.LibraryTransfer"
+    xmlns:transfer="using:Knossos.NET.Classes.LibraryTransfer"
+    x:Class="Knossos.NET.Views.LibraryTransfer.LibraryExportView" x:DataType="vm:LibraryExportViewModel"
+    Classes="Futuristic" Title="Export library content" WindowWidth="540" WindowHeight="550"
+    Background="{DynamicResource FuturisticBackdrop}">
+  <views:KnossosWindow.Resources>
+    <DataTemplate x:Key="ArchiveOptions" x:DataType="vm:LibraryExportViewModel">
+      <StackPanel Spacing="10">
+        <Border Classes="surface" Padding="10">
+          <StackPanel>
+            <CheckBox IsChecked="{Binding Dependencies, Mode=TwoWay}" IsVisible="{Binding CanIncludeDependencies}" MinHeight="44">
+              <TextBlock Text="Include installed mod dependencies" TextWrapping="Wrap"/>
+            </CheckBox>
+            <CheckBox IsChecked="{Binding Engines, Mode=TwoWay}" IsVisible="{Binding CanIncludeDependencies}" MinHeight="44">
+              <TextBlock Text="Include required engine builds" TextWrapping="Wrap"/>
+            </CheckBox>
+            <CheckBox IsChecked="{Binding Dlcs, Mode=TwoWay}" IsVisible="{Binding CanIncludeDependencies}" MinHeight="44">
+              <TextBlock Text="Include enabled DLCs" TextWrapping="Wrap"/>
+            </CheckBox>
+            <CheckBox IsChecked="{Binding Settings, Mode=TwoWay}" IsVisible="{Binding CanIncludeSettings}" MinHeight="44">
+              <TextBlock Text="Include mod settings" TextWrapping="Wrap"/>
+            </CheckBox>
+            <WrapPanel ItemSpacing="8" LineSpacing="4">
+              <TextBlock Text="Archive compression" VerticalAlignment="Center"/>
+              <ComboBox SelectedValue="{Binding Compression, Mode=TwoWay}" SelectedValueBinding="{ReflectionBinding Tag}"
+                        AutomationProperties.Name="Archive compression" MinHeight="44">
+                <ComboBoxItem Tag="{x:Static transfer:LibraryArchiveCompression.Lz4}" Content="LZ4 (.kne.lz4)"/>
+                <ComboBoxItem Tag="{x:Static transfer:LibraryArchiveCompression.None}" Content="None (.kne)"/>
+                <ComboBoxItem Tag="{x:Static transfer:LibraryArchiveCompression.Xz}" Content="XZ (.kne.xz)"/>
+              </ComboBox>
+            </WrapPanel>
+            <WrapPanel IsVisible="{Binding ShowXzThreads}" ItemSpacing="8" LineSpacing="4">
+              <TextBlock Text="XZ compression threads" VerticalAlignment="Center"/>
+              <NumericUpDown Value="{Binding XzThreads, Mode=TwoWay}" Minimum="1"
+                             Maximum="{Binding MaxXzThreads}" Increment="1" FormatString="0"
+                             ClipValueToMinMax="True" Width="120" MinHeight="44"
+                             AutomationProperties.Name="XZ compression threads"/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="Archive contents" FontWeight="SemiBold"/>
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsPlanning}"/>
+        <ItemsControl ItemsSource="{Binding Preview}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4"/></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Warnings}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="#FFC78A" TextWrapping="Wrap"/></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+  </views:KnossosWindow.Resources>
+  <Grid Margin="14" RowDefinitions="*,Auto" RowSpacing="10" IsEnabled="{Binding !IsPicking}">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !IsBulk}">
+      <StackPanel Spacing="10">
+        <TextBlock Text="{Binding Heading}" Classes="heading" TextWrapping="Wrap"/>
+        <Border Classes="surface" Padding="10">
+          <StackPanel Spacing="4">
+            <DockPanel LastChildFill="True">
+              <Button DockPanel.Dock="Right" Content="Select all" Command="{Binding SelectAllVersionsCommand}" IsVisible="{Binding MultipleVersions}"/>
+              <TextBlock Text="Versions" VerticalAlignment="Center" FontWeight="SemiBold"/>
+            </DockPanel>
+            <ItemsControl ItemsSource="{Binding Versions}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ExportVersion">
+                  <CheckBox Content="{Binding Label}" IsChecked="{Binding Selected, Mode=TwoWay}" Margin="0,0,10,0"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveOptions}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <TabControl Classes="tabs" IsVisible="{Binding IsBulk}">
+      <TabItem Header="Content">
+        <local:LibraryExportCatalogView DataContext="{Binding Catalog}" Margin="0,8,0,0"/>
+      </TabItem>
+      <TabItem Header="Archive options">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveOptions}"/>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="#FFC78A" TextWrapping="Wrap"/>
+      <DockPanel LastChildFill="True">
+        <WrapPanel DockPanel.Dock="Right" ItemSpacing="8" LineSpacing="4">
+          <Button Content="Cancel" Click="CancelClicked" MinHeight="44"/>
+          <Button Content="Export" Classes="accent" IsEnabled="{Binding CanExport}" Click="ExportClicked" MinHeight="44"/>
+        </WrapPanel>
+        <TextBlock IsVisible="{Binding IsBulk}" Text="{Binding SelectionSummary}" Classes="muted"
+                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      </DockPanel>
+    </StackPanel>
+  </Grid>
+</views:KnossosWindow>

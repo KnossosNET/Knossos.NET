@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.LibraryTransfer;
 
 namespace Knossos.NET.Views
 {
@@ -47,6 +48,10 @@ namespace Knossos.NET.Views
             Grid.SetColumn(AdditionalSettings, wide ? 1 : 0);
             Grid.SetRow(AdditionalSettings, wide ? 0 : 1);
         }
+
+        private async void ImportModsClicked(object? sender, RoutedEventArgs e) => await LibraryTransferWorkflow.ImportAsync();
+
+        private async void ExportModsClicked(object? sender, RoutedEventArgs e) => await LibraryTransferWorkflow.ExportLibraryAsync();
 
         private async void RemoveLibraryClicked(object? sender, RoutedEventArgs e)
         {
