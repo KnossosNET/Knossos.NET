@@ -242,8 +242,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 return received;
             }
 
-            using var download = new DownloadInput(ReadNetworkAsync);
-            var streamed = archive != null && await download.HasXzSignatureAsync(token).ConfigureAwait(false);
+            using var download = new DownloadInput(ReadNetworkAsync, token);
+            var streamed = archive != null && await download.HasXzSignatureAsync().ConfigureAwait(false);
             if (streamed)
             {
                 Name = "Downloading and extracting " + archive!.Name;
@@ -251,8 +251,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 using var buffered = new BufferedStream(download, bufferSize);
                 try
                 {
-                    await using var reader = await ReaderFactory.OpenAsyncReader(buffered,
-                        new ReaderOptions { LeaveStreamOpen = true }, token).ConfigureAwait(false);
+                    using var reader = ReaderFactory.OpenReader(buffered, new ReaderOptions { LeaveStreamOpen = true });
                     await KnUtils.ExtractTarEntriesAsync(reader, archive.Destination, true, token).ConfigureAwait(false);
                 }
                 catch (SharpCompressException error) when (token.IsCancellationRequested)

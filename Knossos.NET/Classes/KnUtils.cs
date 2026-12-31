@@ -13,6 +13,7 @@ using SharpCompress.Archives;
 using SharpCompress.Common;
 using SharpCompress.Readers;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -1041,7 +1042,7 @@ namespace Knossos.NET
                     if (compressedFilePath.Contains(".tar", StringComparison.OrdinalIgnoreCase) ||
                         compressedFilePath.Contains(".gz", StringComparison.OrdinalIgnoreCase))
                     {
-                        await using var reader = await ReaderFactory.OpenAsyncReader(stream, cancellationToken: token).ConfigureAwait(false);
+                        using var reader = ReaderFactory.OpenReader(stream);
                         await ExtractTarEntriesAsync(reader, destFolderPath, extractFullPath, token).ConfigureAwait(false);
                     }
                     else
@@ -1094,11 +1095,13 @@ namespace Knossos.NET
             return false;
         }
 
-        internal static async Task ExtractTarEntriesAsync(IAsyncReader reader, string destination, bool extractFullPath, CancellationToken token)
+        internal static async Task ExtractTarEntriesAsync(IReader reader, string destination, bool extractFullPath, CancellationToken token)
         {
-            while (await reader.MoveToNextEntryAsync(token).ConfigureAwait(false))
+            while (true)
             {
                 token.ThrowIfCancellationRequested();
+                if (!reader.MoveToNextEntry()) return;
+
                 var entry = reader.Entry;
                 if (!CanExtract(entry.Key, destination, extractFullPath)) continue;
                 var name = entry.Key!.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar);
@@ -1141,7 +1144,26 @@ namespace Knossos.NET
                 // Replace a link or hardlink as a directory entry before writing archive data.
                 File.Delete(path);
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                await reader.WriteEntryToAsync(output, token).ConfigureAwait(false);
+                using var input = reader.OpenEntryStream();
+
+                // SharpCompress decodes XZ faster through synchronous reads. On MVPS Advanced1, this
+                // took about 20 s at 120 MiB peak RAM. Lzma.Net took about 9 s at 657 MiB with one thread
+                // and 3 s at 1.1 GiB with four threads, buffering more input before yielding data.
+                var buffer = ArrayPool<byte>.Shared.Rent(81920);
+                try
+                {
+                    while (true)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var count = input.Read(buffer, 0, buffer.Length);
+                        if (count == 0) break;
+                        await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
             }
         }
 
