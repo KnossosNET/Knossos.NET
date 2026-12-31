@@ -62,7 +62,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             2) Upload mod tile image(check if already uploaded), get checksum and import it on modjson.
                             3) Upload banner image and screenshots(check if already uploaded), get checksum and import it on modjson.
                             4) If package = vp create a vp in mod\kn_upload\vps\{ packagename}.vp(No Compression)
-                            5) 7z all packages folders and vp file and place them in kn_upload\{ packagename}.7z
+                            5) Pack each package folder or VP into kn_upload/{packagename}.tar.xz and verify the archive
                             6) Wipe and re - generate data in package.files and filelist. "files" is for the 7z file we are uploading to nebula. "filelist" is for all files inside the package folder(folder or vp)
                             7) Use multipartuploader to upload all packages(will auto-skip if already uploaded)
                             8) Api Call to "mod/release" with the mod meta(full json)
@@ -83,6 +83,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             //We are good. Im leaving image upload for meta stage
                             Info = "Prepare Packages";
                             Directory.CreateDirectory(mod.fullPath + Path.DirectorySeparatorChar + "kn_upload");
+                            var compressionThreads = Knossos.globalSettings.XzCompressionThreads;
                             //Prepare packages, update data on mod
                             var preparation = Parallel.ForEachAsync(mod.packages, new ParallelOptions { MaxDegreeOfParallelism = parallelCompression, CancellationToken = cancellation }, async (pkg, token) =>
                             {
@@ -125,7 +126,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                         pkg.isVp = false;
                                     var newTask = new TaskItemViewModel();
                                     await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, newTask));
-                                    var prepared = await newTask.PrepareModPkg(pkg, mod.fullPath, cancellationTokenSource);
+                                    var prepared = await newTask.PrepareModPkg(pkg, mod.fullPath, compressionThreads, cancellationTokenSource);
                                     if (!CheckChildResult(prepared, newTask, token)) return;
                                 }
                                 ProgressCurrent++;

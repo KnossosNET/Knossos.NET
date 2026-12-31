@@ -1,9 +1,14 @@
 using Knossos.NET.Classes.NebulaApi;
+using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Tasks;
+using SharpCompress.Common;
+using SharpCompress.Readers;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,13 +18,32 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
     {
         private volatile CancellationTokenSource? restartCancellation;
         internal string? DownloadETag { get; private set; }
+        internal bool ExtractedWhileDownloading { get; private set; }
+
+        private sealed record StreamedArchive(string Name, string Destination, string Sha256);
 
         public Task<bool?> DownloadFile(string url, string dest, string msg, bool showStopButton, string? tooltip,
             CancellationTokenSource? cancelSource = null) =>
             DownloadFile(new[] { url }, dest, msg, showStopButton, tooltip, cancelSource);
 
-        public async Task<bool?> DownloadFile(string[] mirrors, string dest, string msg, bool showStopButton, string? tooltip,
-            CancellationTokenSource? cancelSource = null, bool applyMirrorPreferences = false)
+        public Task<bool?> DownloadFile(string[] mirrors, string dest, string msg, bool showStopButton, string? tooltip,
+            CancellationTokenSource? cancelSource = null, bool applyMirrorPreferences = false) =>
+            DownloadFileCore(mirrors, dest, msg, showStopButton, tooltip, cancelSource, applyMirrorPreferences);
+
+        internal Task<bool?> DownloadNebulaArchive(ModFile file, string dest, string extractedFolder,
+            CancellationTokenSource cancellation, bool allowStreaming = true)
+        {
+            // Old and unidentified archives still use the download and extraction tasks.
+            var archive = allowStreaming && file.filename?.EndsWith(NebulaPackageArchive.Extension, StringComparison.OrdinalIgnoreCase) == true
+                && file.checksum is { Length: >= 2 } hash && hash[0].Equals("sha256", StringComparison.OrdinalIgnoreCase)
+                ? new StreamedArchive(file.filename!, extractedFolder, hash[1])
+                : null;
+            return DownloadFileCore(file.urls ?? Array.Empty<string>(), dest, "Downloading " + file.filename,
+                false, null, cancellation, applyMirrorPreferences: true, archive);
+        }
+
+        private async Task<bool?> DownloadFileCore(string[] mirrors, string dest, string msg, bool showStopButton,
+            string? tooltip, CancellationTokenSource? cancelSource, bool applyMirrorPreferences, StreamedArchive? archive = null)
         {
             using var ownedCancellation = cancelSource == null ? new CancellationTokenSource() : null;
             var cancellation = cancelSource ?? ownedCancellation!;
@@ -45,49 +69,64 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 var previousMirror = -1;
                 var attempts = 0;
                 const int maxAttempts = 15;
+                var retryDelay = TimeSpan.Zero;
                 while (true)
                 {
                     if (token.IsCancellationRequested) return CompleteTaskCancellation();
                     using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
                     restartCancellation = attempt;
-                    restartDownload = false;
+                    Name = msg;
                     ProgressCurrent = 0;
                     ProgressBarMax = 0;
                     Info = attempts == 0 ? "Connecting…" : $"Retrying download ({attempts + 1}/{maxAttempts})…";
 
-                    var skipPrevious = previousMirror >= 0 && eligible.Length > 1;
-                    var index = Random.Shared.Next(eligible.Length - (skipPrevious ? 1 : 0));
-                    if (skipPrevious && index >= previousMirror) index++;
-                    previousMirror = index;
-                    var uri = new Uri(eligible[index]);
-                    CurrentMirror = uri.Host;
+                    var unpacked = archive?.Destination;
+                    if (unpacked != null && Directory.Exists(unpacked))
+                        throw new IOException("The archive staging directory already exists: " + unpacked);
+                    var keepUnpacked = false;
 
                     try
                     {
+                        var delay = retryDelay;
+                        retryDelay = TimeSpan.Zero;
+                        await Task.Delay(delay, attempt.Token).ConfigureAwait(false);
+
+                        var skipPrevious = previousMirror >= 0 && eligible.Length > 1;
+                        var index = Random.Shared.Next(eligible.Length - (skipPrevious ? 1 : 0));
+                        if (skipPrevious && index >= previousMirror) index++;
+                        previousMirror = index;
+                        var uri = new Uri(eligible[index]);
+                        CurrentMirror = uri.Host;
                         temporaryCreated = true;
-                        var (finished, etag) = await DownloadToFileAsync(uri, temporary, attempt.Token).ConfigureAwait(false);
-                        if (!finished || restartDownload) continue;
+                        var (streamed, etag) = await DownloadToFileAsync(uri, temporary, archive, attempt.Token).ConfigureAwait(false);
+                        attempt.Token.ThrowIfCancellationRequested();
 
                         if (token.IsCancellationRequested) return CompleteTaskCancellation();
-                        File.Move(temporary, dest, overwrite: true);
+                        if (streamed) File.Delete(temporary);
+                        else File.Move(temporary, dest, overwrite: true);
                         temporaryCreated = false;
+                        keepUnpacked = streamed;
+                        ExtractedWhileDownloading = streamed;
                         DownloadETag = etag;
                         CompleteTaskSuccess();
                         return true;
                     }
-                    catch (OperationCanceledException) when (restartDownload && !token.IsCancellationRequested)
+                    catch (Exception error) when (error is HttpRequestException or HttpIOException or OperationCanceledException or TimeoutException)
                     {
-                        // An explicit restart does not use a retry.
-                    }
-                    catch (Exception error) when ((error is HttpRequestException or HttpIOException or OperationCanceledException or TimeoutException) &&
-                        !token.IsCancellationRequested)
-                    {
+                        if (token.IsCancellationRequested) return CompleteTaskCancellation();
+                        if (attempt.IsCancellationRequested) continue;
                         if (++attempts == maxAttempts) throw;
                         Log.Add(Log.LogSeverity.Warning, nameof(DownloadFile), error);
+                        retryDelay = TimeSpan.FromSeconds(Math.Min(attempts, 8));
                     }
                     finally
                     {
                         restartCancellation = null;
+                        if (!keepUnpacked && unpacked != null && Directory.Exists(unpacked))
+                        {
+                            try { Directory.Delete(unpacked, recursive: true); }
+                            catch (Exception error) { Log.Add(Log.LogSeverity.Warning, nameof(DownloadFile), error); }
+                        }
                     }
                 }
             }
@@ -111,13 +150,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
             }
         }
 
-        private async Task<(bool Finished, string? ETag)> DownloadToFileAsync(Uri url, string destination, CancellationToken token)
+        private async Task<(bool Streamed, string? ETag)> DownloadToFileAsync(Uri url, string destination,
+            StreamedArchive? archive, CancellationToken token)
         {
             Log.Add(Log.LogSeverity.Information, nameof(DownloadFile), "Downloading file: " + url);
             using var client = KnUtils.GetHttpClient();
             var isJson = url.AbsolutePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
             if (isJson) client.DefaultRequestHeaders.Add("Accept-Encoding", "br, gzip, deflate");
-            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            using var response = await RequestDownloadAsync(client, url, token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
             var total = response.Content.Headers.ContentLength;
@@ -128,36 +168,47 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 ? new ThrottledStream(responseStream, limit) : null;
             var input = (Stream?)throttled ?? responseStream;
             const int bufferSize = 262144;
-            await using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize, useAsync: true);
-            var buffer = new byte[throttled != null ? (int)Math.Clamp(limit, 1, bufferSize) : bufferSize];
+            var chunkSize = throttled != null ? (int)Math.Clamp(limit, 1, bufferSize) : bufferSize;
             var speedTimer = Stopwatch.StartNew();
-            var stallTimer = Stopwatch.StartNew();
+            var stallTimer = new Stopwatch();
             long bytes = 0, bytesAtLastReport = 0, bytesAtLastStallCheck = 0;
             var antiStuck = Knossos.globalSettings.antiStuck;
             var stallWindow = TimeSpan.FromSeconds(30);
             const long minimumBytesPerWindow = 102400;
 
-            while (!restartDownload)
+            using var checksum = archive == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var hashEnabled = checksum != null;
+
+            async ValueTask<int> ReadNetworkAsync(Memory<byte> buffer, CancellationToken readToken)
             {
-                while (pauseDownload && !restartDownload)
+                using var linked = readToken.CanBeCanceled && readToken != token
+                    ? CancellationTokenSource.CreateLinkedTokenSource(token, readToken) : null;
+                var readCancellation = linked?.Token ?? token;
+                while (pauseDownload)
                 {
-                    await Task.Delay(250, token).ConfigureAwait(false);
+                    await Task.Delay(250, readCancellation).ConfigureAwait(false);
                     speedTimer.Restart();
-                    stallTimer.Restart();
+                    stallTimer.Reset();
                     bytesAtLastStallCheck = bytes;
                     bytesAtLastReport = bytes;
                 }
-                if (restartDownload) break;
+                readCancellation.ThrowIfCancellationRequested();
 
                 int received;
-                using (var timeout = antiStuck ? CancellationTokenSource.CreateLinkedTokenSource(token) : null)
+                stallTimer.Start();
+                using (var timeout = antiStuck ? CancellationTokenSource.CreateLinkedTokenSource(readCancellation) : null)
                 {
                     timeout?.CancelAfter(stallWindow);
-                    try { received = await input.ReadAsync(buffer.AsMemory(), timeout?.Token ?? token).ConfigureAwait(false); }
-                    catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !token.IsCancellationRequested)
+                    try { received = await input.ReadAsync(buffer[..Math.Min(buffer.Length, chunkSize)], timeout?.Token ?? readCancellation).ConfigureAwait(false); }
+                    catch (Exception error) when (error is OperationCanceledException || IsTransportIoError(error))
                     {
-                        throw new TimeoutException($"{url.Host} stopped sending data.");
+                        readCancellation.ThrowIfCancellationRequested();
+                        if (timeout?.IsCancellationRequested == true)
+                            throw new TimeoutException($"{url.Host} stopped sending data.", error);
+                        if (error is OperationCanceledException) throw;
+                        throw new HttpRequestException($"Error reading data from {url.Host}: {error.Message}", error);
                     }
+                    finally { stallTimer.Stop(); }
                 }
 
                 if (received == 0)
@@ -165,13 +216,10 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (total.HasValue && bytes != total.Value)
                         throw new HttpRequestException($"Received {bytes} of {total} expected bytes from {url.Host}.");
 
-                    await output.FlushAsync(token).ConfigureAwait(false);
-                    Info = KnUtils.FormatBytes(bytes) + " downloaded";
-                    ProgressCurrent = ProgressBarMax;
-                    return (true, response.Headers.ETag?.Tag.Trim('"'));
+                    return 0;
                 }
 
-                await output.WriteAsync(buffer.AsMemory(0, received), token).ConfigureAwait(false);
+                if (hashEnabled) checksum!.AppendData(buffer.Span[..received]);
                 bytes += received;
                 if (speedTimer.Elapsed.TotalSeconds >= 1)
                 {
@@ -189,11 +237,70 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         throw new TimeoutException($"{url.Host} is transferring data too slowly.");
 
                     bytesAtLastStallCheck = bytes;
-                    stallTimer.Restart();
+                    stallTimer.Reset();
                 }
+                return received;
             }
 
-            return (false, null);
+            using var download = new DownloadInput(ReadNetworkAsync, token);
+            var streamed = archive != null && await download.HasXzSignatureAsync().ConfigureAwait(false);
+            if (streamed)
+            {
+                Name = "Downloading and extracting " + archive!.Name;
+                Directory.CreateDirectory(archive.Destination);
+                using var buffered = new BufferedStream(download, bufferSize);
+                try
+                {
+                    using var reader = ReaderFactory.OpenReader(buffered, new ReaderOptions { LeaveStreamOpen = true });
+                    await KnUtils.ExtractTarEntriesAsync(reader, archive.Destination, true, token).ConfigureAwait(false);
+                }
+                catch (SharpCompressException error) when (token.IsCancellationRequested)
+                {
+                    // The decoder may report a data error when a read is interrupted.
+                    throw new OperationCanceledException("Archive decoding was interrupted.", error, token);
+                }
+                catch (Exception error) when (error is InvalidDataException or InvalidFormatException
+                    or IncompleteArchiveException or EndOfStreamException)
+                {
+                    throw new HttpRequestException("Could not decode the package archive from " + url.Host + ".", error);
+                }
+
+                // The TAR reader can finish before the footer of the compressed stream.
+                await buffered.CopyToAsync(Stream.Null, token).ConfigureAwait(false);
+                if (!Convert.ToHexString(checksum!.GetHashAndReset()).Equals(archive!.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new HttpRequestException($"The archive from {url.Host} failed its SHA-256 check.");
+            }
+            else
+            {
+                hashEnabled = false;
+                await using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize, useAsync: true);
+                await download.CopyToAsync(output, chunkSize, token).ConfigureAwait(false);
+                await output.FlushAsync(token).ConfigureAwait(false);
+            }
+
+            Info = KnUtils.FormatBytes(bytes) + (streamed ? " downloaded and extracted" : " downloaded");
+            ProgressCurrent = ProgressBarMax;
+            return (streamed, response.Headers.ETag?.Tag.Trim('"'));
         }
+
+        private static async Task<HttpResponseMessage> RequestDownloadAsync(HttpClient client, Uri url, CancellationToken token)
+        {
+            try
+            {
+                return await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (IsTransportIoError(error))
+            {
+                token.ThrowIfCancellationRequested();
+                throw new HttpRequestException($"Error connecting to {url.Host}: {error.Message}", error);
+            }
+        }
+
+        // Limit these exceptions to the HTTP calls. Local archive and disk errors are handled separately.
+        private static bool IsTransportIoError(Exception error) => error is IOException or WebException or ObjectDisposedException
+#if ANDROID
+            or Java.IO.IOException
+#endif
+            ;
     }
 }

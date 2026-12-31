@@ -340,9 +340,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                 throw new InvalidDataException($"Invalid archive name in the engine manifest: '{file.filename}'.");
                             }
                             var archiveFolder = Path.Combine(staging, Guid.NewGuid().ToString("N"));
+                            var streamedFolder = Path.Combine(archiveFolder, "content");
                             Directory.CreateDirectory(archiveFolder);
                             var fileFullPath = Path.Combine(archiveFolder, Path.GetFileName(file.filename));
-                            var result = await fileTask.DownloadFile(file.urls ?? Array.Empty<string>(), fileFullPath, "Downloading " + file.filename, false, null, workerCancellation, applyMirrorPreferences: true);
+                            // Historical nightly checksums can be stale after the archives were moved.
+                            var allowStaleChecksum = build.id == "FSO" && build.stability == FsoStability.Nightly &&
+                                build.date != null && string.CompareOrdinal("2023-08-05", build.date) >= 0;
+                            var result = await fileTask.DownloadNebulaArchive(file, fileFullPath, streamedFolder,
+                                workerCancellation, allowStreaming: !allowStaleChecksum);
 
                             if (workerToken.IsCancellationRequested) return;
 
@@ -356,7 +361,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             }
 
                             //Checksum
-                            if (file.checksum != null && file.checksum.Count() > 0)
+                            if (!fileTask.ExtractedWhileDownloading && file.checksum is { Length: >= 2 })
                             {
                                 if (file.checksum[0].Equals("sha256", StringComparison.OrdinalIgnoreCase))
                                 {
@@ -367,7 +372,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     {
                                         //Nightlies Errata #1
                                         //All Nightlies older than 20230805 got their checksum changed when they got moved and data is not updated in the DB
-                                        if (build.id == "FSO" && build.stability == FsoStability.Nightly && build.date != null && string.Compare("2023-08-05", build.date) >= 0)
+                                        if (allowStaleChecksum)
                                         {
                                             fileTask.Info += " Nightlies Errata #1";
                                             Log.Add(Log.LogSeverity.Warning, "TaskItemViewModel.InstallBuild()", "The downloaded file hash was incorrect, expected: " + file.checksum[1] + " Calculated Hash: " + hashValue + " (Nightly Errata #1)");
@@ -395,8 +400,16 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             if (!await WaitForTaskCompletionAsync(extractionLock.WaitAsync(workerToken), workerToken)) return;
                             try
                             {
-                                var extracted = await ExtractChildArchiveAsync(fileFullPath, file.filename, Path.Combine(modPath, file.dest), workerCancellation);
-                                if (!extracted || workerToken.IsCancellationRequested) return;
+                                var destination = Path.Combine(modPath, file.dest);
+                                if (fileTask.ExtractedWhileDownloading)
+                                {
+                                    if (!InstalledModFile.PublishFiles(streamedFolder, destination, workerToken)) return;
+                                }
+                                else
+                                {
+                                    var extracted = await ExtractChildArchiveAsync(fileFullPath, file.filename, destination, workerCancellation);
+                                    if (!extracted || workerToken.IsCancellationRequested) return;
+                                }
                             }
                             finally
                             {

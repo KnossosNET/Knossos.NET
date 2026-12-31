@@ -247,7 +247,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
              *      2) If mod update do a update_mod api call, fields: id(REALLY?), title, logo, tile, first_release (for what?). 
              *         Im petty sure this step is a left behind of an initial implementation and it must NOT be done. ngld never told me about it. TODO: Confirm it! 
              *  E) If package = vp create a vp in mod\kn_upload\vps\{packagename}.vp (No Compression)
-             *  F) 7z all packages folders and vp file and place them in kn_upload\{packagename}.7z
+             *  F) Pack each package folder or VP into kn_upload/{packagename}.tar.xz and verify the archive
              *  G) Wipe and re-generate data in package.files and filelist. "files" is for the 7z file we are uploading to nebula. "filelist" is for all files inside the package folder (folder or vp)
              *  H) Use multipartuploader to upload all packages (will auto-skip if already uploaded)
              *  I) Api Call to "mod/release" with the mod meta (full json)

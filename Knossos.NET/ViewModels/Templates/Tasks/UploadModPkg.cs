@@ -1,5 +1,6 @@
 ﻿using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
+using Knossos.NET.Classes.Tasks;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -29,17 +30,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
 
-                    var zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder + ".7z";
-                    if (pkg.environment != null && pkg.environment.ToLower().Contains("macos"))
-                    {
-                        zipPath = modFullPath + Path.DirectorySeparatorChar + "kn_upload" + Path.DirectorySeparatorChar + pkg.folder + ".tar.gz";
-                    }
-                    if (!File.Exists(zipPath))
-                        throw new FileNotFoundException("The prepared package archive is missing.", zipPath);
+                    var archivePath = Path.Combine(modFullPath, "kn_upload", pkg.folder + NebulaPackageArchive.Extension);
+                    if (!File.Exists(archivePath))
+                        throw new FileNotFoundException("The prepared package archive is missing.", archivePath);
 
-                    Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.UploadPkg()", "Uploading: " + zipPath);
+                    Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.UploadPkg()", "Uploading: " + archivePath);
 
-                    var multi = new Nebula.MultipartUploader(zipPath, cancellationTokenSource, multiuploaderCallback);
+                    var multi = new Nebula.MultipartUploader(archivePath, cancellationTokenSource, multiuploaderCallback);
                     if (!await multi.Upload())
                     {
                         if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();

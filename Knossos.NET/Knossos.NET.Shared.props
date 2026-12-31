@@ -60,6 +60,7 @@
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="ObservableCollections" />
     <PackageReference Include="SharpCompress" />
+    <PackageReference Include="Lzma.Net" />
     <PackageReference Include="WindowsShortcutFactory" />
   </ItemGroup>
   <ItemGroup>

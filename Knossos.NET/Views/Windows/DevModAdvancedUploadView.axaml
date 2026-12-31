@@ -8,9 +8,9 @@
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="14">
       <WrapPanel IsVisible="{Binding !Loading}">
         <StackPanel Spacing="4" Margin="0,0,14,4">
-          <TextBlock Classes="muted" Text="Parallel compression tasks"/>
+          <TextBlock Classes="muted" Text="Parallel package compression"/>
           <NumericUpDown Minimum="1" Maximum="6" Increment="1" Width="110" Value="{Binding ParallelCompressing}"
-                         AutomationProperties.Name="Parallel compression tasks"/>
+                         AutomationProperties.Name="Packages compressed in parallel"/>
         </StackPanel>
         <StackPanel Spacing="4" Margin="0,0,0,4">
           <TextBlock Classes="muted" Text="Parallel upload tasks"/>

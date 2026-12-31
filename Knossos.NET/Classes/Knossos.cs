@@ -285,8 +285,6 @@ namespace Knossos.NET
                 MainViewModel.Instance?.ApplySettings();
 
 
-                //Print Decompressor Type
-                Log.Add(Log.LogSeverity.Information, "Knossos.StartUp()", "The selected decompressor type is set to " + globalSettings.decompressor.ToString());
 
                 //Check for updates
                 if (globalSettings.checkUpdate && !isQuickLaunch && !KnUtils.IsBrowser)

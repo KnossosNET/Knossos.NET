@@ -31,17 +31,6 @@ namespace Knossos.NET.Classes.Settings
     }
 
     /// <summary>
-    /// Decompressor Method setting for KnUtils
-    /// Auto = First try with sharpcompress and if it fails try with sevenzip
-    /// </summary>
-    public enum Decompressor
-    {
-        Auto,
-        SharpCompress,
-        SevenZip
-    }
-
-    /// <summary>
     /// Stores and load the global Knossos.NET configuration
     /// </summary>
     public class GlobalSettings
@@ -150,16 +139,17 @@ namespace Knossos.NET.Classes.Settings
         public Dictionary<string, string[]> disabledNebulaMirrors { get; set; } = new();
         [JsonPropertyName("mod_compression")]
         public CompressionSettings modCompression { get; set; } = CompressionSettings.Manual;
+
+        internal const int DefaultCompressionMaxParallelism = 4;
         [JsonPropertyName("compression_max_parallelism")]
-        public int compressionMaxParallelism { get; set; } = 2;
+        public int compressionMaxParallelism { get; set; } = DefaultCompressionMaxParallelism;
+        internal int XzCompressionThreads => Math.Max(1, compressionMaxParallelism);
         [JsonPropertyName("auto_update")]
         public bool autoUpdate { get; set; } = false;
         [JsonPropertyName("check_updates")]
         public bool checkUpdate { get; set; } = true;
         [JsonPropertyName("delete_uploaded_files")]
         public bool deleteUploadedFiles { get; set; } = true;
-        [JsonPropertyName("decompressor")]
-        public Decompressor decompressor { get; set; } = Decompressor.Auto;
         [JsonPropertyName("dev_mod_sort")]
         public int devModSort { get; set; } = 0;
         [JsonPropertyName("dev_editor_versions")]
@@ -703,7 +693,6 @@ namespace Knossos.NET.Classes.Settings
                         checkUpdate = tempSettings.checkUpdate;
                         ttsVoiceName = tempSettings.ttsVoiceName;
                         deleteUploadedFiles = tempSettings.deleteUploadedFiles;
-                        decompressor = tempSettings.decompressor;
                         devModSort = tempSettings.devModSort;
                         devEditorVersions = tempSettings.devEditorVersions ?? new(StringComparer.Ordinal);
                         touchProfilesByMod = tempSettings.touchProfilesByMod;
