@@ -1,6 +1,7 @@
 ﻿
 using Avalonia.Threading;
 using IniParser;
+using IniParser.Model;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
 using Knossos.NET.ViewModels;
@@ -148,6 +149,8 @@ namespace Knossos.NET.Classes.Settings
         public bool autoUpdate { get; set; } = false;
         [JsonPropertyName("check_updates")]
         public bool checkUpdate { get; set; } = true;
+        public bool singleInstance { get; set; } = true;
+        public bool openFsoLinks { get; set; } = true;
         [JsonPropertyName("delete_uploaded_files")]
         public bool deleteUploadedFiles { get; set; } = true;
         [JsonPropertyName("dev_mod_sort")]
@@ -644,6 +647,14 @@ namespace Knossos.NET.Classes.Settings
             }
         }
 
+        internal static GlobalSettings? ReadSavedSettings()
+        {
+            var path = Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json");
+            if (!File.Exists(path)) return null;
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            return JsonSerializer.Deserialize<GlobalSettings>(file);
+        }
+
         /// <summary>
         /// Load all Knet setting data, both from settings.json and from the fs2_open.ini
         /// Data that is used only by KNET is saved on settings.json
@@ -655,13 +666,9 @@ namespace Knossos.NET.Classes.Settings
             var migrateLibraryPath = false;
             try
             {
-                if (File.Exists(KnUtils.GetKnossosDataFolderPath() + Path.DirectorySeparatorChar + "settings.json"))
+                if (File.Exists(Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json")))
                 {
-                    using FileStream jsonFile = new(Path.Combine(KnUtils.GetKnossosDataFolderPath(), "settings.json"),
-                        FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                    var tempSettings = JsonSerializer.Deserialize<GlobalSettings>(jsonFile)!;
-                    jsonFile.Close();
-                    if (tempSettings != null)
+                    if (ReadSavedSettings() is { } tempSettings)
                     {
                         basePath = tempSettings.basePath;
                         libraryPaths = tempSettings.libraryPaths;
@@ -691,6 +698,8 @@ namespace Knossos.NET.Classes.Settings
                         compressionMaxParallelism = tempSettings.compressionMaxParallelism;
                         autoUpdate = tempSettings.autoUpdate;
                         checkUpdate = tempSettings.checkUpdate;
+                        singleInstance = tempSettings.singleInstance;
+                        openFsoLinks = tempSettings.openFsoLinks;
                         ttsVoiceName = tempSettings.ttsVoiceName;
                         deleteUploadedFiles = tempSettings.deleteUploadedFiles;
                         devModSort = tempSettings.devModSort;
@@ -728,7 +737,6 @@ namespace Knossos.NET.Classes.Settings
 
                         pendingChangesOnAppClose = false;
                     }
-
                 }
                 else
                 {
@@ -960,6 +968,44 @@ namespace Knossos.NET.Classes.Settings
             catch (Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "GlobalSettings.WriteFS2IniValues()", ex);
+            }
+        }
+
+        internal bool TrySavePxoCredentials(string login, string password)
+        {
+            var path = Path.Combine(KnUtils.GetFSODataFolderPath(), "fs2_open.ini");
+            if (!TryWritePxoCredentials(path, login, password)) return false;
+            pxoLogin = login;
+            pxoPassword = password;
+            return true;
+        }
+
+        // Use the same FSO preferences file as the rest of Settings. Replace it
+        // only after writing succeeds and keep other INI values as read from disk.
+        internal static bool TryWritePxoCredentials(string path, string login, string password)
+        {
+            var temporaryFile = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var parser = new FileIniDataParser();
+                var data = File.Exists(path) ? parser.ReadFile(path) : new IniData();
+                data.Configuration.AssigmentSpacer = string.Empty;
+                if (!data.Sections.ContainsSection("PXO")) data.Sections.AddSection("PXO");
+                data["PXO"]["Login"] = login;
+                data["PXO"]["Password"] = password;
+                parser.WriteFile(temporaryFile, data, new UTF8Encoding(false));
+                File.Move(temporaryFile, path, overwrite: true);
+                return true;
+            }
+            catch (Exception)
+            {
+                // INI errors can contain file contents. Keep credential writes out of diagnostics.
+                Log.Add(Log.LogSeverity.Error, nameof(TryWritePxoCredentials), "Could not save PXO credentials to FreeSpace Open settings.");
+                try { File.Delete(temporaryFile); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                return false;
             }
         }
 

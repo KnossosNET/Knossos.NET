@@ -6,6 +6,7 @@ using AndroidX.Core.View;
 using Avalonia.Android;
 using Avalonia.Threading;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.Launcher;
 using Knossos.NET.ViewModels;
 using Knossos.NET.Views;
 using AndroidNet = global::Android.Net;
@@ -17,6 +18,7 @@ namespace Knossos.NET.Android;
     Theme = "@style/MyTheme.NoActionBar",
     Icon = "@drawable/icon",
     Exported = true,
+    LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.Orientation
         | ConfigChanges.ScreenSize
         | ConfigChanges.UiMode,
@@ -60,6 +62,8 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        LauncherActivation.SingleInstanceAvailable = true;
+        LauncherActivation.RegisterLinkHandler = FsoLinkActivity.UpdateRegistrationAsync;
         AndroidHelper.UpdateTaskActivity = UpdateTaskActivity;
         //Window?.AddFlags(WindowManagerFlags.Fullscreen);
 
@@ -69,7 +73,20 @@ public class MainActivity : AvaloniaMainActivity
         AndroidHelper.OpenUrlAsyncFunc = OpenExternalURLAsync;
         AndroidHelper.InstallApkAsyncFunc = InstallApkAndroidAsync;
         base.OnCreate(savedInstanceState);
+        if (savedInstanceState == null) ReceiveLauncherLink(Intent);
         hideSystemUI();
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        ReceiveLauncherLink(intent);
+    }
+
+    private static void ReceiveLauncherLink(Intent? intent)
+    {
+        if (intent?.Action == Intent.ActionView && intent.DataString is { } link)
+            App.PostLauncherActivation(link);
     }
 
     protected override void OnDestroy()

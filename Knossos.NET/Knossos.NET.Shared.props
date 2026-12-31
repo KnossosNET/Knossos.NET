@@ -8,6 +8,8 @@
 	<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Knossos.NET.Desktop" />
+    <InternalsVisibleTo Include="Knossos.NET.Android" />
     <AvaloniaXaml Remove="Libs\**" />
     <Compile Remove="Libs\**" />
     <EmbeddedResource Remove="Libs\**" />

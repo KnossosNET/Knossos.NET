@@ -643,6 +643,10 @@ namespace Knossos.NET.Classes.NebulaApi
             return target == null ? releases : releases.Where(dlc => DeveloperDlc.MatchesCatalogTarget(dlc, target)).ToList();
         }
 
+        internal static IEnumerable<Mod> GetDlcReleasesWithId(string id) =>
+            (privateMods ?? []).Where(mod => mod.type == ModType.dlc && mod.id == id)
+                .Concat((catalog?.GetDlcs() ?? []).Where(mod => mod.id == id));
+
         /// <summary>
         /// Cancel repo download
         /// </summary>
@@ -978,6 +982,9 @@ namespace Knossos.NET.Classes.NebulaApi
         /// <param name="cacheResult">Keep the fetched manifest for subsequent requests.</param>
         public static Task<Mod?> GetModData(string modid, string version, bool cacheResult = true) =>
             GetModData(modid, version, cacheResult, retryTransientRead: false, CancellationToken.None);
+
+        internal static Task<Mod?> GetModData(string id, string version, CancellationToken cancellationToken) =>
+            GetModData(id, version, cacheResult: true, retryTransientRead: false, cancellationToken);
 
         internal static Task<Mod?> GetBuildManifestForWineAsync(string id, string version, CancellationToken cancellationToken) =>
             GetModData(id, version, cacheResult: false, retryTransientRead: true, cancellationToken);

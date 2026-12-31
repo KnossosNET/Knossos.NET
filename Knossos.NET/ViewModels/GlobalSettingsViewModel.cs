@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.Launcher;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Views;
@@ -288,6 +289,22 @@ namespace Knossos.NET.ViewModels
             get { return closeToTray; }
             set { if (closeToTray != value) { this.SetProperty(ref closeToTray, value); Knossos.globalSettings.closeToTray = value ; UnCommitedChanges = true; } }
         }
+
+        private bool singleInstance = true;
+        internal bool SingleInstance
+        {
+            get => singleInstance;
+            set { if (SetProperty(ref singleInstance, value)) UnCommitedChanges = true; }
+        }
+
+        private bool openFsoLinks = true;
+        internal bool OpenFsoLinks
+        {
+            get => openFsoLinks;
+            set { if (SetProperty(ref openFsoLinks, value)) UnCommitedChanges = true; }
+        }
+
+        internal bool ShowFsoLinkSettings => !CustomLauncher.IsCustomMode;
 
         /*VIDEO*/
         private int bitsSelectedIndex = 0;
@@ -752,6 +769,8 @@ namespace Knossos.NET.ViewModels
             EnvVars = Knossos.globalSettings.envVars;
             ShowDevOptions = Knossos.globalSettings.showDevOptions || NoSystemCMD;
             CloseToTray = Knossos.globalSettings.closeToTray;
+            SingleInstance = Knossos.globalSettings.singleInstance;
+            OpenFsoLinks = Knossos.globalSettings.openFsoLinks;
             AntiStuck = Knossos.globalSettings.antiStuck;
             MaxUploadsRetries = Knossos.globalSettings.maxUploadRetries;
             SingleView = Knossos.globalSettings.singleViewMode;
@@ -1339,6 +1358,10 @@ namespace Knossos.NET.ViewModels
             Knossos.globalSettings.envVars = EnvVars;
             Knossos.globalSettings.showDevOptions = ShowDevOptions;
             Knossos.globalSettings.closeToTray = CloseToTray;
+            var linkSettingsChanged = Knossos.globalSettings.singleInstance != SingleInstance
+                || Knossos.globalSettings.openFsoLinks != OpenFsoLinks;
+            Knossos.globalSettings.singleInstance = SingleInstance;
+            Knossos.globalSettings.openFsoLinks = OpenFsoLinks;
             Knossos.globalSettings.antiStuck = AntiStuck;
             Knossos.globalSettings.maxUploadRetries = MaxUploadsRetries;
             Knossos.globalSettings.singleViewMode = SingleView;
@@ -1491,7 +1514,8 @@ namespace Knossos.NET.ViewModels
             //MISC
             Knossos.globalSettings.portableFsoPreferences = PortableFsoPreferences;
 
-            Knossos.globalSettings.Save();
+            if (Knossos.globalSettings.TrySave(writeIni: true))
+                _ = LauncherActivation.UpdateRegistrationAsync(notifyOnFailure: linkSettingsChanged);
             UnCommitedChanges = false;
         }
 

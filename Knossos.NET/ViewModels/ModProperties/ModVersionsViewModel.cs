@@ -89,6 +89,17 @@ namespace Knossos.NET.ViewModels
             Knossos.LibraryPathsChanged += RefreshInstallationLibraries;
         }
 
+        private string? linkedVersion;
+
+        internal void SelectLinkedVersion(string version)
+        {
+            if (IsApplying) return;
+            if (Versions.FirstOrDefault(item => item.Mod.version == version) is { } choice)
+                SelectedVersion = choice;
+            else
+                linkedVersion = version;
+        }
+
         public void SelectInstalledVersion(string version)
         {
             if (initialized && !IsApplying) SelectedVersion = Versions.FirstOrDefault(v => v.Mod.version == version) ?? SelectedVersion;
@@ -129,7 +140,9 @@ namespace Knossos.NET.ViewModels
                 changing = true;
                 Versions.Clear();
                 foreach (var mod in available) Versions.Add(new ModVersionChoice(mod, mod == available[0], installed.Any(i => i.version == mod.version)));
-                SelectedVersion = source.installed ? Versions.FirstOrDefault(v => v.Mod.version == source.version) ?? Versions[0] : Versions[0];
+                var preferredVersion = linkedVersion ?? (source.installed ? source.version : null);
+                linkedVersion = null;
+                SelectedVersion = Versions.FirstOrDefault(v => v.Mod.version == preferredVersion) ?? Versions[0];
                 changing = false;
                 await LoadPlanAsync(token, true);
             }

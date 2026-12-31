@@ -93,6 +93,18 @@
                                     ToolTip.Tip="As of Knossos.NET v1.3, this is a experimental feature."
                                     AutomationProperties.Name="Close to tray"/>
                             </WrapPanel>
+                            <WrapPanel IsVisible="{Binding !IsAndroid}" Classes="settingRow">
+                                <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Classes="settingLabel">Use a single launcher instance</TextBlock>
+                                <ToggleSwitch IsChecked="{Binding SingleInstance}"
+                                    ToolTip.Tip="Open the running launcher when it starts again. Restart Knossos.NET to apply changes to instance mode."
+                                    AutomationProperties.Name="Use a single launcher instance"/>
+                            </WrapPanel>
+                            <WrapPanel IsVisible="{Binding ShowFsoLinkSettings}" Classes="settingRow">
+                                <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Classes="settingLabel">Open fso:// links</TextBlock>
+                                <ToggleSwitch IsChecked="{Binding OpenFsoLinks}" IsEnabled="{Binding SingleInstance}"
+                                    ToolTip.Tip="Open mod pages, installation, launch, and PXO links. Requires a single launcher instance."
+                                    AutomationProperties.Name="Open fso:// links"/>
+                            </WrapPanel>
                             <WrapPanel Classes="settingRow">
                                 <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Classes="settingLabel">Check for updates at startup</TextBlock>
                                 <ToggleSwitch IsChecked="{Binding CheckUpdates}"

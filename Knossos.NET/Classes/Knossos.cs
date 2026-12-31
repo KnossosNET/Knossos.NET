@@ -4,6 +4,7 @@ using Knossos.NET.Classes.FS2Installer;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.GitHub;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.Launcher;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
@@ -40,6 +41,7 @@ namespace Knossos.NET
         private static List<FsoBuild> engineBuilds = new List<FsoBuild>();
         private static List<Tool> modTools = new List<Tool>();
         private static readonly TaskCompletionSource<bool> initialLibraryScanCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private static readonly TaskCompletionSource initialCatalogCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private static int libraryLoadInProgress;
         public static GlobalSettings globalSettings = new GlobalSettings();
         public static bool retailFs2RootFound = false;
@@ -280,6 +282,7 @@ namespace Knossos.NET
 
                 //Load knossos config
                 globalSettings.Load();
+                if (!isQuickLaunch) _ = LauncherActivation.UpdateRegistrationAsync();
                 Nebula.ConfigureEnvironment((inSingleTCMode ? CustomLauncher.UseNebulaDevelopmentServer : null)
                     ?? globalSettings.useNebulaDevelopmentServer);
                 MainViewModel.Instance?.ApplySettings();
@@ -316,11 +319,13 @@ namespace Knossos.NET
                         OpenQuickSetup();
                 }
 
-                LoadBasePath(isQuickLaunch);
+                _ = LoadBasePathAsync(isQuickLaunch);
             }
             catch(Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "Knossos.StartUp", ex);
+                initialLibraryScanCompletion.TrySetResult(true);
+                initialCatalogCompletion.TrySetResult();
             }
         }
 
@@ -378,7 +383,8 @@ namespace Knossos.NET
 
             foreach (var arg in args)
             {
-                Log.Add(Log.LogSeverity.Information, "Knossos.StartUp", "Knet Cmdline Arg: " + arg);
+                if (!arg.StartsWith(LauncherLink.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+                    Log.Add(Log.LogSeverity.Information, "Knossos.StartUp", "Knet Cmdline Arg: " + arg);
                 if (toolID)
                 {
                     toolID = false;
@@ -620,10 +626,17 @@ namespace Knossos.NET
                                             }
                                         }
 
-                                        if (KnUtils.IsMacOS && a.name.ToLower().EndsWith(".dmg"))
+                                        if (KnUtils.IsMacOS && a.name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
                                         {
-                                            releaseAsset = a;
-                                            break;
+                                            if (a.name.Contains(KnUtils.CpuArch, StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                releaseAsset = a;
+                                                break;
+                                            }
+
+                                            if (!a.name.Contains("x64", StringComparison.OrdinalIgnoreCase)
+                                                && !a.name.Contains("arm64", StringComparison.OrdinalIgnoreCase))
+                                                releaseAsset ??= a;
                                         }
                                     }
                                 }
@@ -963,7 +976,7 @@ namespace Knossos.NET
         /// Loads knossos library and connects to Nebula
         /// </summary>
         /// <param name="isQuickLaunch"></param>
-        public static async void LoadBasePath(bool isQuickLaunch = false)
+        internal static async Task LoadBasePathAsync(bool isQuickLaunch = false)
         {
             if (Interlocked.CompareExchange(ref libraryLoadInProgress, 1, 0) != 0)
                 return;
@@ -973,7 +986,7 @@ namespace Knossos.NET
             }
             catch (Exception ex)
             {
-                Log.Add(Log.LogSeverity.Error, nameof(LoadBasePath), ex);
+                Log.Add(Log.LogSeverity.Error, nameof(LoadBasePathAsync), ex);
             }
             finally
             {
@@ -1090,8 +1103,11 @@ namespace Knossos.NET
                 if (!isQuickLaunch)
                     await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance?.EndLibraryScan());
                 initialLibraryScanCompletion.TrySetResult(true);
+                initialCatalogCompletion.TrySetResult();
             }
         }
+
+        internal static Task WaitForInitialCatalogAsync() => initialCatalogCompletion.Task;
 
         /// <summary>
         /// Wait until the initial library scan has discovered locally installed tools.
@@ -1231,8 +1247,9 @@ namespace Knossos.NET
             await PlayModAsync(target, executableType, false, 0, false, build, null, dlc);
         }
 
-        private static async Task PlayModAsync(Mod mod, FsoExecType fsoExecType, bool standaloneServer, int standalonePort,
-            bool vrMode, FsoBuild? specifiedBuild, string? additionalCmd, Mod? developerDlc = null)
+        internal static async Task PlayModAsync(Mod mod, FsoExecType fsoExecType, bool standaloneServer = false, int standalonePort = 0,
+            bool vrMode = false, FsoBuild? specifiedBuild = null, string? additionalCmd = null, Mod? developerDlc = null,
+            bool overrideFsoDependency = false)
         {
             if (mod.type == ModType.dlc) return;
             if (TaskViewModel.Instance?.IsSafeState() == false)
@@ -1245,15 +1262,16 @@ namespace Knossos.NET
             Log.Add(Log.LogSeverity.Information, "Knossos.PlayMod()", "Launching Mod: " + mod.folderName);
 
             /* Check the dependencies and stop if there are unresolved ones */
-            var installedDependencies = InstalledDependencyGraph.Resolve(mod,
-                mod.modSettings.customBuildId != null || developerDlc?.modSettings.customBuildId != null);
+            var useCustomBuild = mod.modSettings.customBuildId != null || developerDlc?.modSettings.customBuildId != null
+                || (overrideFsoDependency && specifiedBuild != null);
+            var installedDependencies = InstalledDependencyGraph.Resolve(mod, useCustomBuild);
             var missingDeps = installedDependencies == null ? mod.GetMissingDependenciesList(false, true) : [];
             var errorMsg = string.Empty;
 
             foreach (var dependency in missingDeps.ToList())
             {
                 //If we are missing the FSO dep and the user selected a custom build, ignore it
-                if ((mod.modSettings.customBuildId != null || developerDlc?.modSettings.customBuildId != null) && dependency.id == "FSO")
+                if (useCustomBuild && dependency.id == "FSO")
                 {
                     missingDeps.Remove(dependency);
                 }

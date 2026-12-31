@@ -90,6 +90,17 @@ jobs:
         shell: bash
         run: ./ci/publish_all_host.sh
 
+      - name: Package macOS app bundles
+        shell: bash
+        run: bash ./ci/create_macos_dmg.sh
+
+      - name: Upload macOS disk images
+        uses: actions/upload-artifact@v6
+        with:
+          name: mac-disk-images
+          path: ${{ env.OUTPUT_DIR }}/*.dmg
+          retention-days: 5
+
       - name: Archive builds
         shell: bash
         run: |
@@ -177,6 +188,12 @@ jobs:
         with:
           name: mac-builds
           path: ${{ env.PUBLISH_DIR }}
+
+      - name: Download macOS disk images
+        uses: actions/download-artifact@v8
+        with:
+          name: mac-disk-images
+          path: ${{ env.OUTPUT_DIR }}
 
       - name: Extract build archives
         run: |

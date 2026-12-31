@@ -36,6 +36,9 @@ namespace Knossos.NET.Views
             ContinueCancelDontWarnAgain,
             MoveVersionScope,
             MoveCancel,
+            OpenInstallationCancel,
+            DownloadCancel,
+            SaveCancel,
         }
 
         public enum MessageBoxResult
@@ -242,9 +245,18 @@ namespace Knossos.NET.Views
                 or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain)
                 addButtonMethod("Continue", MessageBoxResult.Continue, false, "accent", null);
 
+            if (buttons is MessageBoxButtons.OpenInstallationCancel or MessageBoxButtons.DownloadCancel or MessageBoxButtons.SaveCancel)
+                addButtonMethod(buttons switch
+                {
+                    MessageBoxButtons.OpenInstallationCancel => "Open installation",
+                    MessageBoxButtons.DownloadCancel => "Download",
+                    _ => "Save"
+                }, MessageBoxResult.Continue, false, "accent", null);
+
             if (buttons is MessageBoxButtons.OKCancel or MessageBoxButtons.YesNoCancel or MessageBoxButtons.ContinueCancel
                 or MessageBoxButtons.DetailsOKCancel or MessageBoxButtons.DetailsContinueCancel
-                or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain)
+                or MessageBoxButtons.ContinueCancelSkipVersion or MessageBoxButtons.ContinueCancelDontWarnAgain
+                or MessageBoxButtons.OpenInstallationCancel or MessageBoxButtons.DownloadCancel or MessageBoxButtons.SaveCancel)
                 addButtonMethod("Cancel", MessageBoxResult.Cancel, true, null, null);
 
             if (buttons == MessageBoxButtons.Details || buttons == MessageBoxButtons.DetailsOKCancel || buttons == MessageBoxButtons.DetailsContinueCancel)
