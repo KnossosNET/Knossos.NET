@@ -28,7 +28,7 @@ namespace Knossos.NET.Classes.Mods
         }
 
         public static Dictionary<string, InstalledDependency>? Resolve(Mod root, bool useCustomBuild,
-            Func<string, List<Mod>>? getMods = null, Func<string, List<FsoBuild>>? getBuilds = null)
+            Func<string, List<Mod>>? getMods = null, Func<string, List<FsoBuild>>? getBuilds = null, bool useGlobalBuild = false)
         {
             getMods ??= Knossos.GetInstalledModList;
             getBuilds ??= id => Knossos.GetInstalledBuildsList(id);
@@ -82,7 +82,7 @@ namespace Knossos.NET.Classes.Mods
                         if (mod.GetModDependencyList() is not { } dependencies) continue;
                         foreach (var dependency in dependencies)
                         {
-                            if (useCustomBuild && dependency.id == "FSO") continue;
+                            if (useGlobalBuild ? Knossos.IsEngineDependency(dependency.id) : useCustomBuild && dependency.id == "FSO") continue;
                             if (!requirements.TryGetValue(dependency.id, out var entries))
                             {
                                 requirements.Add(dependency.id, entries = new List<Requirement>());

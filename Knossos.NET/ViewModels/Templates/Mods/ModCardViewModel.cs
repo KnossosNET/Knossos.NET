@@ -48,6 +48,10 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         [ObservableProperty]
         internal bool isCustomConfig = false;
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(UsesGlobalDefaultEngine))]
+        private string? globalDefaultEngineHint;
+        internal bool UsesGlobalDefaultEngine => GlobalDefaultEngineHint != null;
+        [ObservableProperty]
         internal bool isQtFredAvailable = false;
         [ObservableProperty]
         internal bool isQtFredDebugAvailable = false;
@@ -82,6 +86,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             ID = modJson.id;
             IsDevelopment = modJson.devMode && ID != "FS2";
             Artwork = GetArtwork(ActiveVersion);
+            RefreshSpecialIcons();
             FreespaceViewModel.Instance?.SetInstalled(ID, true);
         }
 
@@ -112,8 +117,10 @@ namespace Knossos.NET.ViewModels.Templates.Mods
                     if (check != Volatile.Read(ref dependencyCheck)) return;
                     var (missing, editors) = await Task.Run(() =>
                     {
+                        var global = activeVersion.GlobalDefaultEngine;
                         var missing = checkMissing && activeVersion.GetMissingDependenciesList(filterdeps: true)
-                            .Any(dependency => dependency.id != "FSO" || activeVersion.modSettings.customBuildId == null);
+                            .Any(dependency => global != null ? !Knossos.IsEngineDependency(dependency.id) :
+                                dependency.id != "FSO" || !activeVersion.modSettings.HasBuildOverride);
                         return (missing, activeVersion.IsQtFredAvailable());
                     });
                     await Dispatcher.UIThread.InvokeAsync(() =>
@@ -218,6 +225,8 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         public void RefreshSpecialIcons()
         {
             IsCustomConfig = ActiveVersion?.modSettings.IsDefaultConfig() == false;
+            GlobalDefaultEngineHint = ActiveVersion?.GlobalDefaultEngine is { } engine
+                ? "Uses the global default engine · " + engine.DisplayName : null;
         }
 
         /* Button Commands */

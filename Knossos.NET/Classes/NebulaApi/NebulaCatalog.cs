@@ -104,6 +104,8 @@ namespace Knossos.NET.Classes.NebulaApi
 
         internal List<Mod> GetDlcs() => dlcs.Select(CreateMod).ToList();
 
+        internal bool IsEngine(string id) => identities.GetValueOrDefault(id)?.type == ModType.engine;
+
         internal IEnumerable<string> SelectArchiveUrls(IEnumerable<string> urls, IReadOnlySet<string> disabled)
         {
             foreach (var url in urls)

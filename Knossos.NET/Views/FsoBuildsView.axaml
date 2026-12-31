@@ -42,9 +42,14 @@
           <Button Classes="accent" Command="{Binding AddUserBuildCommand}" IsVisible="{Binding IsCustom}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <PathIcon Width="18" Height="18" Data="{StaticResource FuturisticFolderIcon}"/>
-              <TextBlock Text="Import local build"/>
+              <TextBlock Text="Import build folder"/>
             </StackPanel>
           </Button>
+          <Button Content="Browse for executable…" Command="{Binding BrowseExternalBuildCommand}"
+                  IsVisible="{Binding ShowBrowseExternalBuild}"
+                  ToolTip.Tip="Register an existing FSO executable at its current location"/>
+          <Button Content="Clear unavailable default" Command="{Binding ClearGlobalDefaultCommand}"
+                  IsVisible="{Binding CanClearUnavailableDefault}"/>
         </WrapPanel>
       </Border>
       <TextBlock Classes="muted" Text="Checking Windows builds for FRED compatibility…" IsVisible="{Binding IsCheckingWine}" TextWrapping="Wrap"/>

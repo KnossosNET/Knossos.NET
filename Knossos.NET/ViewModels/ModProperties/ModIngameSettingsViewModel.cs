@@ -51,7 +51,7 @@ public partial class ModIngameSettingsViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var resolved = InstalledDependencyGraph.Resolve(mod, mod.modSettings.customBuildId != null);
+            var resolved = InstalledDependencyGraph.Resolve(mod, mod.modSettings.HasBuildOverride, useGlobalBuild: mod.GlobalDefaultEngine != null);
             var dependencies = mod.GetModDependencyList(false, true)?
                 .Select(dep => resolved == null ? dep.SelectMod() : resolved.GetValueOrDefault(dep.id)?.Mod)
                 .OfType<Mod>().ToList() ?? new List<Mod>();

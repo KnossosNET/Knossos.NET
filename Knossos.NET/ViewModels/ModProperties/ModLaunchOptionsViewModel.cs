@@ -1,5 +1,4 @@
 using Avalonia.Input.Platform;
-using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.Fso;
@@ -25,6 +24,7 @@ namespace Knossos.NET.ViewModels
         private readonly ModPropertiesViewModel? owner;
         private readonly ModLaunchOptionsServices services;
         private readonly List<FsoBuild> installedBuilds;
+        private readonly LaunchBuildChoice? missingBuild;
         private readonly List<LaunchFlagViewModel> allFlags = new();
         private bool initializing = true, disposed, expansionPreferencesDirty;
         private CancellationTokenSource? flagsSource;
@@ -51,7 +51,11 @@ namespace Knossos.NET.ViewModels
         public bool HasFlags => FlagGroups.Count > 0;
         public string GlobalCommandLine => IgnoreGlobalCmd ? "Global settings are disabled for this mod." :
             (Knossos.globalSettings.GetSystemCMD() + " " + Knossos.globalSettings.globalCmdLine).Trim();
-        public string ResolvedBuildLabel => ResolveBuild() is FsoBuild build ? "Resolved engine: " + build : "No installed engine matches these dependencies. Select a build or install the required engine.";
+        private DefaultEngineSelection? SelectedGlobalEngine => mod.SupportsGlobalDefaultEngine && SelectedBuild is { Build: null, IsMissing: false }
+            ? Knossos.globalSettings.DefaultEngine : null;
+        public string ResolvedBuildLabel => SelectedGlobalEngine is { } global
+            ? (global.Resolve() != null ? "Global default engine · " : "Global default engine unavailable · ") + global.DisplayName
+            : ResolveBuild() is FsoBuild build ? "Resolved engine: " + build : "No installed engine matches these dependencies. Select a build or install the required engine.";
         public string OptionsFilePath => services.OptionsPath(mod);
         public IEnumerable<string> DependencyIds => services.GetMods().Select(m => m.id).Concat(installedBuilds.Select(b => b.id)).Distinct();
         public Task CurrentFlagsLoad { get; private set; } = Task.CompletedTask;
@@ -70,9 +74,10 @@ namespace Knossos.NET.ViewModels
             else if (mod.modSettings.customBuildId != null)
             {
                 selected = installedBuilds.FirstOrDefault(b => b.id == mod.modSettings.customBuildId && b.version == mod.modSettings.customBuildVersion);
-                if (selected == null) Error = "The saved engine " + mod.modSettings.customBuildId + " " + mod.modSettings.customBuildVersion + " is missing. Select another installed build.";
+                if (selected == null)
+                    missingBuild = new LaunchBuildChoice($"Unavailable engine · {mod.modSettings.customBuildId} {mod.modSettings.customBuildVersion}");
             }
-            RebuildChoices(selected);
+            RebuildChoices(selected, selectMissing: missingBuild != null);
             directPath = selected?.directExec ?? "";
             QuickVersions.Add("Latest installed");
             foreach (var version in this.services.GetMods().Where(m => m.id == mod.id).Select(m => m.version).Prepend(mod.version).Distinct()) QuickVersions.Add(version);
@@ -88,16 +93,17 @@ namespace Knossos.NET.ViewModels
             initializing = false; UpdateQuickLaunch();
             if (IsFlagsExpanded) CurrentFlagsLoad = LoadFlagsAsync();
         }
-        private void RebuildChoices(FsoBuild? selected)
+        private void RebuildChoices(FsoBuild? selected, bool selectMissing = false)
         {
             var previous = initializing; initializing = true;
-            BuildChoices.Clear(); BuildChoices.Add(new LaunchBuildChoice(null));
+            BuildChoices.Clear(); BuildChoices.Add(new LaunchBuildChoice(build: null));
+            if (missingBuild != null) BuildChoices.Add(missingBuild);
             foreach (var build in installedBuilds.OrderBy(b => b.stability).ThenByDescending(b => b.date))
                 if (ReferenceEquals(build, selected) || SameBuild(build, selected) ||
                     !(build.stability == FsoStability.RC && HideRC || build.stability == FsoStability.Nightly && HideNightly || build.stability == FsoStability.Custom && HideCustom))
                     BuildChoices.Add(new LaunchBuildChoice(build));
             if (selected?.directExec != null) BuildChoices.Add(new LaunchBuildChoice(selected));
-            SelectedBuild = BuildChoices.FirstOrDefault(c => SameBuild(c.Build, selected)) ?? BuildChoices[0];
+            SelectedBuild = selectMissing ? missingBuild : BuildChoices.FirstOrDefault(c => !c.IsMissing && SameBuild(c.Build, selected)) ?? BuildChoices[0];
             initializing = previous;
         }
         private static bool SameBuild(FsoBuild? a, FsoBuild? b) => a == null || b == null ? a == b :
@@ -107,7 +113,7 @@ namespace Knossos.NET.ViewModels
             if (initializing) return;
             var selected = SelectedBuild?.Build;
             services.SaveBuildFilters(HideRC, HideNightly, HideCustom);
-            RebuildChoices(selected);
+            RebuildChoices(selected, SelectedBuild?.IsMissing == true);
         }
         partial void OnHideRCChanged(bool value) => FiltersChanged();
         partial void OnHideNightlyChanged(bool value) => FiltersChanged();
@@ -156,18 +162,22 @@ namespace Knossos.NET.ViewModels
             if (!ShowDirectExecutable) return;
             var value = DirectPath.Trim().Trim('"');
             if (!File.Exists(value)) { Error = "Select an executable file that exists on this device."; return; }
-            var build = new FsoBuild(value); RebuildChoices(build); DirectPath = value; Error = ""; InvalidateFlags();
+            var build = new FsoBuild(Path.GetFullPath(value)); RebuildChoices(build); DirectPath = build.directExec!; Error = ""; InvalidateFlags();
         }
         [RelayCommand] private async Task BrowseExecutableAsync()
         {
             if (!ShowDirectExecutable) return;
-            var files = await KnUtils.GetTopLevel().StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Select an FSO executable", AllowMultiple = false });
-            var file = files.FirstOrDefault()?.TryGetLocalPath();
-            if (file != null) { DirectPath = file; UseDirectPath(); }
+            try
+            {
+                if (await FsoExecutablePicker.BrowseAsync() is { } file) { DirectPath = file; UseDirectPath(); }
+            }
+            catch (Exception ex) { Error = ex.Message; }
         }
         public FsoBuild? ResolveBuild()
         {
+            if (SelectedBuild?.IsMissing == true) return null;
             if (SelectedBuild?.Build != null) return SelectedBuild.Build;
+            if (SelectedGlobalEngine is { } global) return global.Resolve();
             foreach (var row in Dependencies)
             {
                 var dep = row.ToDependency();
@@ -225,7 +235,7 @@ namespace Knossos.NET.ViewModels
         {
             if (disposed) return;
             var build = ResolveBuild();
-            var key = build == null ? "" : build.id + "@" + build.version + "@" + build.directExec;
+            var key = build?.directExec ?? (build == null ? "" : build.id + "@" + build.version);
             if (key == loadedBuildKey || key == loadingBuildKey && IsLoadingFlags) return;
             flagsSource?.Cancel(); flagsSource?.Dispose(); flagsSource = new CancellationTokenSource();
             var request = flagsSource;
@@ -319,9 +329,12 @@ namespace Knossos.NET.ViewModels
             SaveExpansionPreferences();
             if (!mod.installed) return;
             var build = SelectedBuild?.Build;
-            mod.modSettings.customBuildId = build?.id;
-            mod.modSettings.customBuildVersion = build?.version;
-            mod.modSettings.customBuildExec = build?.directExec;
+            if (SelectedBuild?.IsMissing == false)
+            {
+                mod.modSettings.customBuildId = build?.id;
+                mod.modSettings.customBuildVersion = build?.version;
+                mod.modSettings.customBuildExec = build?.directExec;
+            }
             mod.modSettings.customCmdLine = CmdLine == (mod.GetModCmdLine(true) ?? "") ? null : CmdLine;
             mod.modSettings.ignoreGlobalCmd = IgnoreGlobalCmd;
             mod.modSettings.noIngameOptions = NoIngameOptions;

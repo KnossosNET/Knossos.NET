@@ -924,19 +924,25 @@ namespace Knossos.NET.Classes.Mods
             return null;
         }
 
+        internal bool SupportsGlobalDefaultEngine => type is ModType.mod or ModType.tc or ModType.modlegacy;
+
+        internal DefaultEngineSelection? GlobalDefaultEngine => SupportsGlobalDefaultEngine && !modSettings.HasBuildOverride
+            ? Knossos.globalSettings.DefaultEngine : null;
+
         /// <summary>
         /// Returns the executable types present in the build selected by this mod's
         /// dependencies or custom build settings, using the same precedence as PlayMod.
         /// </summary>
         internal FsoBuild? ResolveInstalledBuild()
         {
+            if (modSettings.customBuildExec is { } customExec) return new FsoBuild(customExec);
             if (modSettings.customBuildId is { } customId)
             {
-                if (modSettings.customBuildVersion is not { } customVersion) return null;
-                return modSettings.customBuildExec is { } customExec
-                    ? new FsoBuild(customExec)
-                    : Knossos.GetInstalledBuild(customId, customVersion);
+                return modSettings.customBuildVersion is { } customVersion
+                    ? Knossos.GetInstalledBuild(customId, customVersion) : null;
             }
+
+            if (GlobalDefaultEngine is { } global) return global.Resolve();
 
             if (GetModDependencyList(false, true) is not { } dependencies) return null;
             FsoBuild? fallback = null;

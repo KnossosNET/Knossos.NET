@@ -636,6 +636,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                     {
                                         foreach (var version in versions.ToList())
                                         {
+                                            if (Knossos.globalSettings.DefaultEngine?.Matches(version) == true) continue;
                                             //Check if it is inferior to the one we just installed
                                             if (SemanticVersion.Compare(build.version, version.version) >= 1)
                                             {
@@ -681,8 +682,12 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                                                         Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.InstallBuild()", "Cleanup: " + version + " is not in use, deleting...");
                                                         var msgtask = new TaskItemViewModel();
                                                         msgtask.ShowMsg("Cleanup: Deleting " + version.version, null);
-                                                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, msgtask));
-                                                        await FsoBuildsViewModel.Instance!.DeleteBuild(version, uiItem, false);
+                                                        await Dispatcher.UIThread.InvokeAsync(async () =>
+                                                        {
+                                                            if (Knossos.globalSettings.DefaultEngine?.Matches(version) == true) return;
+                                                            TaskList.Insert(0, msgtask);
+                                                            await FsoBuildsViewModel.Instance!.DeleteBuild(version, uiItem, false);
+                                                        });
                                                         //If the build is custom and the dev editor is open and loaded this build id, reset it
                                                         if (version.stability == FsoStability.Custom)
                                                             await Dispatcher.UIThread.InvokeAsync(() => DeveloperModsViewModel.Instance!.ResetModEditor(version.id));

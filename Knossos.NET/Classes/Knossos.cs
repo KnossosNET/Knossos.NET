@@ -1027,7 +1027,11 @@ namespace Knossos.NET
                 retailFs2RootFound = false;
 
                 if (!isQuickLaunch)
-                    await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.tagFilter.Clear());
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        MainViewModel.Instance?.tagFilter.Clear();
+                        FsoBuildsViewModel.Instance?.LoadExternalBuilds();
+                    });
 
                 foreach (var root in GetLibraryPaths())
                 {
@@ -1244,16 +1248,26 @@ namespace Knossos.NET
 
             Log.Add(Log.LogSeverity.Information, "Knossos.PlayMod()", "Launching Mod: " + mod.folderName);
 
+            var globalEngine = (specifiedBuild == null || developerDlc is { modSettings.HasBuildOverride: false })
+                ? mod.GlobalDefaultEngine : null;
+            var fsoBuild = specifiedBuild ?? globalEngine?.Resolve();
+            if (globalEngine != null && !Mod.GetAvailableExecutables(fsoBuild).Contains(fsoExecType))
+            {
+                await MessageBox.Show(MainWindow.instance,
+                    $"The global default engine ({globalEngine.DisplayName}) does not have an available {fsoExecType} executable. Change the global default in Engines or pick a build for this mod in Launch Options.",
+                    "Global default engine unavailable", MessageBox.MessageBoxButtons.OK);
+                return;
+            }
+
             /* Check the dependencies and stop if there are unresolved ones */
-            var installedDependencies = InstalledDependencyGraph.Resolve(mod,
-                mod.modSettings.customBuildId != null || developerDlc?.modSettings.customBuildId != null);
+            var hasBuildOverride = mod.modSettings.HasBuildOverride || developerDlc?.modSettings.HasBuildOverride == true;
+            var installedDependencies = InstalledDependencyGraph.Resolve(mod, hasBuildOverride, useGlobalBuild: globalEngine != null);
             var missingDeps = installedDependencies == null ? mod.GetMissingDependenciesList(false, true) : [];
             var errorMsg = string.Empty;
 
             foreach (var dependency in missingDeps.ToList())
             {
-                //If we are missing the FSO dep and the user selected a custom build, ignore it
-                if ((mod.modSettings.customBuildId != null || developerDlc?.modSettings.customBuildId != null) && dependency.id == "FSO")
+                if (globalEngine != null ? IsEngineDependency(dependency.id) : hasBuildOverride && dependency.id == "FSO")
                 {
                     missingDeps.Remove(dependency);
                 }
@@ -1291,7 +1305,6 @@ namespace Knossos.NET
             /* Build cmdline */
             var cmdline = "-parse_cmdline_only";
             var modList = new List<Mod>();
-            FsoBuild? fsoBuild = specifiedBuild;
 
             if(mod.modSettings.noIngameOptions)
             {
@@ -1328,7 +1341,7 @@ namespace Knossos.NET
                             It has to be the engine dependency, "SelectMod" does not select engine builds
                             Do not do this if there is a user selected mod-especific build
                         */
-                        if (fsoBuild == null && mod.modSettings.customBuildId == null)
+                        if (fsoBuild == null && !mod.modSettings.HasBuildOverride)
                         {
                             hasBuildDependency = true;
                             fsoBuild = installedDependencies == null ? dep.SelectBuild(true) : resolved?.Build;
@@ -1362,16 +1375,9 @@ namespace Knossos.NET
                 InstalledDependencyGraph.AddFlaggedMods(mod, installedDependencies, modList);
 
             /* Search for the user-especified FSO build */
-            if (fsoBuild == null && mod.modSettings.customBuildId != null && mod.modSettings.customBuildVersion != null)
+            if (fsoBuild == null && mod.modSettings.HasBuildOverride)
             {
-                if (mod.modSettings.customBuildExec == null)
-                {
-                    fsoBuild = engineBuilds.FirstOrDefault(builds => builds.id == mod.modSettings.customBuildId && builds.version == mod.modSettings.customBuildVersion);
-                }
-                else
-                {
-                    fsoBuild = new FsoBuild(mod.modSettings.customBuildExec);
-                }
+                fsoBuild = mod.ResolveInstalledBuild();
 
                 if(fsoBuild == null)
                 {
@@ -1677,6 +1683,9 @@ namespace Knossos.NET
         {
             return engineBuilds.FirstOrDefault(build => build.id == id && build.version == version);
         }
+
+        internal static bool IsEngineDependency(string id) => id == "FSO" ||
+            engineBuilds.Any(build => build.id == id) || Nebula.IsKnownEngine(id);
 
         /// <summary>
         /// Search and load mods, builds and tools on the library path

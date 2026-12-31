@@ -12,9 +12,12 @@ namespace Knossos.NET.ViewModels
     public sealed class LaunchBuildChoice
     {
         public FsoBuild? Build { get; }
-        public string Label => Build == null ? "Default (recommended)" : Build.directExec != null ? "Direct executable · " + Build.directExec : Build.stability + " · " + Build;
+        private readonly string? missingLabel;
+        internal bool IsMissing => missingLabel != null;
+        public string Label => missingLabel ?? (Build == null ? "Mod Default" : Build.directExec != null ? "Direct executable · " + Build.directExec : Build.stability + " · " + Build);
         public string Color => Build?.stability switch { FsoStability.RC => "#E9B66F", FsoStability.Nightly => "#BBABED", FsoStability.Custom => "#89C8FF", _ => "#F3F6FA" };
         public LaunchBuildChoice(FsoBuild? build) => Build = build;
+        internal LaunchBuildChoice(string missingLabel) => this.missingLabel = missingLabel;
     }
 
     public partial class LaunchFlagViewModel : ViewModelBase
