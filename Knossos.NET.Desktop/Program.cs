@@ -1,6 +1,10 @@
 using Avalonia;
 using Avalonia.Platform;
+using Knossos.NET.Classes.Launcher;
+using Knossos.NET.Classes.Settings;
+using Knossos.NET.Launcher;
 using System;
+using System.IO;
 
 namespace Knossos.NET
 {
@@ -14,6 +18,20 @@ namespace Knossos.NET
         {
             bool softwareRendering = true;
             bool isQuickLaunch = false;
+            string? link = null;
+
+            // Keep protocol activation separate from the launcher command line.
+            if (args.Length > 0 && (args[0] == "--fso-link" || args[0].StartsWith("fso:", StringComparison.OrdinalIgnoreCase)))
+            {
+                link = args switch
+                {
+                    ["--fso-link", var value] => value,
+                    [var value] => value,
+                    _ => null
+                };
+                if (!LauncherLink.TryParse(link, out _)) return;
+                args = [];
+            }
 
             //Check app args
             foreach (var arg in args)
@@ -35,6 +53,19 @@ namespace Knossos.NET
             }
             else
             {
+                var settings = ReadStartupSettings();
+                var useSingleInstance = settings?.singleInstance ?? true;
+                var profile = Path.GetFullPath(KnUtils.GetKnossosDataFolderPath());
+                if (link != null && (!useSingleInstance || settings?.openFsoLinks == false || CustomLauncher.IsCustomMode))
+                    return;
+
+                using var instance = useSingleInstance ? new DesktopLauncherInstance(profile, App.PostLauncherActivation) : null;
+                if (instance != null && !instance.StartOrForward(link)) return;
+
+                LauncherActivation.SingleInstanceAvailable = instance != null;
+                LauncherActivation.RegisterLinkHandler = enabled => DesktopFsoLinkRegistration.UpdateAsync(enabled, profile);
+                App.StartupLink = link;
+
                 //Check enviroment variables
                 var renderMode = KnUtils.GetEnvironmentVariable("KNET_RENDER_MODE");
 
@@ -52,6 +83,16 @@ namespace Knossos.NET
                 {
                     BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
                 }
+            }
+        }
+
+        private static GlobalSettings? ReadStartupSettings()
+        {
+            try { return GlobalSettings.ReadSavedSettings(); }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Warning, nameof(ReadStartupSettings), ex);
+                return null;
             }
         }
 

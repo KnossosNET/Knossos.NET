@@ -5,8 +5,10 @@ using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.Launcher;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
@@ -17,6 +19,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Knossos.NET
@@ -27,6 +30,11 @@ namespace Knossos.NET
         bool trayMode = false;
         private MainWindowViewModel? mainVM = null;
         private MainViewModel? singleViewModel;
+        private static readonly object activationGate = new();
+        private static readonly Queue<string?> pendingActivations = new();
+        private static App? activationApp;
+        private readonly SemaphoreSlim linkDialogs = new(1);
+        internal static string? StartupLink { get; set; }
 
         public override void Initialize()
         {
@@ -37,6 +45,14 @@ namespace Knossos.NET
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
+                if (OperatingSystem.IsMacOS() && this.TryGetFeature<IActivatableLifetime>() is { } activatable)
+                {
+                    activatable.Activated += (_, e) =>
+                    {
+                        if (e is ProtocolActivatedEventArgs protocol)
+                            PostLauncherActivation(protocol.Uri.OriginalString);
+                    };
+                }
                 trayMode = Environment.GetCommandLineArgs().FirstOrDefault(x => x.ToLower() == "-traymode") != null;
                 if (trayMode)
                 {
@@ -59,6 +75,61 @@ namespace Knossos.NET
             }
 
             base.OnFrameworkInitializationCompleted();
+
+            lock (activationGate)
+            {
+                activationApp = this;
+                if (StartupLink is { } link) Dispatcher.UIThread.Post(() => ActivateLauncher(link));
+                StartupLink = null;
+                foreach (var pending in pendingActivations)
+                    Dispatcher.UIThread.Post(() => ActivateLauncher(pending));
+                pendingActivations.Clear();
+            }
+        }
+
+        internal static void PostLauncherActivation(string? link)
+        {
+            lock (activationGate)
+            {
+                // A second process can connect before Avalonia has initialized its dispatcher.
+                if (activationApp is { } app)
+                    Dispatcher.UIThread.Post(() => app.ActivateLauncher(link));
+                else
+                    pendingActivations.Enqueue(link);
+            }
+        }
+
+        private async void ActivateLauncher(string? link)
+        {
+            LauncherLink? request = null;
+            if (link != null && (!LauncherActivation.LinkHandlingEnabled || !LauncherLink.TryParse(link, out request)))
+                return;
+
+            try
+            {
+                if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                {
+                    if (trayIcon != null && mainVM == null)
+                        await Knossos.WaitForInitialCatalogAsync();
+                    OpenMainWindowFromTray();
+                    var window = KnUtils.GetActiveWindow() ?? desktop.MainWindow;
+                    if (window?.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                    window?.Activate();
+                }
+
+                if (request == null || request.Action == LauncherLinkAction.Focus) return;
+                await linkDialogs.WaitAsync();
+                try { await LauncherLinkHandler.HandleAsync(request); }
+                finally { linkDialogs.Release(); }
+            }
+            catch (Exception ex)
+            {
+                if (request?.Action == LauncherLinkAction.ConfigurePxo)
+                    Log.Add(Log.LogSeverity.Warning, nameof(ActivateLauncher), "Could not process the PXO configuration link.");
+                else
+                    Log.Add(Log.LogSeverity.Warning, nameof(ActivateLauncher), ex);
+                MessageBox.Notify(KnUtils.GetActiveWindow(), "Knossos.NET could not complete the link action.", "Unable to open link");
+            }
         }
 
         private MainView CreateMainView()
@@ -119,7 +190,7 @@ namespace Knossos.NET
         private async void StartTrayIcon()
         {
             trayIcon?.Dispose();
-            trayIcon = new TrayIcon
+            var icon = trayIcon = new TrayIcon
             {
                 IsVisible = true,
                 ToolTipText = "Knossos.NET v" + Knossos.AppVersion,
@@ -128,6 +199,7 @@ namespace Knossos.NET
             };
 
             while (!Knossos.initIsComplete) { await Task.Delay(10); }
+            if (trayIcon != icon) return;
 
             // TrayIcon.Clicked fires for each click, so use the system double-click interval.
             var clickTimer = new Stopwatch();

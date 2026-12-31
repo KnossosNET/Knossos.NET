@@ -20,7 +20,8 @@ namespace Knossos.NET.ViewModels.Fso
         internal bool IsManifestUnavailable { get; }
         internal string ApplyText => isModify ? "Apply changes" : "Install selected packages";
 
-        internal BuildPackagesViewModel(KnossosWindow window, string title, Mod? remote, Mod? local)
+        internal BuildPackagesViewModel(KnossosWindow window, string title, Mod? remote, Mod? local,
+            FsoExecType? preferredExecutable = null)
         {
             this.window = window;
             Title = title;
@@ -28,8 +29,11 @@ namespace Knossos.NET.ViewModels.Fso
             IsManifestUnavailable = remote == null;
             var installed = local?.packages.ToDictionary(Key) ?? new();
             var available = remote?.packages ?? new List<ModPackage>();
-            var best = isModify ? null : FsoBuild.SelectBestPackage(available) ??
-                available.Where(BuildPlatform.IsWinePackage).MaxBy(FsoBuild.GetPackageScore);
+            var candidates = preferredExecutable is { } type
+                ? available.Where(package => SuppliesExecutable(package, type)).ToList()
+                : available;
+            var best = isModify && preferredExecutable == null ? null : FsoBuild.SelectBestPackage(candidates) ??
+                candidates.Where(BuildPlatform.IsWinePackage).MaxBy(FsoBuild.GetPackageScore);
 
             Packages = installed.Values.Select(package => new BuildPackageChoice(package, true, true))
                 .Concat(available.Where(package => !installed.ContainsKey(Key(package)))
@@ -39,6 +43,10 @@ namespace Knossos.NET.ViewModels.Fso
         }
 
         private static (string Name, string? Folder) Key(ModPackage package) => (package.name, package.folder);
+
+        internal static bool SuppliesExecutable(ModPackage package, FsoExecType type) =>
+            BuildPlatform.CanInstallPackage(package) &&
+            package.executables?.Any(executable => FsoBuild.GetExecType(executable.label) == type) == true;
 
         internal IReadOnlySet<(string Name, string? Folder)> GetSelectedPackages() =>
             Packages.Where(choice => choice.IsSelected).Select(choice => Key(choice.Package)).ToHashSet();

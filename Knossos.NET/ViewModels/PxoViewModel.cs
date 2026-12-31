@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace Knossos.NET.ViewModels
 {
@@ -96,33 +97,51 @@ namespace Knossos.NET.ViewModels
         }
 
         /// <summary>
-        /// Write PXO login credentians to fs2_open.ini file
+        /// Write PXO credentials to fs2_open.ini.
         /// </summary>
         internal async void SavePXOCredentials()
         {
             Login = Login.Replace(" ","");
             Password = Password.Replace(" ", "");
-            if (Login == string.Empty || Password == string.Empty)
+            await SaveCredentialsAsync(Login, Password, confirm: false);
+        }
+
+        internal async Task<bool> SaveCredentialsFromLinkAsync(string login, string password) =>
+            await SaveCredentialsAsync(login.Replace(" ", ""), password.Replace(" ", ""), confirm: true);
+
+        private async Task<bool> SaveCredentialsAsync(string newLogin, string newPassword, bool confirm)
+        {
+            var validationError = ValidateCredentials(newLogin, newPassword);
+            if (validationError != null)
             {
-                await MessageBox.Show(MainWindow.instance, "The PXO Login and Password cant be empty.", "Validation error", MessageBox.MessageBoxButtons.OK);
-                return;
+                await MessageBox.Show(KnUtils.GetActiveWindow(), validationError, "Invalid PXO credentials", MessageBox.MessageBoxButtons.OK);
+                return false;
             }
 
-            if (!Login.All(char.IsDigit) || Login.Length > 8)
+            // Leave the form and the settings file untouched until the link is approved.
+            if (confirm && await MessageBox.Show(KnUtils.GetActiveWindow(),
+                "Save the PXO multiplayer credentials supplied by this link? This will replace any credentials saved for FreeSpace Open.",
+                "Save PXO credentials", MessageBox.MessageBoxButtons.SaveCancel) != MessageBox.MessageBoxResult.Continue)
+                return false;
+
+            var settings = Knossos.globalSettings;
+            if (!settings.TrySavePxoCredentials(newLogin, newPassword))
             {
-                await MessageBox.Show(MainWindow.instance, "The PXO Login can only contain digits and have a max length of 8.", "Validation error", MessageBox.MessageBoxButtons.OK);
-                return;
+                MessageBox.Notify(KnUtils.GetActiveWindow(), "FreeSpace Open's settings file could not be saved.", "Unable to save PXO credentials");
+                return false;
             }
 
-            if (Password.All(char.IsDigit) || !Password.All(char.IsLower) || Password.Length != 12)
-            {
-                await MessageBox.Show(MainWindow.instance, "The PXO Password can only contain 12 lowercase letters.", "Validation error", MessageBox.MessageBoxButtons.OK);
-                return;
-            }
+            Login = newLogin;
+            Password = newPassword;
+            return true;
+        }
 
-            Knossos.globalSettings.pxoLogin = Login;
-            Knossos.globalSettings.pxoPassword = Password;
-            Knossos.globalSettings.WriteFS2IniValues();
+        private static string? ValidateCredentials(string login, string password)
+        {
+            if (login.Length == 0 || password.Length == 0) return "Enter both a PXO login and password.";
+            if (login.Length > 8 || !login.All(char.IsDigit)) return "The PXO login must contain up to 8 digits.";
+            if (password.Length != 12 || !password.All(char.IsLower)) return "The PXO password must contain 12 lowercase letters.";
+            return null;
         }
 
         /// <summary>

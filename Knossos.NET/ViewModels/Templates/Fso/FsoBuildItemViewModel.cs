@@ -248,7 +248,24 @@ namespace Knossos.NET.ViewModels.Templates.Fso
         [RelayCommand]
         private Task ModifyPackages() => ConfigurePackagesAsync(modify: true);
 
-        private async Task ConfigurePackagesAsync(bool modify)
+        internal async Task OpenInstallationFromLinkAsync(FsoExecType? preferredExecutable = null, bool modify = false)
+        {
+            if (!modify && IsInstalled)
+            {
+                MessageBox.Notify(KnUtils.GetActiveWindow(), $"{build} is already installed.", "Engine build installed");
+                return;
+            }
+            if (IsBusy || ModInstallOperation.IsVersionPending(build.id, build.version))
+            {
+                MessageBox.Notify(KnUtils.GetActiveWindow(), $"An installation for {build} is already in progress.", "Engine installation");
+                return;
+            }
+            await ConfigurePackagesAsync(modify, preferredExecutable);
+            if (HasStatus)
+                MessageBox.Notify(KnUtils.GetActiveWindow(), Status!, "Engine installation");
+        }
+
+        private async Task ConfigurePackagesAsync(bool modify, FsoExecType? preferredExecutable = null)
         {
             if (IsBusy || (modify ? !CanModify : !CanInstall)) return;
             IsPreparing = true;
@@ -260,6 +277,13 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                 if (!modify && remote == null)
                 {
                     Status = "The build manifest could not be loaded from Nebula.";
+                    return;
+                }
+
+                if (preferredExecutable is { } required &&
+                    remote?.packages.Any(package => BuildPackagesViewModel.SuppliesExecutable(package, required)) != true)
+                {
+                    Status = $"Nebula has no compatible {required} executable in {build}.";
                     return;
                 }
 
@@ -316,7 +340,7 @@ namespace Knossos.NET.ViewModels.Templates.Fso
                     return;
                 }
                 var packageView = new BuildPackagesView();
-                var selection = new BuildPackagesViewModel(packageView, Title, remote, local);
+                var selection = new BuildPackagesViewModel(packageView, Title, remote, local, preferredExecutable);
                 if (!modify && !selection.Packages.Any(package => package.CanSelect))
                 {
                     Status = "No packages are compatible with this device.";

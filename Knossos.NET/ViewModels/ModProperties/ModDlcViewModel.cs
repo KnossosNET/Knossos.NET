@@ -175,17 +175,13 @@ namespace Knossos.NET.ViewModels
                 if (installed == null)
                 {
                     var manifest = await row.GetDetailsAsync().WaitAsync(operation.Token);
-                    if (manifest == null || !DeveloperDlc.MatchesTarget(manifest, row.Target) ||
-                        DeveloperDlc.GetCore(manifest) is not { status: "required", files: not null } ||
-                        TaskViewModel.Instance is not { } tasks)
+                    var install = await DlcInstallation.PrepareAsync(manifest, catalog, operation.Token, row.Target);
+                    if (install == null || TaskViewModel.Instance is not { } tasks)
                     {
                         Notice = "The compatible release could not be loaded from Nebula.";
                         return;
                     }
 
-                    var install = ModPackageCatalog.Copy(manifest);
-                    install.devMode = await catalog.CanDevelopAsync(release.id).WaitAsync(operation.Token);
-                    install.packages[0].isSelected = true;
                     var error = string.Empty;
                     var library = Knossos.GetLibraryForPath(row.Target.fullPath);
                     var success = await tasks.InstallModAsync(install, operation: operation, addOnly: true,

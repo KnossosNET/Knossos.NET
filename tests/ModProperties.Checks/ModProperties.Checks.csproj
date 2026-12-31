@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Knossos.NET/Knossos.NET.csproj"/>
+    <Compile Include="../../Knossos.NET.Desktop/Launcher/DesktopLauncherInstance.cs" Link="DesktopLauncherInstance.cs"/>
     <PackageReference Include="Avalonia.Headless"/>
     <PackageReference Include="Avalonia.Skia"/>
   </ItemGroup>

@@ -37,6 +37,7 @@ namespace Knossos.NET.ViewModels
         public static MainViewModel? Instance { get; set; }
 
         public bool IsCustomTc => CustomLauncher.IsCustomMode;
+        internal Task? TrayLibraryReload { get; }
         private bool restoringMenuSelection;
         private ModPropertiesViewModel? waitingForProperties;
         private bool customReloadPending;
@@ -130,7 +131,7 @@ namespace Knossos.NET.ViewModels
             else
             {
                 //Loading main view the first time from the tray icon
-                Knossos.LoadBasePath();
+                TrayLibraryReload = Knossos.LoadBasePathAsync();
             }
             CustomHomeVM?.CheckBasePath();
             if (CustomHomeVM != null && CustomHomeVM.ShowBasePathSelector && !CustomLauncher.MenuDisplayHomeEntry)

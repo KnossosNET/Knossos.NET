@@ -47,6 +47,29 @@ Manifests live in `bootstrap/bootstrap-<id>.json` under the effective FSO prefer
 
 [Multi-library design](https://github.com/KnossosNET/Knossos.NET/issues/480) · [FSO bootstrap implementation](https://github.com/scp-fs2open/fs2open.github.com/pull/8086)
 
+## Links from Nebula
+
+The Desktop launcher reuses the running instance for the same settings folder, including when it is in the system tray. You can turn off **Open fso:// links** in Settings or disable **Use a single launcher instance** and restart the Desktop launcher.
+
+| Link | Action |
+| --- | --- |
+| `fso://open/<mod-id>` | Open Information in Mod Properties. Nebula uses this format. |
+| `fso://versions/<mod-id>` | Open Versions & Packages. |
+| `fso://dlc/<mod-id>` | Open the mod's DLC page. Use the target mod's ID. |
+| `fso://launch-options/<mod-id>` | Open Launch Options for an installed mod. |
+| `fso://local-files/<mod-id>` | Open Local Files for an installed mod. |
+| `fso://ingame-settings/<mod-id>` | Open Ingame Settings for an installed mod. |
+| `fso://touch-ui/<mod-id>` | Open Touch UI for an installed mod on Android. |
+| `fso://install/<id>` | Open the mod's package planner, offer the engine package picker, or ask to download the DLC. Downloaded DLC appears under compatible mods. |
+| `fso://play/<mod-id>` | Launch the installed mod or offer installation if a matching release is available on Nebula. |
+| `fso://config/pxo?login=<login>&password=<password>` | Ask before saving PXO multiplayer credentials and then open the Multiplayer page. |
+
+Every link that takes a mod or release ID accepts an exact `?version=1.0.0`. For `play`, optional `engine` and `engineversion` select a build for this launch. `engineversion` alone selects an FSO version. `enginetype` accepts `release` (the default), `debug`, `fred2`, `fred2debug`, `qtfred`, and `qtfreddebug`. For example, `fso://play/my_cool_mod?version=1.0.0&engine=FSO&engineversion=25.0.0&enginetype=debug`. After installing a missing release, use the link again to play.
+
+PXO links contain the password in the URL. Keep them private and open them directly in a trusted launcher. The PXO form requires a login of up to eight digits and a password of twelve lowercase letters.
+
+On Windows and Linux, opening the launcher registers the current executable for your user account. If you move the launcher or AppImage, open it once from the new location to refresh the registration. On macOS, use the `Knossos.NET.app` bundle from the disk image. Launch Services can still offer the bundle when links are disabled, and Knossos.NET ignores those requests. On Android, open Knossos.NET once to enable the link handler. Both settings start enabled in the standard launcher.
+
 ## Command line
 
 Pass these arguments to the launcher executable for your platform.

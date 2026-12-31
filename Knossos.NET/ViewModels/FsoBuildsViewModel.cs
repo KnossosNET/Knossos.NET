@@ -173,17 +173,19 @@ namespace Knossos.NET.ViewModels
             if (!Dispatcher.UIThread.CheckAccess())
                 return await Dispatcher.UIThread.InvokeAsync(() => InstallDependencyAsync(mod, reportError, operation));
 
-            var item = FindRelease(mod);
-            if (item == null)
-            {
-                // This release is also the manifest passed to the installer.
-                item = AddBuild(new FsoBuild(mod), clearUnusedData: false);
-                RefreshVisibleItems();
-            }
+            var item = GetOrAddCatalogItem(mod);
             return await item.DownloadBuildExternalAsync(mod, reportError: reportError, operation: operation);
         }
 
-        private FsoBuildItemViewModel? FindRelease(Mod mod) =>
+        internal FsoBuildItemViewModel GetOrAddCatalogItem(Mod mod)
+        {
+            if (FindRelease(mod) is { } item) return item;
+            item = AddBuild(new FsoBuild(mod), clearUnusedData: false);
+            RefreshVisibleItems();
+            return item;
+        }
+
+        internal FsoBuildItemViewModel? FindRelease(Mod mod) =>
             GetItems(FsoBuild.GetFsoStability(mod.stability, mod.id)).FirstOrDefault(item => item.CompareIdAndVersionToMod(mod));
 
         internal void SetInstalledRelease(Mod mod)

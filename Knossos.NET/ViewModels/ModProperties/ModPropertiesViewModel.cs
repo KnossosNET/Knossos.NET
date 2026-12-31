@@ -103,6 +103,30 @@ namespace Knossos.NET.ViewModels
             return new ModPropertiesViewModel(modVersions, selectedIndex, card, propertiesView, menuPageEntry, forceDeveloper, catalog);
         }
 
+        internal static ModPropertiesViewModel? GetForLink(Mod mod, ModPropertiesView view, MenuPageEntry page)
+        {
+            ModPropertiesViewModel model;
+            if (runningSessions.TryGetValue(mod.id, out var session) && !session.disposed)
+            {
+                // An external link must not switch the version of a running package operation.
+                if (session.ActiveVersion.version != mod.version || session.IsSubmitting
+                    || (session.Versions.IsApplying && page == MenuPageEntry.Versions &&
+                        session.Versions.SelectedVersion?.Mod.version != mod.version))
+                    return null;
+                session.Navigate(page);
+                if (session.SelectedPage != page) return null;
+                session.AttachView(view);
+                model = session;
+            }
+            else
+            {
+                model = new ModPropertiesViewModel(mod, view, page);
+            }
+
+            if (page == MenuPageEntry.Versions) model.Versions.SelectLinkedVersion(mod.version);
+            return model;
+        }
+
         public void AttachView(Control propertiesView)
         {
             attachedViews.Add(propertiesView);
