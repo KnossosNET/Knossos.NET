@@ -1,8 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.ViewModels.Templates.Fso;
+using Knossos.NET.ViewModels.LibraryTransfer;
 using System;
 using System.Linq;
 using System.Threading;
@@ -18,6 +20,10 @@ namespace Knossos.NET.ViewModels.Fso
         internal string Platforms => item.Platforms;
         internal string? Date => item.Date;
         internal string DeveloperAccess => item.HasWriteAccess ? "Available" : "Unavailable";
+        internal bool CanExport => item.Build.isInstalled && item.Build.modData is { fullPath.Length: > 0 };
+
+        [RelayCommand]
+        private Task Export() => CanExport ? LibraryTransferWorkflow.ExportAsync(item.Build.modData!) : Task.CompletedTask;
 
         [ObservableProperty] private bool isLoading = true;
         [ObservableProperty] private string? loadStatus;

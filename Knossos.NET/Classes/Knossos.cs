@@ -1,6 +1,7 @@
 ﻿using Avalonia.Platform;
 using Avalonia.Threading;
 using Knossos.NET.Classes.FS2Installer;
+using Knossos.NET.Classes.LibraryTransfer;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.GitHub;
 using Knossos.NET.Classes.Helpers;
@@ -280,6 +281,7 @@ namespace Knossos.NET
 
                 //Load knossos config
                 globalSettings.Load();
+                if (!isQuickLaunch) LibraryNetworkHost.Configure(globalSettings.allowLibraryNetwork, globalSettings.requireLibraryNetworkPin);
                 Nebula.ConfigureEnvironment((inSingleTCMode ? CustomLauncher.UseNebulaDevelopmentServer : null)
                     ?? globalSettings.useNebulaDevelopmentServer);
                 MainViewModel.Instance?.ApplySettings();

@@ -8,6 +8,7 @@
     <mods:ModBrowserToolbar>
       <mods:ModBrowserToolbar.Actions>
         <WrapPanel ItemSpacing="6" LineSpacing="4">
+          <Button Content="Import mods" Click="ImportModsClicked"/>
           <ComboBox IsVisible="{Binding ShowLibraryFilter}" ItemsSource="{Binding LibraryFilters}"
                     MinHeight="44" MinWidth="128" MaxWidth="220" SelectedItem="{Binding SelectedLibraryFilter, Mode=TwoWay}"
                     AutomationProperties.Name="Filter by library">

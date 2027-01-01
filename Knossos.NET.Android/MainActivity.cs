@@ -28,7 +28,6 @@ public class MainActivity : AvaloniaMainActivity
     private const int TaskNotificationPermissionRequest = 2017;
     private const string TaskNotificationPermissionAsked = "TaskNotificationPermissionAsked";
     private static string? pendingApkInstallPath;
-    private bool resumed;
 
     public static MainActivity? Instance { get; private set; }
 
@@ -75,7 +74,10 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnDestroy()
     {
         if (Instance == this)
+        {
+            AndroidHelper.LauncherVisible = false;
             Instance = null;
+        }
         base.OnDestroy();
     }
 
@@ -96,26 +98,26 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnPostResume()
     {
         base.OnPostResume();
-        resumed = true;
+        AndroidHelper.LauncherVisible = true;
         if (TaskViewModel.Instance?.HasBackgroundWork == true)
             RequestTaskNotifications();
     }
 
     protected override void OnPause()
     {
-        resumed = false;
+        if (Instance == this) AndroidHelper.LauncherVisible = false;
         base.OnPause();
     }
 
     private static void UpdateTaskActivity(bool active)
     {
-        LauncherTaskService.Update(active, launcherVisible: Instance?.resumed == true);
+        LauncherTaskService.Update(active, launcherVisible: AndroidHelper.LauncherVisible);
         if (active) Instance?.RequestTaskNotifications();
     }
 
     private void RequestTaskNotifications()
     {
-        if (!resumed || !OperatingSystem.IsAndroidVersionAtLeast(33)) return;
+        if (!AndroidHelper.LauncherVisible || !OperatingSystem.IsAndroidVersionAtLeast(33)) return;
         const string permission = global::Android.Manifest.Permission.PostNotifications;
         if (CheckSelfPermission(permission) == Permission.Granted) return;
 

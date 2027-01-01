@@ -3,6 +3,7 @@ using Knossos.NET.Classes.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace Knossos.NET.Classes.Mods
 {
@@ -28,7 +29,13 @@ namespace Knossos.NET.Classes.Mods
         }
 
         public static Dictionary<string, InstalledDependency>? Resolve(Mod root, bool useCustomBuild,
-            Func<string, List<Mod>>? getMods = null, Func<string, List<FsoBuild>>? getBuilds = null, bool useGlobalBuild = false)
+            Func<string, List<Mod>>? getMods = null, Func<string, List<FsoBuild>>? getBuilds = null, bool useGlobalBuild = false) =>
+            ResolveWithSettings(root, useCustomBuild, getMods, getBuilds, ignoreSettings: null, token: CancellationToken.None,
+                useGlobalBuild: useGlobalBuild);
+
+        internal static Dictionary<string, InstalledDependency>? ResolveWithSettings(Mod root, bool useCustomBuild,
+            Func<string, List<Mod>>? getMods, Func<string, List<FsoBuild>>? getBuilds,
+            Func<Mod, bool>? ignoreSettings, CancellationToken token, bool useGlobalBuild = false)
         {
             getMods ??= Knossos.GetInstalledModList;
             getBuilds ??= id => Knossos.GetInstalledBuildsList(id);
@@ -39,6 +46,7 @@ namespace Knossos.NET.Classes.Mods
             {
                 while (true)
                 {
+                    token.ThrowIfCancellationRequested();
                     var selected = TryResolvePath(out var contributors);
                     if (selected != null) return selected;
 
@@ -77,9 +85,10 @@ namespace Knossos.NET.Classes.Mods
 
                 while (work.Count > 0 || pending.Count > 0)
                 {
+                    token.ThrowIfCancellationRequested();
                     if (work.TryDequeue(out var mod))
                     {
-                        if (mod.GetModDependencyList() is not { } dependencies) continue;
+                        if (mod.GetModDependencyList(overrideSettings: ignoreSettings?.Invoke(mod) == true) is not { } dependencies) continue;
                         foreach (var dependency in dependencies)
                         {
                             if (useGlobalBuild ? Knossos.IsEngineDependency(dependency.id) : useCustomBuild && dependency.id == "FSO") continue;

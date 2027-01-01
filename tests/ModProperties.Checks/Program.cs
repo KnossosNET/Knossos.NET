@@ -890,6 +890,8 @@ static partial class Program
         else if (args.Contains("--local-files")) LocalFilesChecks(output);
         else if (args.Contains("--installed-size")) InstalledSizeChecks(output);
         else if (args.Contains("--libraries")) LibraryChecks(output);
+        else if (args.Contains("--library-transfer")) LibraryTransferChecks(output);
+        else if (args.Contains("--library-network")) LibraryNetworkChecks(output);
         else if (args.Contains("--dependency-resolution")) DependencyResolutionChecks();
         else if (args.Contains("--missing-dependency")) MissingDependencyChecks(output);
         else if (args.Contains("--ingame-settings")) IngameSettingsChecks(output);
@@ -900,7 +902,33 @@ static partial class Program
         else if (args.Contains("--vulkan-drivers")) VulkanDriverStoreChecks(output);
         else if (args.Contains("--repo-v2")) NebulaCatalogChecks(output,
             args.FirstOrDefault(arg => arg.StartsWith("--catalog-file=", StringComparison.Ordinal))?.Substring("--catalog-file=".Length));
-        else { CustomTcChecks(output); LocalFilesChecks(output); PlannerChecks(); EnginePackageChecks(); EngineViewChecks(output); IncrementalChecks(output); InstalledSizeChecks(output); BackupChecks(output); TaskChecks(output); TaskSystemChecks(output); ModBrowserChecks(); SessionChecks(output); DeletionChecks(output); QueueChecks(output); MissingDependencyChecks(output); SharedBuildChecks(output); HiddenEngineChecks(output); ViewChecks(output); LaunchOptionsChecks(output); TextEditorChecks(output); LaunchViewChecks(output); IngameSettingsChecks(output); }
+        else
+        {
+            CustomTcChecks(output);
+            LocalFilesChecks(output);
+            PlannerChecks();
+            EnginePackageChecks();
+            EngineViewChecks(output);
+            IncrementalChecks(output);
+            InstalledSizeChecks(output);
+            BackupChecks(output);
+            TaskChecks(output);
+            TaskSystemChecks(output);
+            ModBrowserChecks();
+            SessionChecks(output);
+            DeletionChecks(output);
+            QueueChecks(output);
+            MissingDependencyChecks(output);
+            SharedBuildChecks(output);
+            HiddenEngineChecks(output);
+            ViewChecks(output);
+            LaunchOptionsChecks(output);
+            TextEditorChecks(output);
+            LaunchViewChecks(output);
+            IngameSettingsChecks(output);
+            LibraryTransferChecks(output);
+            LibraryNetworkChecks(output);
+        }
         Console.WriteLine("All " + assertions + " checks passed. Preview images: " + output);
     }
 }

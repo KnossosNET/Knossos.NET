@@ -116,12 +116,12 @@
             </StackPanel>
           </Grid>
         </Button>
-        <Button Classes="fileAction danger" IsEnabled="False">
+        <Button Classes="fileAction" Command="{Binding ExportCommand}">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-            <PathIcon Data="{StaticResource FuturisticPackageIcon}" Foreground="#FFB5B5" Width="26" Height="26" VerticalAlignment="Top"/>
+            <PathIcon Data="{StaticResource FuturisticPackageIcon}" Width="26" Height="26" VerticalAlignment="Top"/>
             <StackPanel Grid.Column="1" Spacing="4">
               <TextBlock Text="Export Mod" FontWeight="SemiBold"/>
-              <TextBlock Text="Create an archive of this mod." Classes="muted"/>
+              <TextBlock Text="{Binding ExportHint}" Classes="muted"/>
             </StackPanel>
           </Grid>
         </Button>

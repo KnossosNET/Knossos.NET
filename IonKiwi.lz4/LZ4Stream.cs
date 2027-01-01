@@ -70,7 +70,8 @@ namespace IonKiwi.lz4 {
 		private LZ4FrameChecksumMode _checksumMode = LZ4FrameChecksumMode.None;
 		private LZ4StreamMode _streamMode;
 		private long? _maxFrameSize = null;
-		private bool _highCompression;
+		private readonly int _compressionLevel;
+		private bool _highCompression => _compressionLevel != 0;
 		private bool _leaveInnerStreamOpen;
 		private bool _hasWrittenStartFrame = false;
 		private bool _hasWrittenInitialStartFrame = false;
@@ -110,7 +111,7 @@ namespace IonKiwi.lz4 {
 
 		public event EventHandler<LZ4UserDataFrameEventArgs>? UserDataFrameRead;
 
-		private LZ4Stream(Stream innerStream, LZ4StreamMode streamMode, LZ4FrameBlockMode blockMode, LZ4FrameBlockSize blockSize, LZ4FrameChecksumMode checksumMode, long? maxFrameSize, bool highCompression, bool leaveInnerStreamOpen) {
+		private LZ4Stream(Stream innerStream, LZ4StreamMode streamMode, LZ4FrameBlockMode blockMode, LZ4FrameBlockSize blockSize, LZ4FrameChecksumMode checksumMode, long? maxFrameSize, int compressionLevel, bool leaveInnerStreamOpen) {
 			if (innerStream == null) { throw new ArgumentNullException(nameof(innerStream)); }
 			if (maxFrameSize.HasValue && maxFrameSize.Value <= 0) { throw new ArgumentOutOfRangeException(nameof(maxFrameSize)); }
 
@@ -122,7 +123,7 @@ namespace IonKiwi.lz4 {
 			_blockSize = blockSize;
 			_maxFrameSize = maxFrameSize;
 			_leaveInnerStreamOpen = leaveInnerStreamOpen;
-			_highCompression = highCompression;
+			_compressionLevel = compressionLevel;
 
 			Init();
 		}
@@ -139,7 +140,12 @@ namespace IonKiwi.lz4 {
 		}
 
 		public static LZ4Stream CreateCompressor(Stream innerStream, LZ4StreamMode streamMode, LZ4FrameBlockMode blockMode = LZ4FrameBlockMode.Linked, LZ4FrameBlockSize blockSize = LZ4FrameBlockSize.Max1MB, LZ4FrameChecksumMode checksumMode = LZ4FrameChecksumMode.Content, long? maxFrameSize = null, bool highCompression = false, bool leaveInnerStreamOpen = false) {
-			return new LZ4Stream(innerStream, streamMode, blockMode, blockSize, checksumMode, maxFrameSize, highCompression, leaveInnerStreamOpen);
+			return new LZ4Stream(innerStream, streamMode, blockMode, blockSize, checksumMode, maxFrameSize, highCompression ? lz4.LZ4HC_CLEVEL_DEFAULT : 0, leaveInnerStreamOpen);
+		}
+
+		public static LZ4Stream CreateCompressor(Stream innerStream, LZ4StreamMode streamMode, int highCompressionLevel, LZ4FrameBlockMode blockMode = LZ4FrameBlockMode.Linked, LZ4FrameBlockSize blockSize = LZ4FrameBlockSize.Max1MB, LZ4FrameChecksumMode checksumMode = LZ4FrameChecksumMode.Content, long? maxFrameSize = null, bool leaveInnerStreamOpen = false) {
+			if (highCompressionLevel < 3 || highCompressionLevel > lz4.LZ4HC_CLEVEL_MAX) { throw new ArgumentOutOfRangeException(nameof(highCompressionLevel)); }
+			return new LZ4Stream(innerStream, streamMode, blockMode, blockSize, checksumMode, maxFrameSize, highCompressionLevel, leaveInnerStreamOpen);
 		}
 
 		public static LZ4Stream CreateDecompressor(Stream innerStream, LZ4StreamMode streamMode, bool leaveInnerStreamOpen = false) {
@@ -150,6 +156,9 @@ namespace IonKiwi.lz4 {
 			get => _interactiveRead;
 			set => _interactiveRead = value;
 		}
+
+		// Container formats that specify one data frame can opt out of concatenated and skippable frames.
+		public bool ReadSingleFrame { get; set; }
 
 		public long FrameCount {
 			get => _frameCount;
@@ -221,7 +230,7 @@ namespace IonKiwi.lz4 {
 					_unsafeData._lz4Stream = lz4.LZ4_createStream(out _lz4StreamDispose);
 				}
 				else {
-					_unsafeData._lz4HCStream = lz4.LZ4_createStreamHC(out _lz4HCStreamDispose);
+					_unsafeData._lz4HCStream = lz4.LZ4_createStreamHC(_compressionLevel, out _lz4HCStreamDispose);
 				}
 
 				switch (_blockSize) {
@@ -1116,7 +1125,7 @@ namespace IonKiwi.lz4 {
 					_hasFrameInfo = true;
 					return true;
 				}
-				else if (buffer[0] >= 0x50 && buffer[0] <= 0x5f && buffer[1] == 0x2A && buffer[2] == 0x4D && buffer[3] == 0x18) {
+				else if (!ReadSingleFrame && buffer[0] >= 0x50 && buffer[0] <= 0x5f && buffer[1] == 0x2A && buffer[2] == 0x4D && buffer[3] == 0x18) {
 					// skippable frame
 					_frameCount++;
 
@@ -1226,7 +1235,7 @@ namespace IonKiwi.lz4 {
 					_hasFrameInfo = true;
 					return true;
 				}
-				else if (buffer[0] >= 0x50 && buffer[0] <= 0x5f && buffer[1] == 0x2A && buffer[2] == 0x4D && buffer[3] == 0x18) {
+				else if (!ReadSingleFrame && buffer[0] >= 0x50 && buffer[0] <= 0x5f && buffer[1] == 0x2A && buffer[2] == 0x4D && buffer[3] == 0x18) {
 					// skippable frame
 					_frameCount++;
 
@@ -1352,7 +1361,7 @@ namespace IonKiwi.lz4 {
 
 		private unsafe bool AcquireNextBlock() {
 			if (!_hasFrameInfo) {
-				if (!GetFrameInfo()) {
+				if ((ReadSingleFrame && _frameCount != 0) || !GetFrameInfo()) {
 					return false;
 				}
 			}
@@ -1484,7 +1493,7 @@ namespace IonKiwi.lz4 {
 
 		private async PlatformTaskBool AcquireNextBlockAsync() {
 			if (!_hasFrameInfo) {
-				if (!await GetFrameInfoAsync().ConfigureAwait(false)) {
+				if ((ReadSingleFrame && _frameCount != 0) || !await GetFrameInfoAsync().ConfigureAwait(false)) {
 					return false;
 				}
 			}

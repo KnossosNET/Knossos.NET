@@ -24,6 +24,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal bool cancellationPending;
         [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowDownloadActions), nameof(CanPauseDownload), nameof(CanResumeDownload), nameof(HasCurrentMirror))] internal bool isFileDownloadTask;
         [ObservableProperty] internal bool showProgressText = true;
+        [ObservableProperty] internal bool progressIsIndeterminate;
         [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCurrentMirror))] internal string currentMirror = string.Empty;
         [ObservableProperty] internal IBrush? textColor;
         [ObservableProperty, NotifyPropertyChangedFor(nameof(Status))] internal bool isTextTask;
@@ -75,7 +76,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal bool ShowsModInstallStatus { get; init; }
         private volatile bool pauseDownload;
 
-        private void PostProgress(Action update)
+        internal void PostProgress(Action update)
         {
             Dispatcher.UIThread.Post(() =>
             {
