@@ -41,6 +41,8 @@ internal sealed record LibraryImportSelection(int Index, string Library, bool Se
 
 internal static class LibraryArchiveImport
 {
+    private const int WindowsPrivilegeNotHeldHResult = unchecked((int)0x80070522);
+
     private sealed class Cursor(TarReader tar, Stream? decoder, LibraryTransferManifest manifest, CancellationToken token)
     {
         internal TarEntry? Entry { get; private set; }
@@ -284,8 +286,17 @@ internal static class LibraryArchiveImport
             token.ThrowIfCancellationRequested();
             var path = Path.Combine(staging, file.Path);
             var relative = LibraryTransferArchive.GetRelativeLink(file).Replace('/', Path.DirectorySeparatorChar);
-            if (file.Kind == TransferFileKind.DirectoryLink) Directory.CreateSymbolicLink(path, relative);
-            else File.CreateSymbolicLink(path, relative);
+            try
+            {
+                if (file.Kind == TransferFileKind.DirectoryLink) Directory.CreateSymbolicLink(path, relative);
+                else File.CreateSymbolicLink(path, relative);
+            }
+            catch (IOException ex) when (OperatingSystem.IsWindows() && ex.HResult == WindowsPrivilegeNotHeldHResult)
+            {
+                throw new IOException(
+                    $"Windows requires permission to create the symbolic link '{file.Path}'. Enable Developer Mode in Windows Settings and retry the import.",
+                    ex);
+            }
         }
 
         var updateManifest = !mod.installed || item.Type == ModType.engine;
