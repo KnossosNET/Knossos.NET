@@ -18,4 +18,4 @@ Hidden-engine-tab checks cover successful and repeated engine installs without a
 
 Run Custom TC checks alone with `dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj -- --custom-tc`. They cover bootstrap identity, content and asset updates, developer package discovery, persistence and rejected updates, Properties routing and embedded overlays, the DLC-only filter, and the compact Desktop Home layout.
 
-Run `dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj -- --tasks` for task outcomes, queued and running cancellation, cleanup ordering, archive extraction, and the desktop, phone, and compact task layouts. The default PR suite also runs these checks.
+Run `dotnet run --project tests/ModProperties.Checks/ModProperties.Checks.csproj -- --tasks` for task outcomes, queued and running cancellation, cleanup ordering, archive extraction, and the desktop, phone, and compact task layouts. These checks verify that completed tasks clear their child rows after cleanup and that failed or cancelled tasks keep theirs. The default PR suite also runs these checks.

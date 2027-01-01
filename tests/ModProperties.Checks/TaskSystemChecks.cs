@@ -46,6 +46,8 @@ static partial class Program
         Check(!interrupted.Result && tasks.TaskList[^1] is { IsFailed: true, IsCancelled: false } item && item.Info.Contains("interrupted"),
             "an unrelated cancellation exception is reported as a failure");
 
+        TaskSummaryChecks(tasks);
+
         Check(TaskError.Describe(new TaskCanceledException("HTTP timeout", new TimeoutException())).Contains("timed out") &&
             TaskError.Describe(new HttpRequestException(null, null, HttpStatusCode.Forbidden)).Contains("denied access") &&
             TaskError.Describe(new HttpRequestException(null, null, HttpStatusCode.NotFound)).Contains("not found") &&
@@ -75,8 +77,11 @@ static partial class Program
 
         var started = new TaskCompletionSource();
         var releaseCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var running = tasks.RunTaskAsync("Running mod", queued: true, async (_, cancellation) =>
+        var downloadedTile = new TaskItemViewModel();
+        downloadedTile.ShowMsg("Downloaded tile image", null);
+        var running = tasks.RunTaskAsync("Running mod", queued: true, async (item, cancellation) =>
         {
+            item.TaskList.Add(downloadedTile);
             started.SetResult();
             try { await Task.Delay(Timeout.Infinite, cancellation.Token); }
             finally { await releaseCleanup.Task; }
@@ -132,9 +137,10 @@ static partial class Program
         releaseCleanup.SetResult();
         Pump(Task.WhenAll(running, next));
         Check(!running.Result && runningItem is { IsCancelled: true, IsFailed: false, CancelButtonVisible: false } &&
+            runningItem.TaskList.Single() == downloadedTile &&
             next.Result && runningCard.InstallStatus == null && tasks.GetModInstallTask("queued-mod") == null &&
             tasks.IsSafeState() && !indicator.Animate,
-            "user cancellation releases the queue and the following task clears its install status when it completes");
+            "user cancellation keeps the completed child row and releases the queue for the following task");
         host.Close();
         cardHost.Close();
 
@@ -217,6 +223,48 @@ static partial class Program
         UploadCancellationChecks(tasks, output);
         TaskIconChecks(tasks, indicator);
         TaskLayoutChecks(tasks);
+    }
+
+    private static void TaskSummaryChecks(TaskViewModel tasks)
+    {
+        static void AddDownloadRows(TaskItemViewModel parent)
+        {
+            var child = new TaskItemViewModel();
+            child.ShowMsg("Downloaded mod images", null);
+            var grandchild = new TaskItemViewModel();
+            grandchild.ShowMsg("Downloaded screenshot", null);
+            child.TaskList.Add(grandchild);
+            parent.TaskList.Add(child);
+        }
+
+        var releaseCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var success = tasks.RunTaskAsync("Modifying test mod", queued: true, async (parent, _) =>
+        {
+            AddDownloadRows(parent);
+            parent.Info = "Saved mod metadata";
+            try { return parent.CompleteTaskSuccess(); }
+            finally { await releaseCleanup.Task; }
+        }, result => result, false);
+        Pump();
+        var completed = tasks.TaskList[^1];
+        Check(!success.IsCompleted && completed.IsCompleted && completed.TaskList.Single().TaskList.Count == 1,
+            "task rows stay visible while the successful worker is still cleaning up");
+        releaseCleanup.SetResult();
+        Pump(success);
+        Check(success.Result && tasks.TaskList[^1] == completed && completed is
+            { Name: "Modifying test mod", Status: "Completed", Detail.Length: 0, TaskList.Count: 0 },
+            "the runner keeps the original task row and clears its child rows and visible detail after success");
+
+        var failed = tasks.RunTaskAsync<bool>("Modifying test mod", queued: true, (parent, _) =>
+        {
+            AddDownloadRows(parent);
+            parent.CompleteTaskSuccess();
+            throw new IOException("Could not finish cleanup.");
+        }, result => result, false);
+        Pump(failed);
+        Check(!failed.Result && tasks.TaskList[^1] is { IsFailed: true, Detail: "Could not finish cleanup." } failure &&
+            failure.TaskList.Single().TaskList.Single().Name == "Downloaded screenshot",
+            "when cleanup fails, the parent shows the error and keeps its nested child rows");
     }
 
     private static async Task VpProgressChecks(string output)
@@ -392,7 +440,12 @@ static partial class Program
         grandchild.ShowMsg("Child of the nested task", null);
         parent.TaskList.Add(child);
         child.TaskList.Add(grandchild);
-        tasks.AddMessageTask("Following task");
+        var following = tasks.RunTaskAsync("Following task", queued: false, (item, _) =>
+        {
+            item.Info = "Downloaded banner image";
+            return Task.FromResult(true);
+        }, result => result, false);
+        Pump(following);
         tasks.ShowButtons(false);
 
         var view = new TaskView { DataContext = tasks };
@@ -415,6 +468,9 @@ static partial class Program
             Check(scroll.Extent.Width <= scroll.Viewport.Width + 1 &&
                 (height != 120 || scroll.Extent.Height > scroll.Viewport.Height),
                 $"task rows stay inside the viewport and scroll vertically at {width}x{height}");
+            Check(second.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible)
+                .Select(text => text.Text).SequenceEqual(new[] { "Following task", "Completed" }),
+                $"a completed task shows only its title and status at {width}x{height}");
         }
         host.Close();
     }
