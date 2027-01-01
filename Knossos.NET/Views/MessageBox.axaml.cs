@@ -36,6 +36,7 @@ namespace Knossos.NET.Views
             ContinueCancelDontWarnAgain,
             MoveVersionScope,
             MoveCancel,
+            DeleteCancel,
         }
 
         public enum MessageBoxResult
@@ -51,7 +52,8 @@ namespace Knossos.NET.Views
             InstallNormal,
             InstallDeveloper,
             MoveCurrentVersion,
-            MoveAllVersions
+            MoveAllVersions,
+            Delete
         }
 
         private readonly TextBlock _title;
@@ -271,6 +273,12 @@ namespace Knossos.NET.Views
             if (buttons == MessageBoxButtons.MoveCancel)
             {
                 addButtonMethod("Move", MessageBoxResult.Continue, false, "accent", null);
+                addButtonMethod("Cancel", MessageBoxResult.Cancel, true, null, null);
+            }
+
+            if (buttons == MessageBoxButtons.DeleteCancel)
+            {
+                addButtonMethod("Delete", MessageBoxResult.Delete, false, "danger", null);
                 addButtonMethod("Cancel", MessageBoxResult.Cancel, true, null, null);
             }
 

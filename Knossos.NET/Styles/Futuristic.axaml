@@ -25,6 +25,7 @@
     </LinearGradientBrush>
     <StreamGeometry x:Key="FuturisticInfoIcon">M12,2A10,10 0 1 0 12,22A10,10 0 0 0 12,2 M11,10H13V18H11Z M11,6H13V8H11Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticPackageIcon">M12,2L22,7V17L12,22L2,17V7Z M3,7L12,12L21,7 M12,12V22 M7,4.5L17,9.5</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticCompressionIcon">M12,2C18,2 22,4 22,7S18,12 12,12 2,10 2,7 6,2 12,2Z M2,10C6,15 18,15 22,10V13C22,16 18,18 12,18S2,16 2,13Z M2,16C6,21 18,21 22,16V19C22,22 18,24 12,24S2,22 2,19Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticDlcIcon">M3,3H9V6A3,3 0 1 0 15,6V3H21V9H18A3,3 0 1 1 18,15H21V21H15V18A3,3 0 1 0 9,18V21H3V15H6A3,3 0 1 0 6,9H3Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticChevronDownIcon">M5,8L12,15L19,8L21,10L12,19L3,10Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticChevronUpIcon">M5,16L12,9L19,16L21,14L12,5L3,14Z</StreamGeometry>
@@ -284,6 +285,10 @@
     <Setter Property="Width" Value="20"/>
     <Setter Property="Height" Value="20"/>
     <Setter Property="Foreground" Value="{DynamicResource FuturisticText}"/>
+  </Style>
+  <Style Selector=".Futuristic PathIcon.compression">
+    <Setter Property="Data" Value="{StaticResource FuturisticCompressionIcon}"/>
+    <Setter Property="Foreground" Value="#FFDEAD"/>
   </Style>
   <Style Selector=".Futuristic ComboBox">
     <Setter Property="MinHeight" Value="40"/>

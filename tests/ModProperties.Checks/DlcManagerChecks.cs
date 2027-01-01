@@ -1,11 +1,14 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
+using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
 using System.IO.Compression;
 using System.Net;
@@ -38,7 +41,7 @@ static partial class Program
         var library = Path.Combine(output, "dlc-library");
         Directory.CreateDirectory(library);
         Knet.globalSettings = new GlobalSettings { basePath = library };
-        _ = new TaskViewModel();
+        var tasks = new TaskViewModel();
 
         Mod Target(string id, string version, string? parent)
         {
@@ -93,12 +96,22 @@ static partial class Program
         nebulaSettings.SetValue(null, loggedIn);
         nebulaToken.SetValue(null, "dlc-test-token");
         nebulaEditable.SetValue(null, null);
+        string Mission(string version) => "DLC " + version + new string(' ', 16384);
         byte[] Archive(string version)
         {
             using var content = new MemoryStream();
             using (var archive = new ZipArchive(content, ZipArchiveMode.Create, leaveOpen: true))
-            using (var writer = new StreamWriter(archive.CreateEntry("data/missions/extra.fs2").Open()))
-                writer.Write("DLC " + version);
+            {
+                void Write(string path, string text)
+                {
+                    using var writer = new StreamWriter(archive.CreateEntry(path).Open());
+                    writer.Write(text);
+                }
+                Write("data/missions/extra.fs2", Mission(version));
+                Write("data/launcher/touch-ui.json", "{}" + new string(' ', 16384));
+                Write("data/launcher/nested/fixture.tbl", Mission(version));
+                Write("extras/DATA/Launcher/fixture.tbl", Mission(version));
+            }
             return content.ToArray();
         }
         var releases = new[] { "1.9.0", "1.10.0" }.ToDictionary(version => version, Archive);
@@ -115,7 +128,7 @@ static partial class Program
             release.packages[0].folder = "core";
             var archive = releases[version];
             release.packages[0].files = new[] { new ModFile { filename = "core.zip", dest = "",
-                filesize = archive.LongLength, extractedsize = 16, urls = new[] { url + "archive/" + version },
+                filesize = archive.LongLength, extractedsize = 4 * 16384, urls = new[] { url + "archive/" + version },
                 checksum = new[] { "sha256", Convert.ToHexString(SHA256.HashData(archive)) } } };
             return release;
         }
@@ -157,22 +170,68 @@ static partial class Program
             search.Text = string.Empty; Pump();
 
             Pump(Voices().InfoCommand.ExecuteAsync(null));
-            Check(Voices().Description.Contains("Extra mission") && Voices().DownloadSize != "—",
+            Check(Voices().Description.Contains("Extra mission") && Voices().SizeLabel == "Download size" &&
+                Voices().SizeText == KnUtils.FormatBytes(releases["1.9.0"].LongLength),
                 "Info loads the full V1 manifest and reports the archive size");
             Check(Voices().HasCreators && Voices().CreatedBy == "Created by PilotOne, PilotTwo" &&
                 page.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                     text.IsEffectivelyVisible && text.Text == "Created by PilotOne, PilotTwo"),
                 "Info displays all distinct owners from the published DLC manifest");
+            ToggleSwitch CompressionSwitch() => page.GetVisualDescendants().OfType<ToggleSwitch>()
+                .Single(toggle => toggle.DataContext == Voices());
+            Check(CompressionSwitch().IsEffectivelyVisible && CompressionSwitch().IsChecked == false,
+                "Manual shows an unchecked Compress switch under Download");
+            CompressionSwitch().IsChecked = true;
             Pump(Voices().DownloadCommand.ExecuteAsync(null));
             var firstPath = Path.Combine(library, "dlc", "ManagerDlc-1.9.0");
-            Check(File.ReadAllText(Path.Combine(firstPath, "data", "missions", "extra.fs2")) == "DLC 1.9.0"
+            var firstMission = Path.Combine(firstPath, "data", "missions", "extra.fs2");
+            Check(File.Exists(firstMission + ".lz41") && !File.Exists(firstMission)
                 && Voices().IsInstalled && !Voices().IsEnabled && Voices().CanDelete
                 && Knet.GetInstalledModList("ManagerDlc").Count == 0,
-                "edit access to the base mod still installs a non-editable DLC in normal mode");
+                "the Manual switch compresses a non-editable DLC without creating a developer project");
+            Check(File.Exists(Path.Combine(firstPath, "data", "launcher", "touch-ui.json")) &&
+                File.Exists(Path.Combine(firstPath, "data", "launcher", "nested", "fixture.tbl")),
+                "install compression keeps the entire root data/launcher directory loose");
             lock (requests)
                 Check(requests.Contains("/mod/editable") && requests.Contains("/mod/json/ManagerDlc/1.9.0")
                     && requests.Contains("/archive/1.9.0"),
                     "the download checks editable IDs and uses the V1 manifest and its archive URL");
+
+            Pump(Voices().InfoCommand.ExecuteAsync(null));
+            string DiskSize(string path) => KnUtils.FormatBytes(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                .Sum(file => new FileInfo(file).Length));
+            var compressedSize = DiskSize(firstPath);
+            Check(Voices().SizeText == compressedSize &&
+                page.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.DataContext == Voices() && text.IsEffectivelyVisible && text.Text == "Size on disk"),
+                "installed DLC Info displays the size of the compressed files on disk");
+            var convert = page.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Command == Voices().ChangeCompressionCommand);
+            Check(convert.IsEffectivelyVisible && Voices().CompressionLabel == "Decompress",
+                "Info offers only decompression for a compressed DLC");
+            var blocker = new TaskItemViewModel();
+            tasks.EnqueueTask(blocker);
+            var conversion = Voices().ChangeCompressionCommand.ExecuteAsync(null);
+            Pump();
+            Check(model.ActiveTask?.IsQueued == true, "DLC conversion waits for the shared queue");
+            model.CancelOperationCommand.Execute(null);
+            tasks.CompleteQueuedTask(blocker);
+            Pump(conversion);
+            Check(File.Exists(firstMission + ".lz41") && model.Notice == "Conversion cancelled." && tasks.IsSafeState(),
+                "cancelling queued DLC decompression preserves its files and releases the operation");
+            var packedMission = File.ReadAllBytes(firstMission + ".lz41");
+            File.WriteAllBytes(firstMission + ".lz41", packedMission[..4]);
+            Pump(Voices().ChangeCompressionCommand.ExecuteAsync(null));
+            Check(model.Notice.Length > 0 && !File.Exists(firstMission) && File.Exists(firstMission + ".lz41") &&
+                Voices().CompressionLabel == "Decompress" && tasks.IsSafeState(),
+                "an invalid compressed DLC file leaves a failure message and can be retried after repair");
+            File.WriteAllBytes(firstMission + ".lz41", packedMission);
+            Pump(Voices().ChangeCompressionCommand.ExecuteAsync(null));
+            Check(File.ReadAllText(firstMission) == Mission("1.9.0") && !File.Exists(firstMission + ".lz41") &&
+                Voices().CompressionLabel == "Compress" && convert.IsEffectivelyVisible,
+                "successful decompression restores the original bytes and updates the open Info panel");
+            Check(Voices().SizeText == DiskSize(firstPath) && Voices().SizeText != compressedSize,
+                "the open Info panel recalculates disk size after decompression");
 
             Voices().ToggleCommand.Execute(null); Pump();
             var saved = new ModSettings();
@@ -180,9 +239,23 @@ static partial class Program
             Check(Voices().IsEnabled && saved.EnabledDlcs?["ManagerDlc"] == "1.9.0"
                 && !Directory.EnumerateFiles(oldTarget.fullPath, "mod_settings.json.*.tmp").Any(),
                 "enable writes an exact version atomically into the active mod version's settings");
+            Knet.globalSettings.modCompression = CompressionSettings.ModSupport;
             properties.SelectedVersionIndex = 1; Pump();
             Check(!Voices().IsEnabled && Voices().HasUpdate && Voices().Version == "1.10.0",
                 "switching the active version reloads SemVer-compatible DLC and independent activation");
+            Pump(Voices().InfoCommand.ExecuteAsync(null));
+            Check(Voices().SizeLabel == "Size on disk" && Voices().SizeText == DiskSize(firstPath),
+                "an available update leaves the installed DLC's disk size visible in Info");
+            Pump(Voices().InfoCommand.ExecuteAsync(null));
+            Check(CompressionSwitch().IsEffectivelyVisible && CompressionSwitch().IsChecked == true,
+                "Auto shows a checked Compress switch even without an engine dependency");
+            window.Width = 320; Pump();
+            var compressionSwitch = CompressionSwitch();
+            var switchPosition = compressionSwitch.TranslatePoint(default, page);
+            Check(compressionSwitch.IsEffectivelyVisible && switchPosition is { X: >= 0 } position &&
+                position.X + compressionSwitch.Bounds.Width <= page.Bounds.Width,
+                "the Compress switch fits on a phone-width DLC card");
+            window.Width = 1280; Pump();
             Voices().ToggleCommand.Execute(null); Pump();
             Pump(Voices().DownloadCommand.ExecuteAsync(null));
             Check(Voices().IsEnabled && !Voices().HasUpdate && target.modSettings.EnabledDlcs?["ManagerDlc"] == "1.10.0"
@@ -195,6 +268,8 @@ static partial class Program
             var getEnabled = helper.GetMethod("GetEnabledForLaunch", staticPrivate)!;
             Mod[] EnabledFor(Mod mod) => (Mod[])getEnabled.Invoke(null, new object[] { mod })!;
             var mount = EnabledFor(target).Single();
+            Check(mount.modSettings.isCompressed && File.Exists(Path.Combine(mount.fullPath, "data", "missions", "extra.fs2.lz41")),
+                "Auto compresses the downloaded update by default");
             Check(mount.version == "1.10.0" && EnabledFor(oldTarget).Single().version == "1.9.0"
                 && EnabledFor(differentMod).Length == 0, "launch resolution reads the compatible pin from each exact target version");
             var launchType = typeof(Knet).Assembly.GetType("Knossos.NET.Classes.Fso.FsoModLaunch")!;
@@ -219,13 +294,47 @@ static partial class Program
                 "disabling removes the DLC from launch while keeping its download");
             var deletion = Voices().DeleteCommand.ExecuteAsync(null);
             Pump();
-            Check(properties.IsConfirmationModal, "deleting a shared download asks for confirmation");
-            properties.CloseModalCommand.Execute(null);
+            var dialog = window.OwnedWindows.Single();
+            var confirmation = (MessageBox)dialog.Content!;
+            Check(!properties.IsConfirmationModal && confirmation.Title == "Delete download?" &&
+                confirmation.Text == "Delete the shared download of Voice Pack 1.10.0 from the library?" &&
+                dialog.Bounds.Width <= 520 && dialog.Bounds.Height < window.Bounds.Height,
+                "deleting a shared download opens a compact owned MessageBox with the original question");
+            void ChooseDeleteAction(MessageBox prompt, string label) => prompt.FindControl<WrapPanel>("ButtonsHostPanel")!
+                .Children.OfType<Button>().Single(button => Equals(button.Content, label))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ChooseDeleteAction(confirmation, "Cancel");
             Pump(deletion);
             Check(File.Exists(Path.Combine(mount.fullPath, "mod.json")), "cancelling deletion keeps the DLC download");
+
+            var previousMainView = MainView.instance;
+            var phone = new Window { Width = 320, Height = 540, Content = new MainView() };
+            try
+            {
+                phone.Show();
+                Knet.globalSettings.singleViewMode = true;
+                deletion = Voices().DeleteCommand.ExecuteAsync(null);
+                Pump();
+                var overlay = phone.GetVisualDescendants().OfType<MessageBox>().Single();
+                var card = overlay.FindControl<Border>("CardBorder")!;
+                Check(overlay.Title == "Delete download?" && !phone.OwnedWindows.Any() &&
+                    card.Bounds.Width <= phone.Bounds.Width && card.Bounds.Height < phone.Bounds.Height,
+                    "DLC deletion uses the compact shared overlay in single-view mode at phone width");
+                RaiseEscape(phone);
+                Pump(deletion);
+                Check(File.Exists(Path.Combine(mount.fullPath, "mod.json")),
+                    "dismissing the single-view confirmation keeps the DLC download");
+            }
+            finally
+            {
+                Knet.globalSettings.singleViewMode = false;
+                phone.Close();
+                MainView.instance = previousMainView;
+            }
+
             deletion = Voices().DeleteCommand.ExecuteAsync(null);
             Pump();
-            properties.ConfirmModalCommand.Execute(null);
+            ChooseDeleteAction((MessageBox)window.OwnedWindows.Single().Content!, "Delete");
             Pump(deletion);
             Check(!Directory.Exists(mount.fullPath) && File.Exists(Path.Combine(firstPath, "mod.json"))
                 && EnabledFor(oldTarget).Single().version == "1.9.0",
@@ -234,21 +343,45 @@ static partial class Program
             var editor = new DeveloperModsViewModel();
             editableId = "ManagerDlc";
             nebulaEditable.SetValue(null, null);
+            Knet.globalSettings.modCompression = CompressionSettings.Always;
+            using (var forcedProperties = new ModPropertiesViewModel(target, menuPageEntry: ModPropertiesViewModel.MenuPageEntry.DLC))
+                Check(!forcedProperties.Dlc.VisibleDlcs.Single(row => row.Title == "Voice Pack").ShowDownloadCompression,
+                    "Forced On hides the download switch");
             Pump(Voices().DownloadCommand.ExecuteAsync(null));
             var project = editor.VisibleMods.Single(mod => mod.id == "ManagerDlc");
             var projectCore = Path.Combine(project.fullPath, "core");
+            var projectMission = Path.Combine(projectCore, "data", "missions", "extra.fs2");
             Check(!properties.IsModalOpen && project.version == "1.10.0" && project.devMode
-                && new Mod(project.fullPath, project.folderName).devMode
-                && File.ReadAllText(Path.Combine(projectCore, "data", "missions", "extra.fs2")) == "DLC 1.10.0",
-                "an editable DLC installs directly into its developer core and appears in the editor without confirmation");
+                && new Mod(project.fullPath, project.folderName) is { devMode: true, modSettings.isCompressed: true }
+                && File.Exists(projectMission + ".lz41") && !File.Exists(projectMission),
+                "Forced On compresses loose files in the automatically installed developer core");
+            Check(File.Exists(Path.Combine(projectCore, "data", "launcher", "nested", "fixture.tbl")) &&
+                File.Exists(Path.Combine(projectCore, "extras", "DATA", "Launcher", "fixture.tbl")),
+                "developer compression skips multiple data/launcher subtrees case-insensitively");
+            Knet.globalSettings.modCompression = CompressionSettings.Disabled;
+            var disabledRelease = Manifest("1.10.0");
+            disabledRelease.id = "CompressionDisabledDlc";
+            disabledRelease.title = "Uncompressed Test DLC";
+            disabledRelease.packages[0].isSelected = true;
+            var disabledInstall = tasks.InstallModAsync(disabledRelease, manualCompress: true);
+            Pump(disabledInstall);
+            Check(disabledInstall.Result && !disabledRelease.modSettings.isCompressed &&
+                File.ReadAllText(Path.Combine(disabledRelease.fullPath, "data", "missions", "extra.fs2")) == Mission("1.10.0"),
+                "Disabled takes precedence over a request to compress a DLC download");
             var projectRow = Voices();
             Check(projectRow.IsInstalled && projectRow.Version == project.version && projectRow.CanToggle &&
                 !projectRow.CanDownload && !projectRow.CanDelete && !projectRow.DeleteCommand.CanExecute(null),
-                "a published DLC already present as a developer project offers only local activation");
+                "a published DLC already present as a developer project can be activated and cannot be downloaded or deleted");
             project.owners = null;
             Pump(projectRow.InfoCommand.ExecuteAsync(null));
             Check(projectRow.CreatedBy == "Created by PilotOne, PilotTwo" && project.owners == null,
                 "Info resolves the exact published version's owners for a legacy local project");
+            Pump(projectRow.ChangeCompressionCommand.ExecuteAsync(null));
+            Check(File.ReadAllText(projectMission) == Mission("1.10.0") && projectRow.CompressionLabel == "Compress",
+                "the installed DLC action can decompress in Disabled mode");
+            Pump(projectRow.ChangeCompressionCommand.ExecuteAsync(null));
+            Check(File.Exists(projectMission + ".lz41") && projectRow.CompressionLabel == "Decompress",
+                "the installed DLC action can compress in Disabled mode");
             var unpublished = Make("local-dlc-without-owners", "1.0.0");
             var localRow = new ModDlcItem(model, target, null, unpublished, false, CancellationToken.None);
             Pump(localRow.InfoCommand.ExecuteAsync(null));

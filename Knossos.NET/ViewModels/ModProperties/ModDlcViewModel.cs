@@ -9,6 +9,7 @@ using Knossos.NET.Classes.NebulaApi;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.Classes.Tasks;
 using Knossos.NET.ViewModels.Templates.Tasks;
+using Knossos.NET.Views;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -27,7 +28,7 @@ namespace Knossos.NET.ViewModels
         private Mod? target;
         private ModDlcItem[] entries = Array.Empty<ModDlcItem>();
         private CancellationTokenSource? viewLifetime;
-        private ModInstallOperation? download;
+        private ModInstallOperation? activeOperation;
         [ObservableProperty] private string search = string.Empty;
         [ObservableProperty] private IReadOnlyList<ModDlcItem> visibleDlcs = Array.Empty<ModDlcItem>();
         [ObservableProperty]
@@ -172,8 +173,9 @@ namespace Knossos.NET.ViewModels
 
             IsBusy = true;
             Notice = "Preparing " + row.Title + " " + release.version + "…";
+            bool? compress = row.ShowDownloadCompression ? row.CompressDownload : null;
             using var operation = new ModInstallOperation(task => ActiveTask = task, new[] { release });
-            download = operation;
+            activeOperation = operation;
             try
             {
                 var installed = Knossos.GetInstalledDlc(release.id, release.version);
@@ -193,7 +195,7 @@ namespace Knossos.NET.ViewModels
                     install.packages[0].isSelected = true;
                     var error = string.Empty;
                     var library = Knossos.GetLibraryForPath(row.Target.fullPath);
-                    var success = await tasks.InstallModAsync(install, operation: operation, addOnly: true,
+                    var success = await tasks.InstallModAsync(install, manualCompress: compress, operation: operation, addOnly: true,
                         libraryPath: library, allowHardlinks: !install.devMode,
                         reportError: message => error = message);
                     if (!success)
@@ -226,7 +228,7 @@ namespace Knossos.NET.ViewModels
             }
             finally
             {
-                download = null;
+                activeOperation = null;
                 ActiveTask = null;
                 IsBusy = false;
                 Refresh();
@@ -235,7 +237,39 @@ namespace Knossos.NET.ViewModels
         }
 
         [RelayCommand]
-        private void CancelDownload() => download?.Cancel();
+        private void CancelOperation() => activeOperation?.Cancel();
+
+        internal async Task ChangeCompressionAsync(ModDlcItem row)
+        {
+            if (row.Installed is not { } installed || row.IsCompressed is not bool isCompressed ||
+                target != row.Target || IsBusy || owner.Versions.IsApplying || TaskViewModel.Instance is not { } tasks ||
+                Knossos.GetInstalledDlc(row.Id, installed.version) != installed) return;
+
+            if (ModInstallOperation.IsVersionPending(row.Id, installed.version))
+            {
+                Notice = "This version is in use.";
+                return;
+            }
+
+            IsBusy = true;
+            Notice = string.Empty;
+            using var operation = new ModInstallOperation(task => ActiveTask = task, new[] { installed });
+            activeOperation = operation;
+            try
+            {
+                var success = await tasks.ChangeModCompressionAsync(installed, !isCompressed, operation, onlyIfNeeded: true);
+                Notice = success ? installed + (isCompressed ? " was decompressed." : " was compressed.") :
+                    operation.Token.IsCancellationRequested || ActiveTask?.IsCancelled == true ? "Conversion cancelled." :
+                    ActiveTask?.Detail is { Length: > 0 } error ? error : "The compression change did not complete.";
+            }
+            finally
+            {
+                await row.RefreshInstalledInfoAsync();
+                activeOperation = null;
+                ActiveTask = null;
+                IsBusy = false;
+            }
+        }
 
         internal async Task DeleteAsync(ModDlcItem row)
         {
@@ -249,7 +283,10 @@ namespace Knossos.NET.ViewModels
                 Notice = "Another installed mod version has this download enabled. Disable it there before deleting it.";
                 return;
             }
-            if (!await owner.ConfirmAsync("Delete download?", $"Delete the shared download of {row.Title} {installed.version} from the library?", "Delete")) return;
+            var answer = await MessageBox.Show(owner.GetDialogOwner(),
+                $"Delete the shared download of {row.Title} {installed.version} from the library?",
+                "Delete download?", MessageBox.MessageBoxButtons.DeleteCancel);
+            if (answer != MessageBox.MessageBoxResult.Delete) return;
             if (target != row.Target || IsBusy || owner.Versions.IsApplying || !row.CanDelete ||
                 Knossos.GetInstalledDlc(row.Id, installed.version) != installed) return;
             if (InUseByAnotherVersion() || ModInstallOperation.IsVersionPending(row.Id, installed.version))
@@ -301,14 +338,20 @@ namespace Knossos.NET.ViewModels
         private readonly CancellationToken token;
         private Mod? details;
         private bool tileRequested;
+        private int storageRequest;
         [ObservableProperty] private string? tilePath;
         [ObservableProperty] private string description = string.Empty;
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(HasCreators))]
         private string createdBy = string.Empty;
-        [ObservableProperty] private string downloadSize = "—";
+        [ObservableProperty] private string sizeText = "—";
         [ObservableProperty] private bool showDetails;
         [ObservableProperty] private string detailStatus = string.Empty;
+        [ObservableProperty] private bool compressDownload;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CompressionLabel))]
+        [NotifyCanExecuteChangedFor(nameof(ChangeCompressionCommand))]
+        private bool? isCompressed;
         internal Mod Target { get; }
         internal Mod? Release { get; }
         internal Mod? Installed { get; }
@@ -325,11 +368,17 @@ namespace Knossos.NET.ViewModels
         public bool CanToggle => Installed != null && Target.installed;
         public bool CanDelete => Installed?.devMode == false;
         public bool IsInstalled => Installed != null;
+        public string SizeLabel => IsInstalled ? "Size on disk" : "Download size";
 
         [RelayCommand]
         private Task Export() => Installed != null ? LibraryTransferWorkflow.ExportAsync(Installed) : Task.CompletedTask;
         public bool HasUpdate => Release != null && Installed != null && DlcVersionConstraint.CompareVersions(Release.version, Installed.version) > 0;
         public bool CanDownload => Release != null && (Installed == null || HasUpdate);
+        public bool ShowDownloadCompression => CanDownload &&
+            Knossos.globalSettings.modCompression is CompressionSettings.Manual or CompressionSettings.ModSupport;
+        private bool CanChangeCompression => IsCompressed.HasValue;
+        public string CompressionLabel => (IsCompressed == true ? "Decompress" : "Compress") +
+            (ShowInstalledVersion ? " " + Installed!.version : string.Empty);
         public string State => HasUpdate ? "Update available" : !IsInstalled ? "Not installed" : IsEnabled ? "Enabled" : "Disabled";
         public string DownloadLabel => HasUpdate ? "Update" : "Download";
         public string ToggleLabel => IsEnabled ? "Disable" : "Enable";
@@ -343,9 +392,10 @@ namespace Knossos.NET.ViewModels
             Release = release;
             Installed = installed;
             IsEnabled = enabled;
+            CompressDownload = Knossos.globalSettings.modCompression == CompressionSettings.ModSupport;
+            IsCompressed = installed?.modSettings.isCompressed == true ? true : null;
             Tags = ModTags.ParseTags((release ?? installed!).tags).ToArray();
             TagText = string.Join(" · ", Tags);
-            SetDownloadSize(installed?.version == Version ? installed : null);
         }
 
         internal async Task LoadTileAsync()
@@ -370,12 +420,6 @@ namespace Knossos.NET.ViewModels
             return details;
         }
 
-        private void SetDownloadSize(Mod? mod)
-        {
-            if (mod != null && DeveloperDlc.GetCore(mod)?.files is { } archives)
-                DownloadSize = KnUtils.FormatBytes(archives.Sum(file => file.filesize));
-        }
-
         private static string FormatCreatorCredit(Mod? mod)
         {
             var names = mod?.owners?
@@ -390,7 +434,9 @@ namespace Knossos.NET.ViewModels
         private async Task InfoAsync()
         {
             ShowDetails = !ShowDetails;
-            if (!ShowDetails || Description.Length > 0) return;
+            if (!ShowDetails) return;
+            await RefreshInstalledInfoAsync();
+            if (token.IsCancellationRequested || Description.Length > 0) return;
             DetailStatus = "Loading information…";
             var data = await GetDetailsAsync() ?? Installed;
             if (token.IsCancellationRequested) return;
@@ -399,7 +445,8 @@ namespace Knossos.NET.ViewModels
                 : data.version != Version ? "Showing information for the installed version " + data.version + "." : string.Empty;
             if (data == null) return;
             Description = ModInformationViewModel.FormatDescription(data.description);
-            if (data.version == Version) SetDownloadSize(data);
+            if (!IsInstalled && DeveloperDlc.GetCore(data)?.files is { } archives)
+                SizeText = KnUtils.FormatBytes(archives.Sum(file => file.filesize));
             foreach (var screenshot in data.screenshots ?? Array.Empty<string>())
             {
                 var item = new ModMediaItemViewModel("Screenshot", null, selected => page.ShowMedia(selected, Media.ToArray()));
@@ -424,8 +471,37 @@ namespace Knossos.NET.ViewModels
             }
         }
 
+        internal async Task RefreshInstalledInfoAsync()
+        {
+            if (Installed is not { } installed || token.IsCancellationRequested) return;
+            var request = ++storageRequest;
+            SizeText = "Calculating…";
+            try
+            {
+                var (bytes, compressed) = await Task.Run(() =>
+                {
+                    var usage = InstalledModFile.MeasureStorage(installed, token);
+                    var canDecompress = installed.modSettings.isCompressed ||
+                        (usage.HasCompressedFiles && InstalledModFile.NeedsCompressionChange(installed, false, token));
+                    return (usage.Bytes, canDecompress);
+                }, token);
+                if (request != storageRequest || token.IsCancellationRequested) return;
+                SizeText = KnUtils.FormatBytes(bytes);
+                IsCompressed = compressed;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                if (request != storageRequest || token.IsCancellationRequested) return;
+                SizeText = "Unavailable";
+                Log.Add(Log.LogSeverity.Warning, nameof(RefreshInstalledInfoAsync), ex);
+            }
+        }
+
         [RelayCommand] private void Toggle() => page.Toggle(this);
         [RelayCommand] private Task DownloadAsync() => page.DownloadAsync(this);
+        [RelayCommand(CanExecute = nameof(CanChangeCompression))]
+        private Task ChangeCompressionAsync() => page.ChangeCompressionAsync(this);
         [RelayCommand(CanExecute = nameof(CanDelete))] private Task DeleteAsync() => page.DeleteAsync(this);
     }
 }

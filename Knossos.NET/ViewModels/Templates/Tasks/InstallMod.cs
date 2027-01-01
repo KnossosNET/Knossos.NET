@@ -20,7 +20,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
-        public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool preserveExisting = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? authorizedRemovals = null, string? libraryPath = null)
+        public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool? manualCompress = null, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool preserveExisting = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? authorizedRemovals = null, string? libraryPath = null)
         {
             string? modPath = null;
             string? staging = null;
@@ -67,9 +67,19 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     ShowProgressText = false;
                     bool compressMod = false;
 
-                    if (!mod.devMode && !isDlc)
+                    if (isDlc)
                     {
-                        compressMod = manualCompress;
+                        compressMod = Knossos.globalSettings.modCompression switch
+                        {
+                            CompressionSettings.Always => true,
+                            CompressionSettings.ModSupport => manualCompress ?? true,
+                            CompressionSettings.Manual => manualCompress ?? false,
+                            _ => false
+                        };
+                    }
+                    else if (!mod.devMode)
+                    {
+                        compressMod = manualCompress ?? false;
                         //Todo add mod fso version checking
                         if (!mod.devMode && Knossos.globalSettings.modCompression == CompressionSettings.Always)
                         {
@@ -614,23 +624,20 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     mod.modSettings.SetInitialFilePath(mod.fullPath);
 
-                    //We have to compress?
-                    if (compressMod)
+                    async Task CompressInstalledFilesAsync()
                     {
-                        if (installToken.IsCancellationRequested) return CancelInstallation();
-
+                        installToken.ThrowIfCancellationRequested();
                         var cpTask = new TaskItemViewModel();
-                        await Dispatcher.UIThread.InvokeAsync(() =>
-                        {
-                            TaskList.Insert(0, cpTask);
-                        });
+                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, cpTask));
                         var compressionSucceeded = await cpTask.CompressMod(mod, cancellation, true);
-                        if (installToken.IsCancellationRequested) return CancelInstallation();
-                        if (!compressionSucceeded && (staging != null || reinstallCurrentVersion || stageRepairFiles))
-                            throw new InvalidOperationException("Compression did not complete.");
+                        installToken.ThrowIfCancellationRequested();
+                        if (!compressionSucceeded && (isDlc || staging != null || reinstallCurrentVersion || stageRepairFiles))
+                            throw new IOException("Compression did not complete. " + cpTask.Info);
                         ProgressCurrent++;
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
                     }
+
+                    if (compressMod && !isDlc) await CompressInstalledFilesAsync();
 
                     //ExtractVPs if needed
                     if (mod.devMode)
@@ -663,6 +670,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         });
                         if (!await WaitForTaskCompletionAsync(extraction, installToken)) return CancelInstallation();
                     }
+
+                    // Developer DLCs need their loose files extracted before compression.
+                    if (compressMod && isDlc) await CompressInstalledFilesAsync();
 
                     if (installToken.IsCancellationRequested) return CancelInstallation();
                     try

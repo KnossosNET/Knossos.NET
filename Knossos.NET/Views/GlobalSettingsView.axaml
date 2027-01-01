@@ -94,7 +94,7 @@
                             <WrapPanel Classes="settingRow">
                                 <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Classes="settingLabel">Mod Compression</TextBlock>
                                 <ComboBox SelectedIndex="{Binding ModCompression}"
-                                    ToolTip.Tip="KnossosNET can compress supported mod files to save disk space, although installations may take longer. 'Manual' only allows compression from an installed mod's individual settings. 'Forced On' compresses all non-developer mods during installation. 'Automatic' compresses mods during installation only when they meet the minimum FSO build requirements."
+                                    ToolTip.Tip="Compression saves disk space and can make installation take longer. Forced On compresses DLC downloads and non-developer mods. Automatic uses the FSO build requirements for mods. The DLC download switch starts off in Manual and on in Automatic. Installed DLCs can be compressed or decompressed from Info in any mode."
                                     AutomationProperties.Name="Mod Compression">
                                     <ComboBoxItem Tag="0">Disabled</ComboBoxItem>
                                     <ComboBoxItem Tag="1">Manual</ComboBoxItem>

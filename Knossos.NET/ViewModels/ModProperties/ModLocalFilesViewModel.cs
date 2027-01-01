@@ -5,6 +5,7 @@ using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.LibraryTransfer;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
+using Knossos.NET.Classes.Tasks;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -218,13 +219,14 @@ namespace Knossos.NET.ViewModels
                 Capacity = drive.HasValue ? "of " + KnUtils.FormatBytes(drive.Value.Total) : string.Empty;
                 PercentFree = drive is { Total: > 0 } space ? Math.Clamp(100.0 * space.Free / space.Total, 0, 100) : 0;
 
-                var (activeBytes, compressedFiles) = await Task.Run(() => MeasureVersion(active, token), token);
+                var (activeBytes, compressedFiles) = await Task.Run(() => InstalledModFile.MeasureStorage(active, token), token);
                 token.ThrowIfCancellationRequested();
                 HasCompressedFiles = compressedFiles;
                 ActiveSize = KnUtils.FormatBytes(activeBytes);
                 if (all)
                 {
-                    var total = await Task.Run(() => versions.Sum(mod => ReferenceEquals(mod, active) ? activeBytes : MeasureVersion(mod, token).Bytes), token);
+                    var total = await Task.Run(() => versions.Sum(mod => ReferenceEquals(mod, active) ? activeBytes :
+                        InstalledModFile.MeasureStorage(mod, token).Bytes), token);
                     token.ThrowIfCancellationRequested();
                     AllVersionsSize = KnUtils.FormatBytes(total);
                 }
@@ -272,35 +274,6 @@ namespace Knossos.NET.ViewModels
                 Log.Add(Log.LogSeverity.Warning, "ModLocalFiles.LibrarySpace", ex);
                 return null;
             }
-        }
-
-        private static (long Bytes, bool HasCompressedFiles) MeasureVersion(Mod mod, CancellationToken token)
-        {
-            bool hasCompressedFiles = false;
-            long SumFolder(string folder, bool recursive)
-            {
-                long bytes = 0;
-                foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions
-                {
-                    RecurseSubdirectories = recursive,
-                    AttributesToSkip = FileAttributes.ReparsePoint
-                }))
-                {
-                    token.ThrowIfCancellationRequested();
-                    bytes += file.Length;
-                    hasCompressedFiles |= file.Extension.Equals(".lz41", StringComparison.OrdinalIgnoreCase) ||
-                        file.Extension.Equals(".vpc", StringComparison.OrdinalIgnoreCase);
-                }
-                return bytes;
-            }
-
-            token.ThrowIfCancellationRequested();
-            if (mod.id != "FS2") return (SumFolder(mod.fullPath, true), hasCompressedFiles);
-
-            // The retail FS2 root can also contain other separately installed mods.
-            var data = Path.Combine(mod.fullPath, "data");
-            var bytes = SumFolder(mod.fullPath, false) + (Directory.Exists(data) ? SumFolder(data, true) : 0);
-            return (bytes, hasCompressedFiles);
         }
 
         internal void StopMeasuring()
