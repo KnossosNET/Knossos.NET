@@ -3,7 +3,6 @@
     x:Class="Knossos.NET.Views.ModLocalFilesView" x:DataType="vm:ModLocalFilesViewModel">
   <UserControl.Resources>
     <StreamGeometry x:Key="DriveIcon">M5,3H19L23,13V21H1V13Z M6.5,5L3.5,12H20.5L17.5,5Z M4,15V18H7V15Z M9,15V18H12V15Z</StreamGeometry>
-    <StreamGeometry x:Key="CompressionIcon">M12,2C18,2 22,4 22,7S18,12 12,12 2,10 2,7 6,2 12,2Z M2,10C6,15 18,15 22,10V13C22,16 18,18 12,18S2,16 2,13Z M2,16C6,21 18,21 22,16V19C22,22 18,24 12,24S2,22 2,19Z</StreamGeometry>
     <StreamGeometry x:Key="VerifyIcon">M12,1A11,11 0 1 0 12,23A11,11 0 0 0 12,1Z M5,12L7,10L11,14L17,7L19,9L11,18Z</StreamGeometry>
   </UserControl.Resources>
   <UserControl.Styles>
@@ -91,7 +90,7 @@
         </Button>
         <Button Classes="fileAction editor" Command="{Binding ChangeCompressionCommand}">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-            <PathIcon Data="{StaticResource CompressionIcon}" Foreground="#FFDEAD" Width="26" Height="26" VerticalAlignment="Top"/>
+            <PathIcon Classes="compression" Width="26" Height="26" VerticalAlignment="Top"/>
             <StackPanel Grid.Column="1" Spacing="4">
               <TextBlock Text="{Binding CompressionLabel}" FontWeight="SemiBold"/>
               <TextBlock Text="{Binding CompressionHint}" Classes="muted"/>

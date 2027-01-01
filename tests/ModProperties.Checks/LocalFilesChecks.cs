@@ -57,6 +57,9 @@ static partial class Program
             vp.AddFolderToRoot(active.fullPath);
             Pump(vp.SaveAsAsync(vpPath));
             var originalVp = File.ReadAllBytes(vpPath);
+            var launcherFile = Path.Combine(active.fullPath, "data", "launcher", "metadata.tbl");
+            Directory.CreateDirectory(Path.GetDirectoryName(launcherFile)!);
+            File.WriteAllBytes(launcherFile, bytes[..16384]);
             active.packages[0].filelist = new[]
             {
                 new ModFilelist { filename = "data/example.tbl", checksum = new[] { "sha256", Convert.ToHexString(SHA256.HashData(bytes)) } },
@@ -131,6 +134,8 @@ static partial class Program
             var archive = vpPath + "c";
             Check(resumed.Files.IsCompressed && File.Exists(loose) && File.Exists(archive) && !File.Exists(data),
                 "compression updates the active installation and creates both supported compressed formats");
+            Check(File.Exists(launcherFile) && !File.Exists(launcherFile + ".lz41"),
+                "Local Files compression preserves loose files under data/launcher");
             Check(File.ReadAllBytes(previous).SequenceEqual(bytes), "compressing the active version preserves the older " + (shared ? "hardlinked" : "copied") + " file");
             var checkedOk = tasks.VerifyModAsync(Copy(active));
             Pump(checkedOk);

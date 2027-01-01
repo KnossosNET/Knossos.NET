@@ -66,6 +66,35 @@ namespace Knossos.NET.Classes.Tasks
                     ContainsCompressedFiles(Path.Combine(mod.fullPath, "data"), true, true);
         }
 
+        internal static (long Bytes, bool HasCompressedFiles) MeasureStorage(Mod mod, CancellationToken token)
+        {
+            bool hasCompressedFiles = false;
+            long SumFolder(string folder, bool recursive)
+            {
+                long bytes = 0;
+                foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions
+                {
+                    RecurseSubdirectories = recursive,
+                    AttributesToSkip = FileAttributes.ReparsePoint
+                }))
+                {
+                    token.ThrowIfCancellationRequested();
+                    bytes += file.Length;
+                    hasCompressedFiles |= file.Extension.Equals(".lz41", StringComparison.OrdinalIgnoreCase) ||
+                        file.Extension.Equals(".vpc", StringComparison.OrdinalIgnoreCase);
+                }
+                return bytes;
+            }
+
+            token.ThrowIfCancellationRequested();
+            if (mod.id != "FS2" || mod.type == ModType.dlc) return (SumFolder(mod.fullPath, true), hasCompressedFiles);
+
+            // The retail FS2 root can also contain other separately installed mods.
+            var data = Path.Combine(mod.fullPath, "data");
+            var bytes = SumFolder(mod.fullPath, false) + (Directory.Exists(data) ? SumFolder(data, true) : 0);
+            return (bytes, hasCompressedFiles);
+        }
+
         internal static bool PublishFiles(string stagingFolder, string modFolder, CancellationToken token, bool removeCompressedAlternates = false)
         {
             if (!Directory.Exists(stagingFolder)) return true;

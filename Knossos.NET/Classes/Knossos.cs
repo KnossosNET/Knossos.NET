@@ -1863,6 +1863,7 @@ namespace Knossos.NET
                     if (type != ModType.dlc) MainViewModel.Instance?.RemoveInstalledMod(modId);
                     foreach (var mod in delete)
                     {
+                        if (mod.type == ModType.dlc && ModInstallOperation.IsVersionPending(mod.id, mod.version)) continue;
                         Log.Add(Log.LogSeverity.Information, "Knossos.RemoveMod()", "Deleting mod: "+mod.title + " " +mod.version);
                         try
                         {
@@ -1896,6 +1897,7 @@ namespace Knossos.NET
         /// <param name="mod"></param>
         public static void RemoveMod(Mod mod)
         {
+            if (mod.type == ModType.dlc && ModInstallOperation.IsVersionPending(mod.id, mod.version)) return;
             try
             {
                 Log.Add(Log.LogSeverity.Information, "Knossos.RemoveMod()", "Deleting mod: " + mod.title + " " + mod.version);

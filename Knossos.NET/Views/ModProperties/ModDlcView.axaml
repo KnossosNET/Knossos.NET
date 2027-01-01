@@ -2,7 +2,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Knossos.NET.ViewModels" xmlns:c="using:Knossos.NET.Controls"
     xmlns:html="clr-namespace:TheArtOfDev.HtmlRenderer.Avalonia;assembly=Avalonia.HtmlRenderer"
-    x:Class="Knossos.NET.Views.ModDlcView" x:DataType="vm:ModDlcViewModel">
+    x:Class="Knossos.NET.Views.ModDlcView" x:DataType="vm:ModDlcViewModel" Classes="Futuristic">
   <UserControl.Styles>
     <Style Selector="Border.dlcTile">
       <Setter Property="Width" Value="120"/>
@@ -61,7 +61,7 @@
           <TextBlock Text="{Binding ActiveTask.Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
           <TextBlock Text="{Binding ActiveTask.Detail}" Classes="muted" TextWrapping="Wrap"/>
           <ProgressBar Minimum="0" Maximum="{Binding ActiveTask.ProgressBarMax}" Value="{Binding ActiveTask.ProgressCurrent}" Height="6"/>
-          <Button Content="Cancel download" Command="{Binding CancelDownloadCommand}"/>
+          <Button Content="Cancel" Command="{Binding CancelOperationCommand}"/>
         </StackPanel>
       </Border>
       <TextBlock Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Classes="muted" TextWrapping="Wrap"/>
@@ -84,8 +84,13 @@
                     <WrapPanel Classes="dlcActions">
                       <Button Content="Info" Command="{Binding InfoCommand}" Margin="0,0,6,3"/>
                       <Button Content="Export" Command="{Binding ExportCommand}" IsVisible="{Binding IsInstalled}" Margin="0,0,6,3"/>
-                      <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}"
-                              IsVisible="{Binding CanDownload}" Margin="0,0,6,3"/>
+                      <StackPanel IsVisible="{Binding CanDownload}" Margin="0,0,6,3">
+                        <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}"
+                                HorizontalAlignment="Stretch"/>
+                        <ToggleSwitch OnContent="Compress" OffContent="Compress" AutomationProperties.Name="Compress"
+                                      IsVisible="{Binding ShowDownloadCompression}" IsChecked="{Binding CompressDownload, Mode=TwoWay}"
+                                      MinHeight="44" FontSize="12"/>
+                      </StackPanel>
                       <Button Content="{Binding ToggleLabel}" Command="{Binding ToggleCommand}"
                               IsVisible="{Binding CanToggle}" Margin="0,0,6,3"/>
                       <Button Classes="danger" Content="Delete" Command="{Binding DeleteCommand}"
@@ -108,9 +113,16 @@
                   <TextBlock Text="{Binding DetailStatus}" Classes="muted" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding CreatedBy}" IsVisible="{Binding HasCreators}" Classes="muted" TextWrapping="Wrap"/>
                   <WrapPanel>
-                    <TextBlock Text="Download size" Classes="muted" Margin="0,0,8,0"/>
-                    <TextBlock Text="{Binding DownloadSize}"/>
+                    <TextBlock Text="{Binding SizeLabel}" Classes="muted" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding SizeText}"/>
                   </WrapPanel>
+                  <Button Classes="editor" Command="{Binding ChangeCompressionCommand}" IsVisible="{Binding IsInstalled}"
+                          HorizontalAlignment="Left" Padding="10,6">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Classes="compression" Width="16" Height="16"/>
+                      <TextBlock Text="{Binding CompressionLabel}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
                   <html:HtmlPanel Text="{Binding Description}" Background="Transparent" HorizontalAlignment="Stretch"/>
                   <ItemsControl ItemsSource="{Binding Media}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

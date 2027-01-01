@@ -301,11 +301,11 @@ namespace Knossos.NET.ViewModels
             }, install: (build.id, build.version));
         }
 
-        public async void InstallMod(Mod mod, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false,
+        public async void InstallMod(Mod mod, List<ModPackage>? reinstallPkgs = null, bool? manualCompress = null,
             bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true) =>
             await InstallModAsync(mod, reinstallPkgs, manualCompress, cleanupOldVersions, cleanInstall, allowHardlinks);
 
-        public async Task<bool> InstallModAsync(Mod mod, List<ModPackage>? reinstallPkgs = null, bool manualCompress = false,
+        public async Task<bool> InstallModAsync(Mod mod, List<ModPackage>? reinstallPkgs = null, bool? manualCompress = null,
             bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false,
             Action<string>? reportError = null, bool addOnly = false, ModInstallOperation? operation = null,
             IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null, string? libraryPath = null)
@@ -393,12 +393,15 @@ namespace Knossos.NET.ViewModels
 
             return await RunTaskAsync(name, queued: true, async (task, cancellation) =>
             {
+                if (mod.type == ModType.dlc && Knossos.GetInstalledDlc(mod.id, mod.version) != mod)
+                    return task.CompleteTaskFailure("The installed DLC version is no longer available.");
+
                 var result = compress
                     ? await task.CompressMod(mod, cancellation, onlyIfNeeded: onlyIfNeeded)
                     : await task.DecompressMod(mod, cancellation, onlyIfNeeded);
                 if (result) await SummarizeCustomTaskAsync(task);
                 return result;
-            }, result => result, false, operation);
+            }, result => result, false, operation, install: (mod.id, mod.version));
         }
 
         public async void VerifyMod(Mod mod) => await VerifyModAsync(mod);

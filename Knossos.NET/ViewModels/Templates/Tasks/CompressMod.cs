@@ -4,6 +4,7 @@ using Knossos.NET.Classes.Tasks;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Threading;
@@ -28,11 +29,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (!isSubTask)
                     {
                         CancelButtonVisible = true;
-                        Name = "Compressing mod: " + mod.title + " " + mod.version;
+                        Name = (mod.type == ModType.dlc ? "Compressing DLC: " : "Compressing mod: ") + mod.title + " " + mod.version;
                     }
                     else
                     {
-                        Name = "Compressing mod";
+                        Name = mod.type == ModType.dlc ? "Compressing DLC" : "Compressing mod";
                     }
 
                     ShowProgressText = false;
@@ -43,7 +44,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     if (!isSubTask)
                     {
-                        mod = Knossos.GetInstalledMod(mod.id, mod.version) ?? mod;
+                        mod = (mod.type == ModType.dlc ? Knossos.GetInstalledDlc(mod.id, mod.version) :
+                            Knossos.GetInstalledMod(mod.id, mod.version)) ?? mod;
                         mod.modSettings.Load(mod.fullPath);
                         if (onlyIfNeeded)
                         {
@@ -63,34 +65,47 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                     var vpFiles = Directory.EnumerateFiles(mod.fullPath, "*.vp", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive })
                         .Where(CanRenameFile).ToHashSet(Knossos.LibraryPathComparer);
-                    ProgressBarMax = vpFiles.Count() + 1;
+                    ProgressBarMax = vpFiles.Count + 1;
 
                     //Loose Files Compression
                     var dataFolder = new DirectoryInfo(Path.Combine(mod.fullPath, "data"));
                     if (mod.devMode || dataFolder.Exists && (dataFolder.Attributes & FileAttributes.ReparsePoint) == 0)
                     {
                         var searchDir = mod.devMode ? mod.fullPath : dataFolder.FullName;
-                        var allFilesInDataFolder = Directory.EnumerateFiles(searchDir, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
-                            .Where(CanRenameFile).ToList();
-                        int skipped = 0;
-                        //Filter
-                        foreach (var fileInData in allFilesInDataFolder.ToList())
+                        var files = new FileSystemEnumerable<string>(searchDir, (ref FileSystemEntry entry) => entry.ToFullPath(),
+                            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
                         {
+                            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory,
+                            // Launcher metadata stays in its original format in every package.
+                            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
+                                !entry.FileName.Equals("launcher", StringComparison.OrdinalIgnoreCase) ||
+                                !Path.GetFileName(entry.Directory).Equals("data", StringComparison.OrdinalIgnoreCase)
+                        };
+                        var looseFiles = new List<string>();
+                        int skipped = 0;
+                        foreach (var fileInData in files.Where(CanRenameFile))
+                        {
+                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                             var file = new FileInfo(fileInData);
+                            var extension = file.Extension.ToLowerInvariant();
 
-                            if (file.IsReadOnly || file.Length < VPCompression.MinimumSize || VPCompression.ExtensionIgnoreList.Contains(file.Extension.ToLower()) || file.Extension.ToLower() == ".lz41")
+                            if (file.IsReadOnly || file.Length < VPCompression.MinimumSize ||
+                                VPCompression.ExtensionIgnoreList.Contains(extension) || extension == ".lz41")
                             {
-                                if (!file.IsReadOnly && file.Extension.Equals(".vp", StringComparison.OrdinalIgnoreCase) && vpFiles.Add(fileInData))
+                                if (!file.IsReadOnly && extension == ".vp" && vpFiles.Add(fileInData))
                                     ProgressBarMax++;
-                                allFilesInDataFolder.Remove(fileInData);
                                 skipped++;
+                            }
+                            else
+                            {
+                                looseFiles.Add(fileInData);
                             }
                         }
                         //Process
                         var fileTask = new TaskItemViewModel();
                         await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, fileTask));
                         Info = "Tasks: " + ProgressCurrent + "/" + ProgressBarMax;
-                        var result = await fileTask.CompressLosseFiles(allFilesInDataFolder, skipped, cancellationTokenSource);
+                        var result = await fileTask.CompressLosseFiles(looseFiles, skipped, cancellationTokenSource);
                         if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
                         if (!result) throw new IOException(fileTask.Info);
                     }
@@ -113,9 +128,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     //Update settings json
                     mod.modSettings.Load(mod.fullPath);
+                    var wasCompressed = mod.modSettings.isCompressed;
                     mod.modSettings.isCompressed = true;
                     if (!mod.modSettings.TrySave())
+                    {
+                        mod.modSettings.isCompressed = wasCompressed;
                         throw new IOException("Could not save the mod compression settings.");
+                    }
 
                     CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;

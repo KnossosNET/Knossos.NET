@@ -21,14 +21,15 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                 {
                     TaskIsSet = true;
                     CancelButtonVisible = true;
-                    Name = "Decompressing mod: " + mod.title + " " + mod.version;
+                    Name = (mod.type == ModType.dlc ? "Decompressing DLC: " : "Decompressing mod: ") + mod.title + " " + mod.version;
                     ShowProgressText = false;
                     ProgressBarMin = 0;
                     ProgressCurrent = 0;
 
                     cancellationTokenSource = cancelSource ?? ownedCancellation!;
 
-                    mod = Knossos.GetInstalledMod(mod.id, mod.version) ?? mod;
+                    mod = (mod.type == ModType.dlc ? Knossos.GetInstalledDlc(mod.id, mod.version) :
+                        Knossos.GetInstalledMod(mod.id, mod.version)) ?? mod;
                     mod.modSettings.Load(mod.fullPath);
                     if (onlyIfNeeded)
                     {
@@ -45,8 +46,9 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     Log.Add(Log.LogSeverity.Information, "TaskItemViewModel.DecompressMod()", "Starting to decompress Mod: " + mod.title);
 
                     if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
-                    var vpcFiles = Directory.EnumerateFiles(mod.fullPath, "*.vpc", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive }).ToList();
-                    ProgressBarMax = vpcFiles.Count() + 1;
+                    var vpcFiles = Directory.EnumerateFiles(mod.fullPath, "*.vpc", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, MatchCasing = MatchCasing.CaseInsensitive })
+                        .ToHashSet(Knossos.LibraryPathComparer);
+                    ProgressBarMax = vpcFiles.Count + 1;
 
                     //Loose Files Compression
                     if (Directory.Exists(mod.fullPath + Path.DirectorySeparatorChar + "data") || mod.devMode)
@@ -61,9 +63,8 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                             if (file.IsReadOnly || file.Extension.ToLower() != ".lz41")
                             {
-                                if (file.Extension.ToLower() == ".vpc")
+                                if (file.Extension.Equals(".vpc", StringComparison.OrdinalIgnoreCase) && vpcFiles.Add(fileInData))
                                 {
-                                    vpcFiles.Add(fileInData);
                                     ProgressBarMax++;
                                 }
 
@@ -98,8 +99,13 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     //Update settings json
                     mod.modSettings.Load(mod.fullPath);
+                    var wasCompressed = mod.modSettings.isCompressed;
                     mod.modSettings.isCompressed = false;
-                    mod.modSettings.Save();
+                    if (!mod.modSettings.TrySave())
+                    {
+                        mod.modSettings.isCompressed = wasCompressed;
+                        throw new IOException("Could not save the mod compression settings.");
+                    }
 
                     CompleteTaskSuccess();
                     ProgressCurrent = ProgressBarMax;

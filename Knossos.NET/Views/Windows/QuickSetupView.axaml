@@ -53,10 +53,11 @@
                             <ComboBoxItem Tag="2">Forced On</ComboBoxItem>
                             <ComboBoxItem Tag="3">Automatic</ComboBoxItem>
                         </ComboBox>
-                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Disabled:</Run> Mod compression is unavailable.</TextBlock>
-                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Manual:</Run> Mods are not compressed during installation. To compress an installed mod, open Local Files in Mod Properties.</TextBlock>
-                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Automatic:</Run> Mods are compressed during installation only when they meet the minimum FSO build requirements for mod compression.</TextBlock>
-                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Forced On:</Run> All non-developer mods are compressed during installation.</TextBlock>
+                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Disabled</Run> skips compression on download.</TextBlock>
+                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Manual</Run> lets you choose compression. The DLC download switch starts off.</TextBlock>
+                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Automatic</Run> checks the minimum FSO build requirements for mods. The DLC download switch starts on.</TextBlock>
+                        <TextBlock TextWrapping="Wrap"><Run FontWeight="Bold">Forced On</Run> compresses DLC downloads and non-developer mods during installation.</TextBlock>
+                        <TextBlock TextWrapping="Wrap">You can compress or decompress an installed DLC from its Info panel in any mode.</TextBlock>
                         <TextBlock TextWrapping="Wrap">You can change this option at any time in "Settings" under the "KnossosNET Settings" section.</TextBlock>
                         <Button Command="{Binding ClickSettingsButton}" Classes="accent">Show me where</Button>
                     </StackPanel>
