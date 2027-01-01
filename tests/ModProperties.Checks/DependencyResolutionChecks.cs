@@ -4,7 +4,6 @@ using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.ViewModels.Templates.Mods;
-using System.Collections;
 using System.Reflection;
 using Knet = Knossos.NET.Knossos;
 
@@ -90,18 +89,11 @@ static partial class Program
             shared.Packages.Where(p => p.IsRequired).Select(p => p.Name).ToHashSet().SetEquals(new[] { "core", "textures", "voices" }) &&
             shared.Dependencies.Single().Node.Mod.id == "audio", "diamond dependencies choose one release that contains all requested packages");
 
-        var graphType = typeof(Mod).Assembly.GetType("Knossos.NET.Classes.Mods.InstalledDependencyGraph")!;
-        var resolveInstalled = graphType.GetMethod("Resolve")!;
         List<Mod> InstalledMods(string id) => catalog.Available.Where(mod => mod.id == id).ToList();
         List<FsoBuild> InstalledBuilds(string id) => [];
-        var installed = (IDictionary?)resolveInstalled.Invoke(null,
-            [campaign, false, (Func<string, List<Mod>>)InstalledMods, (Func<string, List<FsoBuild>>)InstalledBuilds]);
-        Mod? SelectedMod(string id)
-        {
-            var entry = installed?[id];
-            return entry?.GetType().GetProperty("Mod")!.GetValue(entry) as Mod;
-        }
-        Check(SelectedMod("shared")?.version == shared.Mod.version && SelectedMod("audio") == audio,
+        var installed = InstalledDependencyGraph.Resolve(campaign, false, InstalledMods, InstalledBuilds);
+        Check(installed?.GetValueOrDefault("shared")?.Mod?.version == shared.Mod.version &&
+            installed?.GetValueOrDefault("audio")?.Mod == audio,
             "installed resolution picks the same compatible release and follows its packages");
 
         var releaseRoot = Make("releases", "1.0.0", Pkg("core", "required", VersionRequirement("choice", null)));
