@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Knossos.NET.ViewModels.LibraryTransfer;
 using Knossos.NET.Classes.ModEditor;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
@@ -40,6 +41,10 @@ namespace Knossos.NET.ViewModels
         public string SearchPlaceholder => $"Search {owner.DlcDisplayName} by name or tag";
         public string InstallPrompt => $"Install this version of the mod to enable its {owner.DlcDisplayName}.";
         public bool NeedsBaseInstall => target?.installed == false;
+
+        [RelayCommand]
+        private Task ImportDlcs() => target != null && !IsBusy && !owner.Versions.IsApplying
+            ? LibraryTransferWorkflow.ImportAsync(target, () => owner.BackCommand.Execute(null)) : Task.CompletedTask;
         public bool HasNotice => Notice.Length > 0;
         public string EmptyMessage => entries.Length > 0 ? $"No results for {owner.DlcDisplayName} with these filters."
             : Nebula.IsCatalogAvailable ? $"No compatible {owner.DlcDisplayName} for this version." : "The Nebula catalog is unavailable.";
@@ -320,6 +325,9 @@ namespace Knossos.NET.ViewModels
         public bool CanToggle => Installed != null && Target.installed;
         public bool CanDelete => Installed?.devMode == false;
         public bool IsInstalled => Installed != null;
+
+        [RelayCommand]
+        private Task Export() => Installed != null ? LibraryTransferWorkflow.ExportAsync(Installed) : Task.CompletedTask;
         public bool HasUpdate => Release != null && Installed != null && DlcVersionConstraint.CompareVersions(Release.version, Installed.version) > 0;
         public bool CanDownload => Release != null && (Installed == null || HasUpdate);
         public string State => HasUpdate ? "Update available" : !IsInstalled ? "Not installed" : IsEnabled ? "Enabled" : "Disabled";

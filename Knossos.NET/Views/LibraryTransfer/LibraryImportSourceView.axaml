@@ -1,0 +1,41 @@
+<views:KnossosWindow xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Knossos.NET.Views" x:Class="Knossos.NET.Views.LibraryTransfer.LibraryImportSourceView"
+    Classes="Futuristic" Title="Import library content" WindowWidth="470" WindowHeight="440"
+    Background="{DynamicResource FuturisticBackdrop}">
+  <Grid Margin="14" RowDefinitions="*,Auto" RowSpacing="10">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="SourceOptions" Spacing="8">
+        <Button Click="LocalFileClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="48"
+                AutomationProperties.Name="Import from file">
+          <Grid ColumnDefinitions="24,*" ColumnSpacing="10">
+            <PathIcon Data="{StaticResource FuturisticFolderIcon}"/>
+            <TextBlock Grid.Column="1" Text="Import from file" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </Grid>
+        </Button>
+        <Button Click="RemoteFileClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="48"
+                AutomationProperties.Name="Import from remote file">
+          <Grid ColumnDefinitions="24,*" ColumnSpacing="10">
+            <PathIcon Data="{StaticResource FuturisticDownloadIcon}"/>
+            <TextBlock Grid.Column="1" Text="Import from remote file" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </Grid>
+        </Button>
+        <Border x:Name="RemoteOptions" Classes="surface" IsVisible="False" Padding="10">
+          <StackPanel Spacing="8">
+            <TextBox x:Name="RemoteUrl" Classes="editorField" MinHeight="44" PlaceholderText="https://example.net/mod.kne.lz4"
+                     AutomationProperties.Name="Archive URL" KeyDown="RemoteUrlKeyDown"/>
+            <Button Content="Open archive" Classes="accent" Click="OpenRemoteClicked" MinHeight="44"/>
+          </StackPanel>
+        </Border>
+        <Button x:Name="NetworkOption" Click="NetworkClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="48"
+                AutomationProperties.Name="Knossos Network">
+          <Grid ColumnDefinitions="24,*" ColumnSpacing="10">
+            <PathIcon Data="{StaticResource FuturisticNetworkIcon}"/>
+            <TextBlock Grid.Column="1" Text="Knossos Network" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </Grid>
+        </Button>
+        <TextBlock x:Name="SourceError" Foreground="{DynamicResource FuturisticCaution}" TextWrapping="Wrap" IsVisible="False"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Button Grid.Row="1" Content="Cancel" HorizontalAlignment="Right" Click="CancelClicked" MinHeight="44"/>
+  </Grid>
+</views:KnossosWindow>

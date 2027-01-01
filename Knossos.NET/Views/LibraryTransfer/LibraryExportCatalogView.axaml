@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:Knossos.NET.ViewModels.LibraryTransfer" xmlns:main="using:Knossos.NET.ViewModels"
+    x:Class="Knossos.NET.Views.LibraryTransfer.LibraryExportCatalogView" x:DataType="vm:LibraryExportCatalogViewModel"
+    Classes="Futuristic">
+  <Grid RowDefinitions="Auto,*" RowSpacing="8">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBox Classes="editorField" MinHeight="44" Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+               PlaceholderText="Search content" AutomationProperties.Name="Search content"/>
+      <Button Grid.Column="1" Content="Filters" MinHeight="44" AutomationProperties.Name="Filter and select content">
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="Futuristic catalogFlyout">
+            <StackPanel Spacing="6" MinWidth="170" MaxWidth="240">
+              <ComboBox ItemsSource="{Binding Libraries}" SelectedItem="{Binding SelectedLibrary, Mode=TwoWay}"
+                        IsVisible="{Binding ShowLibraryFilter}" HorizontalAlignment="Stretch" MinHeight="44"
+                        AutomationProperties.Name="Filter by library">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="main:LibraryFilterOption">
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Content="Select shown" Command="{Binding SelectShownCommand}" IsEnabled="{Binding HasResults}" MinHeight="44"/>
+              <Button Content="Clear selection" Command="{Binding ClearSelectionCommand}" IsEnabled="{Binding HasSelection}" MinHeight="44"/>
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+    </Grid>
+    <ListBox x:Name="CatalogList" Grid.Row="1" ItemsSource="{Binding Rows}" Background="Transparent" BorderThickness="0" Padding="0"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Available content">
+      <ListBox.ItemContainerTheme>
+        <ControlTheme TargetType="ListBoxItem">
+          <Setter Property="Focusable" Value="False"/>
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="Template">
+            <ControlTemplate>
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch"/>
+            </ControlTemplate>
+          </Setter>
+        </ControlTheme>
+      </ListBox.ItemContainerTheme>
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.DataTemplates>
+        <DataTemplate DataType="vm:ExportCatalogHeading">
+          <TextBlock Text="{Binding Title}" Classes.heading="{Binding IsSection}" FontWeight="SemiBold"
+                     Margin="8,10,8,4" TextWrapping="Wrap"/>
+        </DataTemplate>
+        <DataTemplate DataType="vm:ExportVersion">
+          <Border Classes="surface" Margin="0,0,6,4" Padding="8,2">
+            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" MinHeight="44" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{Binding Title}">
+              <StackPanel Spacing="2">
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Library}" Classes="muted" TextWrapping="Wrap"/>
+              </StackPanel>
+            </CheckBox>
+          </Border>
+        </DataTemplate>
+      </ListBox.DataTemplates>
+    </ListBox>
+    <TextBlock Grid.Row="1" Margin="8" IsVisible="{Binding !HasResults}" Text="No content matches the filters."
+               Classes="muted" TextWrapping="Wrap"/>
+  </Grid>
+</UserControl>

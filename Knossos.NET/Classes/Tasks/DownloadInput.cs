@@ -13,15 +13,19 @@ namespace Knossos.NET.Classes.Tasks
         private int prefixLength;
         private int prefixRead;
 
-        internal async Task<bool> HasXzSignatureAsync()
+        internal static bool IsXzSignature(ReadOnlySpan<byte> bytes) => bytes.StartsWith(XzMagic);
+
+        internal async Task<bool> HasXzSignatureAsync() => IsXzSignature((await PeekPrefixAsync().ConfigureAwait(false)).Span);
+
+        internal async Task<ReadOnlyMemory<byte>> PeekPrefixAsync()
         {
             while (prefixLength < prefix.Length)
             {
                 var count = await readNetwork(prefix.AsMemory(prefixLength), downloadToken).ConfigureAwait(false);
-                if (count == 0) return false;
+                if (count == 0) break;
                 prefixLength += count;
             }
-            return prefix.AsSpan().SequenceEqual(XzMagic);
+            return prefix.AsMemory(0, prefixLength);
         }
 
         public override bool CanRead => true;

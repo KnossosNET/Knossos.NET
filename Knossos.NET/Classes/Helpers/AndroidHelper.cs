@@ -24,11 +24,18 @@ internal sealed record AndroidLibraryVolume(string Path, string Description, str
 
 public static class AndroidHelper
 {
+    private static volatile bool launcherVisible;
+
     public static Func<string, Task>? ShareTextAsyncFunc { get; set; }
     public static Func<string, string, Task>? ShareFileAsyncFunc { get; set; }
     public static Func<string, Task>? OpenUrlAsyncFunc { get; set; }
     public static Func<string, Task>? InstallApkAsyncFunc { get; set; }
     public static Action<bool>? UpdateTaskActivity { get; set; }
+    public static bool LauncherVisible
+    {
+        get => launcherVisible;
+        set => launcherVisible = value;
+    }
 
     /// <summary>
     /// Open URL on external android web browser

@@ -41,6 +41,7 @@
         <TextBlock Text="{Binding VersionLabel}" Classes="muted" TextWrapping="Wrap"/>
         <TextBlock Text="{Binding InstallPrompt}" Classes="muted"
                    IsVisible="{Binding NeedsBaseInstall}" TextWrapping="Wrap"/>
+        <Button Content="Import DLCs" Command="{Binding ImportDlcsCommand}" HorizontalAlignment="Left"/>
       </StackPanel>
       <StackPanel Spacing="6">
         <TextBox x:Name="DlcSearch" Text="{Binding Search, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}"
@@ -82,6 +83,7 @@
                   <DockPanel Grid.Column="1">
                     <WrapPanel Classes="dlcActions">
                       <Button Content="Info" Command="{Binding InfoCommand}" Margin="0,0,6,3"/>
+                      <Button Content="Export" Command="{Binding ExportCommand}" IsVisible="{Binding IsInstalled}" Margin="0,0,6,3"/>
                       <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}"
                               IsVisible="{Binding CanDownload}" Margin="0,0,6,3"/>
                       <Button Content="{Binding ToggleLabel}" Command="{Binding ToggleCommand}"

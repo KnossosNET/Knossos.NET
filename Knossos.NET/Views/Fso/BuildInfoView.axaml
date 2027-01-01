@@ -10,6 +10,7 @@
     <StackPanel Margin="16" Spacing="12">
       <TextBlock Classes="heading" Text="{Binding Title}"/>
       <TextBlock Classes="muted" Text="{Binding Platforms}" TextWrapping="Wrap"/>
+      <Button Content="Export build" Command="{Binding ExportCommand}" IsVisible="{Binding CanExport}"/>
       <Border Classes="surface" Height="176" IsVisible="{Binding HasBanner}" ClipToBounds="True">
         <controls:AnimatedImage Path="{Binding Banner}" Stretch="UniformToFill"/>
       </Border>

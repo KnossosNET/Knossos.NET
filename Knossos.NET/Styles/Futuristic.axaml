@@ -35,6 +35,8 @@
     <StreamGeometry x:Key="FuturisticTuneIcon">M3,5H9V2H12V5H21V7H12V10H9V7H3Z M3,12H15V9H18V12H21V14H18V17H15V14H3Z M3,19H7V16H10V19H21V21H10V24H7V21H3Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticPlayIcon">M7,3L21,12L7,21Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticFolderIcon">M2,5H10L12,7H22V20H2Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticDownloadIcon">M10,2H14V10H19L12,17L5,10H10Z M3,17H6V20H18V17H21V23H3Z</StreamGeometry>
+    <StreamGeometry x:Key="FuturisticNetworkIcon">M8,2H16V8H13V12H20V16H23V22H15V16H18V14H6V16H9V22H1V16H4V12H11V8H8Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticBackIcon">M20,11V13H6L12,19L10.5,20.5L2,12L10.5,3.5L12,5L6,11Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticToolIcon">M22,5L18,9L15,6L19,2A7,7 0 0 0 10,11L2,19L5,22L13,14A7,7 0 0 0 22,5Z</StreamGeometry>
     <StreamGeometry x:Key="FuturisticBugIcon">M8,2L10,5H14L16,2L18,3L16,6L18,8H22V10H18V13H22V15H18V17H22V19H17A6,6 0 0 1 7,19H2V17H6V15H2V13H6V10H2V8H6L8,6L6,3Z M9,10H11V12H9Z M13,10H15V12H13Z</StreamGeometry>

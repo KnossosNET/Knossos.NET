@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Helpers;
+using Knossos.NET.Classes.LibraryTransfer;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
@@ -37,6 +38,7 @@ namespace Knossos.NET
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
+                desktop.Exit += (_, _) => LibraryNetworkHost.Configure(false, false);
                 trayMode = Environment.GetCommandLineArgs().FirstOrDefault(x => x.ToLower() == "-traymode") != null;
                 if (trayMode)
                 {

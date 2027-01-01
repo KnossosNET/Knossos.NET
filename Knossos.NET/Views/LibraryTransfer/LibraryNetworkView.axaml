@@ -1,0 +1,64 @@
+<views:KnossosWindow xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Knossos.NET.Views" xmlns:local="using:Knossos.NET.Views.LibraryTransfer"
+    xmlns:vm="using:Knossos.NET.ViewModels.LibraryTransfer" xmlns:network="using:Knossos.NET.Classes.LibraryTransfer"
+    x:Class="Knossos.NET.Views.LibraryTransfer.LibraryNetworkView" x:DataType="vm:LibraryNetworkViewModel"
+    Title="Knossos Network" WindowWidth="680" WindowHeight="620" Classes="Futuristic"
+    Background="{DynamicResource FuturisticBackdrop}">
+  <Grid Margin="14" RowDefinitions="*,Auto" RowSpacing="8">
+    <ScrollViewer IsVisible="{Binding !HasCatalog}" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="10">
+        <Border Classes="surface" Padding="10">
+          <StackPanel Spacing="8">
+            <Button Content="Find nearby hosts" Command="{Binding FindHostsCommand}" MinHeight="44"/>
+            <TextBlock Text="{Binding DiscoveryStatus}" Classes="muted" TextWrapping="Wrap"/>
+            <ComboBox ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}" HorizontalAlignment="Stretch"
+                      PlaceholderText="Nearby hosts" MinHeight="44" AutomationProperties.Name="Nearby hosts">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="network:LibraryNetworkPeer"><TextBlock Text="{Binding Name}" TextWrapping="Wrap"/></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+        </Border>
+        <TextBox Classes="editorField" Text="{Binding Address}" PlaceholderText="Host IP address" MinHeight="44" AutomationProperties.Name="Host IP address"/>
+        <TextBox Classes="editorField" Text="{Binding Pin}" PlaceholderText="PIN (if required)" PasswordChar="•" MaxLength="4"
+                 MinHeight="44" AutomationProperties.Name="Host PIN"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid IsVisible="{Binding HasCatalog}" RowDefinitions="Auto,*" RowSpacing="4">
+      <TextBlock Text="{Binding CatalogStatus}" IsVisible="{Binding CatalogStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Classes="muted" TextWrapping="Wrap"/>
+      <TabControl Grid.Row="1" Classes="tabs">
+        <TabItem Header="Content">
+          <local:LibraryExportCatalogView DataContext="{Binding Catalog}" Margin="0,8,0,0"/>
+        </TabItem>
+        <TabItem Header="Transfer options">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="8">
+              <CheckBox IsChecked="{Binding UseLz4, Mode=TwoWay}" MinHeight="44" Content="Compress transfer with LZ4"/>
+              <CheckBox IsChecked="{Binding Dependencies}" IsVisible="{Binding CanIncludeModOptions}" MinHeight="44">
+                <TextBlock Text="Include installed mod dependencies" TextWrapping="Wrap"/>
+              </CheckBox>
+              <CheckBox IsChecked="{Binding Engines}" IsVisible="{Binding CanIncludeModOptions}" MinHeight="44">
+                <TextBlock Text="Include required engine builds" TextWrapping="Wrap"/>
+              </CheckBox>
+              <CheckBox IsChecked="{Binding Dlcs}" IsVisible="{Binding CanIncludeModOptions}" MinHeight="44" Content="Include enabled DLCs"/>
+              <CheckBox IsChecked="{Binding Settings}" MinHeight="44" Content="Include mod settings"/>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+    </Grid>
+    <StackPanel Grid.Row="1" Spacing="8">
+      <ProgressBar IsVisible="{Binding IsConnecting}" IsIndeterminate="True"/>
+      <TextBlock Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 TextWrapping="Wrap" Foreground="{DynamicResource FuturisticCaution}"/>
+      <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+        <TextBlock Text="{Binding SelectionSummary}" IsVisible="{Binding CanContinue}" Classes="muted" VerticalAlignment="Center"/>
+        <Button Content="Back" AutomationProperties.Name="Change host" IsVisible="{Binding HasCatalog}" Command="{Binding ChangeHostCommand}" MinHeight="44"/>
+        <Button Content="Cancel" Click="CancelClicked" MinHeight="44"/>
+        <Button Content="Connect" Classes="accent" IsVisible="{Binding !HasCatalog}" Command="{Binding ConnectCommand}" MinHeight="44"/>
+        <Button Content="Continue" Classes="accent" IsVisible="{Binding HasCatalog}" IsEnabled="{Binding CanContinue}" Click="ContinueClicked" MinHeight="44"/>
+      </WrapPanel>
+    </StackPanel>
+  </Grid>
+</views:KnossosWindow>

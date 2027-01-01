@@ -1,0 +1,69 @@
+<views:KnossosWindow xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Knossos.NET.Views" xmlns:vm="using:Knossos.NET.ViewModels.LibraryTransfer"
+    x:Class="Knossos.NET.Views.LibraryTransfer.LibraryImportView" x:DataType="vm:LibraryImportViewModel"
+    Classes="Futuristic" Title="Import library content" WindowWidth="690" WindowHeight="650"
+    Background="{DynamicResource FuturisticBackdrop}">
+  <Grid Margin="14" RowDefinitions="*,Auto" RowSpacing="12">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12">
+        <StackPanel IsVisible="{Binding IsLoading}" Spacing="8">
+          <TextBlock Text="Reading archive contents…"/>
+          <ProgressBar IsIndeterminate="True"/>
+        </StackPanel>
+        <Border Classes="surface" Padding="10" IsVisible="{Binding !IsLoading}">
+          <StackPanel Spacing="4">
+            <CheckBox Content="Import all available items" IsChecked="{Binding ImportAll, Mode=TwoWay}"/>
+            <CheckBox IsChecked="{Binding Compress, Mode=TwoWay}">
+              <TextBlock Text="Compress imported mods and DLCs with LZ41" TextWrapping="Wrap"/>
+            </CheckBox>
+            <StackPanel IsVisible="{Binding ShowLibrary}" Spacing="4">
+              <TextBlock Text="Library for all items" Classes="muted"/>
+              <ComboBox ItemsSource="{Binding Libraries}" SelectedItem="{Binding AllLibraries, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch" AutomationProperties.Name="Library for all items">
+                <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <ItemsControl ItemsSource="{Binding Errors}">
+          <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="#FFC78A" TextWrapping="Wrap"/></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Groups}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ImportArchiveGroup">
+              <StackPanel Spacing="8" Margin="0,0,0,12">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding Items}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ImportArchiveItem">
+                      <Border Classes="surface" Padding="10" Margin="0,0,0,6">
+                        <StackPanel Spacing="4">
+                          <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding Available}">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                          </CheckBox>
+                          <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding RelatedTo}" IsVisible="{Binding HasRelationships}" Classes="muted" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}" Foreground="#FFC78A" TextWrapping="Wrap"/>
+                          <CheckBox Content="Import mod settings" IsVisible="{Binding HasSettings}" IsEnabled="{Binding Selected}"
+                                    IsChecked="{Binding ImportSettings, Mode=TwoWay}"/>
+                          <ComboBox IsVisible="{Binding ShowLibrary}" IsEnabled="{Binding Selected}" ItemsSource="{Binding Libraries}"
+                                    SelectedItem="{Binding Library, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Destination library">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></ComboBox.ItemTemplate>
+                          </ComboBox>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+    <WrapPanel Grid.Row="1" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="4">
+      <Button Content="Cancel" Click="CancelClicked"/>
+      <Button Content="Import" Classes="accent" IsEnabled="{Binding CanImport}" Click="ImportClicked"/>
+    </WrapPanel>
+  </Grid>
+</views:KnossosWindow>

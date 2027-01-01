@@ -76,8 +76,8 @@ namespace IonKiwi.lz4 {
 
 		internal const int LZ4_STREAMDECODE_MINSIZE = 32;
 
-		private const int LZ4HC_CLEVEL_DEFAULT = 9;
-		private const int LZ4HC_CLEVEL_MAX = 12;
+		internal const int LZ4HC_CLEVEL_DEFAULT = 9;
+		internal const int LZ4HC_CLEVEL_MAX = 12;
 		internal const int LZ4_STREAMHC_MINSIZE = 262200;
 
 		private const int LZ4HC_HASH_LOG = 15;
@@ -186,11 +186,11 @@ namespace IonKiwi.lz4 {
 			return AllocWrapper.Alloc<XXH32_state>(false, out disposable);
 		}
 
-		internal static unsafe LZ4_streamHC* LZ4_createStreamHC(out IDisposable disposable) {
+		internal static unsafe LZ4_streamHC* LZ4_createStreamHC(int compressionLevel, out IDisposable disposable) {
 
 			var lz4s = AllocWrapper.Alloc<LZ4_streamHC>(true, out disposable);
 			if (lz4s == null) return null;
-			LZ4_setCompressionLevel(lz4s, LZ4HC_CLEVEL_DEFAULT);
+			LZ4_setCompressionLevel(lz4s, compressionLevel);
 			return lz4s;
 		}
 

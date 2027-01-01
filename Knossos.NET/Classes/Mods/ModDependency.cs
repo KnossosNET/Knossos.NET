@@ -22,11 +22,13 @@ namespace Knossos.NET.Classes.Mods
         [JsonIgnore]
         public ModDependency? originalDependency;
 
-        public Mod? SelectMod()
+        public Mod? SelectMod() => SelectMod(null);
+
+        internal Mod? SelectMod(IEnumerable<Mod>? installed)
         {
             if (id == "FSO") return null;
 
-            var candidates = MatchingMods(Knossos.GetInstalledModList(id)).ToList();
+            var candidates = MatchingMods(installed ?? Knossos.GetInstalledModList(id)).ToList();
             // A lower installed version may already have every required package. Return the
             // newest version as a repair candidate when none of them has all the packages.
             return candidates.FirstOrDefault(HasRequiredPackages) ?? candidates.FirstOrDefault();
