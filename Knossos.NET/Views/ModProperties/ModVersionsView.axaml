@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:Knossos.NET.ViewModels" xmlns:views="using:Knossos.NET.Views"
-    x:Class="Knossos.NET.Views.ModVersionsView" x:DataType="vm:ModVersionsViewModel">
+    x:Class="Knossos.NET.Views.ModVersionsView" x:DataType="vm:ModVersionsViewModel" Classes="Futuristic">
   <UserControl.Styles>
     <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style Selector="TreeViewItem" x:DataType="vm:ModPackageTreeItem">
@@ -10,7 +10,14 @@
       <Setter Property="Padding" Value="0"/>
       <Setter Property="MinHeight" Value="32"/>
     </Style>
-    <Style Selector="CheckBox"><Setter Property="MinHeight" Value="40"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style Selector="WrapPanel.installOptions > CheckBox">
+      <Setter Property="MinHeight" Value="44"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <!-- The Fluent template aligns the indicator group at the top of the checkbox. -->
+    <Style Selector="WrapPanel.installOptions > CheckBox /template/ Grid#RootGrid > Grid">
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
     <Style Selector="TextBlock.packageName"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style Selector="TextBlock.installedSizePartial"><Setter Property="Foreground" Value="#FFD477"/></Style>
     <Style Selector="TextBlock.installedSizeUnknown"><Setter Property="Foreground" Value="#FF8A8A"/></Style>
@@ -112,12 +119,15 @@
       </Grid>
       <StackPanel Grid.Row="2" Spacing="8">
         <views:ModOperationProgressView IsVisible="{Binding IsApplying}"/>
-        <WrapPanel x:Name="OptionsPanel">
+        <WrapPanel x:Name="OptionsPanel" Classes="installOptions">
           <Button Classes="play" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" Margin="0,0,10,8"/>
           <Button Classes="danger" Content="Cancel" Command="{Binding CancelOperationCommand}" IsVisible="{Binding IsApplying}" Margin="0,0,10,8"/>
           <Button Classes="danger" Content="Delete version" Command="{Binding DeleteCommand}" IsVisible="{Binding IsInstalled}" Margin="0,0,10,8"/>
           <Button IsVisible="{Binding !IsEngine}" Classes="accent" Content="✓ Verify &amp; Repair" Command="{Binding VerifyCommand}" Margin="0,0,16,8"/>
           <CheckBox IsVisible="{Binding ShowRemoveOldVersions}" IsChecked="{Binding RemoveOldVersions}" IsEnabled="{Binding CanEdit}" Margin="0,0,16,8"><TextBlock Text="Remove older versions after install" TextWrapping="Wrap"/></CheckBox>
+          <CheckBox x:Name="CopySettingsOption" IsVisible="{Binding ShowCopySettings}" IsChecked="{Binding CopySettings}" IsEnabled="{Binding CanEdit}" Margin="0,0,16,8">
+            <TextBlock Text="{Binding CopySettingsLabel}" TextWrapping="Wrap"/>
+          </CheckBox>
           <CheckBox IsVisible="{Binding CanCleanReinstall}" IsChecked="{Binding CleanReinstall}" IsEnabled="{Binding CanEdit}" Margin="0,0,16,8"><TextBlock Text="Reinstall current version (clean)" TextWrapping="Wrap"/></CheckBox>
           <CheckBox IsVisible="{Binding ShowDeveloper}" IsChecked="{Binding Developer}" IsEnabled="{Binding CanChooseDeveloper}" Margin="0,0,16,8"><TextBlock Text="Install in developer mode" TextWrapping="Wrap"/></CheckBox>
           <CheckBox IsVisible="{Binding ShowCompression}" IsChecked="{Binding Compress}" IsEnabled="{Binding CanCompress}" Margin="0,0,0,8"><TextBlock Text="Compress on install" TextWrapping="Wrap"/></CheckBox>

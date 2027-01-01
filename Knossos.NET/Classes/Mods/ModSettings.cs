@@ -149,6 +149,12 @@ namespace Knossos.NET.Classes.Mods
         /// </summary>
         private readonly object writeLock = new();
 
+        internal ModSettings Copy()
+        {
+            lock (writeLock)
+                return JsonSerializer.Deserialize<ModSettings>(JsonSerializer.SerializeToUtf8Bytes(this))!;
+        }
+
         internal bool TrySetEnabledDlc(string id, string? version)
         {
             lock (writeLock)

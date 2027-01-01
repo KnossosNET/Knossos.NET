@@ -813,14 +813,30 @@ static partial class Program
         var view = new ModPropertiesView { DataContext = model };
         var window = new Window { Content = view, Width = 1600, Height = 960 };
         window.Show(); Pump();
+        Knossos.NET.Knossos.globalSettings.modCompression = CompressionSettings.Manual;
         model.Versions.SelectedVersion = model.Versions.Versions.First(v => v.Mod.version == "2.0.0"); Pump(model.Versions.CurrentLoad);
         model.Versions.Developer = false; Pump(model.Versions.CurrentLoad);
         Check(model.Versions.IsPrivate && model.Versions.VisibilityLabel.Contains("Private"), "private version is identified explicitly");
         var page = view.GetVisualDescendants().OfType<ModVersionsView>().Single();
+        bool OptionsAligned()
+        {
+            var options = page.FindControl<WrapPanel>("OptionsPanel")!;
+            var checkboxes = options.Children.OfType<CheckBox>().Where(option => option.IsEffectivelyVisible).ToArray();
+            return checkboxes.Length == 4 && checkboxes.All(option =>
+            {
+                var label = (TextBlock)option.Content!;
+                var indicator = option.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "NormalRectangle");
+                var labelCenter = label.TranslatePoint(new Point(0, label.Bounds.Height / 2), option)!.Value.Y;
+                var indicatorCenter = indicator.TranslatePoint(new Point(0, indicator.Bounds.Height / 2), option)!.Value.Y;
+                return option.Bounds.Height >= 44 && Math.Abs(labelCenter - indicatorCenter) <= 1;
+            });
+        }
+        Check(OptionsAligned(), "desktop installation checkbox indicators align with their labels");
         window.CaptureRenderedFrame()!.Save(Path.Combine(output, "versions-desktop.png"), PngBitmapEncoderOptions.Default);
         Check(Grid.GetColumn(page.FindControl<Border>("DependencyPanel")!) == 1, "desktop layout places dependency panel beside mod packages");
         Check(page.FindControl<Grid>("PackagePanels")!.Bounds.Height > 400, "package lists use the available window height");
         window.Width = 390; window.Height = 844; Pump();
+        Check(OptionsAligned(), "installation checkbox indicators stay aligned when the toolbar wraps at phone width");
         window.CaptureRenderedFrame()!.Save(Path.Combine(output, "versions-mobile.png"), PngBitmapEncoderOptions.Default);
         Check(Grid.GetRow(page.FindControl<Border>("DependencyPanel")!) == 1, "phone layout stacks dependency panel below mod packages");
         Check(page.FindControl<Grid>("PageLayout")!.Bounds.Width <= page.Bounds.Width, "phone content stays inside available width");
@@ -834,6 +850,7 @@ static partial class Program
         model.ConfirmModalCommand.Execute(null); Pump(confirm2);
         Check(confirm2.Result && !model.IsModalOpen, "accepting the internal confirmation completes the pending operation");
         window.Close();
+        Knossos.NET.Knossos.globalSettings.modCompression = CompressionSettings.Always;
         using var remote = new ModPropertiesViewModel(first, catalog: catalog);
         remote.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.Options);
         Check(!remote.CanConfigure && !remote.CanChangeInformationVersion && remote.IsInformationSelected, "uninstalled information cannot change versions or open settings");

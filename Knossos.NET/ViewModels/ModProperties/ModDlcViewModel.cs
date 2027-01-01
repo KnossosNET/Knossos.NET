@@ -99,7 +99,7 @@ namespace Knossos.NET.ViewModels
                 .Where(dlc => !blockedVersions.Contains((dlc.id, dlc.version)))
                 .ToLookup(dlc => dlc.id, StringComparer.Ordinal);
 
-            entries = onlineById.Select(group => group.Key).Union(localById.Select(group => group.Key))
+            var compatible = onlineById.Select(group => group.Key).Union(localById.Select(group => group.Key))
                 .Select(id =>
                 {
                     var newestOnline = onlineById[id].MaxBy(dlc => dlc.version, VersionOrder);
@@ -108,8 +108,12 @@ namespace Knossos.NET.ViewModels
                     var active = local.FirstOrDefault(dlc => dlc.version == enabledVersion);
                     return new ModDlcItem(this, target, newestOnline, active ?? local.MaxBy(dlc => dlc.version, VersionOrder),
                         active != null, viewLifetime.Token);
-                })
-                .OrderBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
+                });
+            var incompatible = DeveloperDlc.GetIncompatibleSelectedDlcs(target, inventory)
+                .Select(dlc => new ModDlcItem(this, target, null, dlc, false, viewLifetime.Token, incompatible: true));
+            entries = compatible.Concat(incompatible)
+                .OrderByDescending(row => row.IsIncompatible)
+                .ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(row => row.Id, StringComparer.Ordinal)
                 .ToArray();
             ApplyFilters();
@@ -134,12 +138,16 @@ namespace Knossos.NET.ViewModels
 
         internal void Toggle(ModDlcItem row)
         {
-            if (target != row.Target || IsBusy || owner.Versions.IsApplying || !row.CanToggle ||
-                Knossos.GetInstalledDlc(row.Id, row.Installed!.version) != row.Installed ||
-                !DeveloperDlc.IsInstalledFor(row.Installed, row.Target)) return;
+            if (target != row.Target || IsBusy || owner.Versions.IsApplying || !row.CanToggle || row.Installed is not { } installed)
+                return;
+
+            var disable = row.IsEnabled || row.IsIncompatible;
+            if (disable ? row.Target.modSettings.EnabledDlcs?.GetValueOrDefault(row.Id) != installed.version
+                : Knossos.GetInstalledDlc(row.Id, installed.version) != installed || !DeveloperDlc.IsInstalledFor(installed, row.Target))
+                return;
 
             Notice = string.Empty;
-            if (SaveSelection(row.Target, row.Id, row.IsEnabled ? null : row.Installed.version) && row.IsEnabled)
+            if (SaveSelection(row.Target, row.Id, disable ? null : installed.version) && disable)
                 TouchProfiles.ResetDlcChoice(row.Target, row.Id);
             Refresh();
         }
@@ -365,6 +373,7 @@ namespace Knossos.NET.ViewModels
         public string InstalledVersion => Installed == null ? string.Empty : "Installed " + Installed.version;
         public bool ShowInstalledVersion => Installed != null && Version != Installed.version;
         public bool IsEnabled { get; }
+        public bool IsIncompatible { get; }
         public bool CanToggle => Installed != null && Target.installed;
         public bool CanDelete => Installed?.devMode == false;
         public bool IsInstalled => Installed != null;
@@ -379,12 +388,12 @@ namespace Knossos.NET.ViewModels
         private bool CanChangeCompression => IsCompressed.HasValue;
         public string CompressionLabel => (IsCompressed == true ? "Decompress" : "Compress") +
             (ShowInstalledVersion ? " " + Installed!.version : string.Empty);
-        public string State => HasUpdate ? "Update available" : !IsInstalled ? "Not installed" : IsEnabled ? "Enabled" : "Disabled";
+        public string State => IsIncompatible ? "Incompatible" : HasUpdate ? "Update available" : !IsInstalled ? "Not installed" : IsEnabled ? "Enabled" : "Disabled";
         public string DownloadLabel => HasUpdate ? "Update" : "Download";
-        public string ToggleLabel => IsEnabled ? "Disable" : "Enable";
+        public string ToggleLabel => IsEnabled || IsIncompatible ? "Disable" : "Enable";
         public ObservableCollection<ModMediaItemViewModel> Media { get; } = new();
 
-        internal ModDlcItem(ModDlcViewModel page, Mod target, Mod? release, Mod? installed, bool enabled, CancellationToken token)
+        internal ModDlcItem(ModDlcViewModel page, Mod target, Mod? release, Mod? installed, bool enabled, CancellationToken token, bool incompatible = false)
         {
             this.page = page;
             this.token = token;
@@ -392,6 +401,7 @@ namespace Knossos.NET.ViewModels
             Release = release;
             Installed = installed;
             IsEnabled = enabled;
+            IsIncompatible = incompatible;
             CompressDownload = Knossos.globalSettings.modCompression == CompressionSettings.ModSupport;
             IsCompressed = installed?.modSettings.isCompressed == true ? true : null;
             Tags = ModTags.ParseTags((release ?? installed!).tags).ToArray();

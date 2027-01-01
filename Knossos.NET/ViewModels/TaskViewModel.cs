@@ -305,7 +305,8 @@ namespace Knossos.NET.ViewModels
         public async Task<bool> InstallModAsync(Mod mod, List<ModPackage>? reinstallPkgs = null, bool? manualCompress = null,
             bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false,
             Action<string>? reportError = null, bool addOnly = false, ModInstallOperation? operation = null,
-            IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null, string? libraryPath = null)
+            IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? removePackages = null,
+            string? libraryPath = null, Mod? settingsSource = null)
         {
             try
             {
@@ -342,7 +343,7 @@ namespace Knossos.NET.ViewModels
                     task.InstallMod(mod, cancellation, reinstallPkgs, manualCompress,
                         cleanupOldVersions, cleanInstall, allowHardlinks, reinstallCurrentVersion, reportError,
                         preserveExisting: preserveExisting, packageActivation: packageActivation,
-                        authorizedRemovals: authorizedRemovals, libraryPath: libraryPath),
+                        authorizedRemovals: authorizedRemovals, libraryPath: libraryPath, settingsSource: settingsSource),
                     result => result, false, operation, install: (mod.id, mod.version), showModInstallStatus: !isDlc);
             }
             catch (Exception error)

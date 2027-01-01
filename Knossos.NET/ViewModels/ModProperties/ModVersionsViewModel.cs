@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Knossos.NET.Classes.Helpers;
 using Knossos.NET.Classes.ModProperties;
 using Knossos.NET.Classes.Mods;
 using Knossos.NET.Classes.Settings;
@@ -40,6 +41,7 @@ namespace Knossos.NET.ViewModels
         [ObservableProperty] private bool compress;
         [ObservableProperty] private bool cleanReinstall;
         [ObservableProperty] private bool removeOldVersions = true;
+        [ObservableProperty] private bool copySettings = true;
         [ObservableProperty] private string error = string.Empty;
         [ObservableProperty] private string status = string.Empty;
         [ObservableProperty] private string downloadSize = "—";
@@ -72,6 +74,8 @@ namespace Knossos.NET.ViewModels
         public bool CanCompress => !IsEngine && !Developer && !IsInstalled && !IsApplying;
         public bool CanCleanReinstall => !IsEngine && IsInstalled && !Developer;
         public bool ShowRemoveOldVersions => !IsEngine && !IsInstalled && hasOtherVersions;
+        public bool ShowCopySettings => SettingsSource != null;
+        public string CopySettingsLabel => SettingsSource is { } source ? $"Copy settings from version {source.version}" : string.Empty;
         public bool CanEdit => !IsLoading && !IsApplying && !owner.IsSubmitting;
         public bool ShowInstallationLibrary => Root != null && !IsEngine && !IsInstalled;
         public bool CanApply => CanEdit && !IsUpdatingDependencies && Root != null && Error.Length == 0 && (CleanReinstall || plan.Any(n => n.HasChanges));
@@ -80,6 +84,19 @@ namespace Knossos.NET.ViewModels
         public string PackageHint => IsEngine ? "FSO packages are selected automatically for your operating system and processor. Development builds are managed in Develop." : Developer && IsInstalled ? "Uncheck optional packages to deactivate them. Their files are kept." :
             Developer ? "Developer mode installs all packages of this mod." : IsInstalled ? "Uncheck installed packages to remove their files." : "Required packages are locked; recommended packages are selected by default.";
         public Task CurrentLoad { get; private set; } = Task.CompletedTask;
+
+        private Mod? SettingsSource
+        {
+            get
+            {
+                if (Root is not { Installed: null } root || root.Mod.type is not (ModType.mod or ModType.tc))
+                    return null;
+
+                var installed = planningCache.GetInstalled(catalog, root.Mod.id).Where(mod => mod.type == root.Mod.type);
+                return installed.FirstOrDefault(mod => mod.version == owner.ActiveVersion.version) ??
+                    installed.MaxBy(mod => new SemanticVersion(mod.version));
+            }
+        }
 
         public ModVersionsViewModel(ModPropertiesViewModel owner, bool forceDeveloper = false, ModPackageCatalog? catalog = null)
         {
@@ -328,7 +345,7 @@ namespace Knossos.NET.ViewModels
             foreach (var property in new[] { nameof(ReleaseDate), nameof(IsEngine), nameof(ShowVerifyHint), nameof(ShowCompression), nameof(IsInstalled), nameof(IsPrivate), nameof(VisibilityLabel), nameof(VisibilityColor), nameof(IsCompressed),
                 nameof(CanDelete), nameof(CanVerify), nameof(VerifyHint), nameof(CanChooseDeveloper), nameof(ShowDeveloper), nameof(CanCompress), nameof(CanCleanReinstall), nameof(ShowRemoveOldVersions),
                 nameof(CanEdit), nameof(CanApply), nameof(ApplyLabel), nameof(PackageSummary), nameof(PackageHint), nameof(HasDependencies),
-                nameof(ShowInstallationLibrary) }) OnPropertyChanged(property);
+                nameof(ShowInstallationLibrary), nameof(ShowCopySettings), nameof(CopySettingsLabel) }) OnPropertyChanged(property);
             ApplyCommand.NotifyCanExecuteChanged();
             VerifyCommand.NotifyCanExecuteChanged();
             DeleteCommand.NotifyCanExecuteChanged();
@@ -404,6 +421,7 @@ namespace Knossos.NET.ViewModels
             }
             if (CleanReinstall && !await owner.ConfirmAsync("Reinstall this version?",
                 "The current version's files will be replaced. Your selected packages will be reinstalled; other versions can still supply verified files. A failed installation restores the current version.", "Reinstall version")) return;
+            var settingsSource = CopySettings ? SettingsSource : null;
             try
             {
                 BeginOperation(plan.Select(n => n.Mod));
@@ -432,7 +450,8 @@ namespace Knossos.NET.ViewModels
                             reinstallCurrentVersion: node == Root && CleanReinstall, reportError: message => owner.ShowMessage("Installation failed", message),
                             addOnly: addOnly, operation: operation, packageActivation: activation,
                             removePackages: addOnly ? Array.Empty<string>() : node.Packages.Where(p => p.Installed && !p.IsSelected).Select(p => p.Name).ToArray(),
-                            libraryPath: node == Root ? installLibrary : null);
+                            libraryPath: node == Root ? installLibrary : null,
+                            settingsSource: node == Root ? settingsSource : null);
                         if (token.IsCancellationRequested) { Status = "Installation cancelled"; return; }
                         if (!success) { Status = "Installation stopped. Review Tasks for details."; return; }
                     }

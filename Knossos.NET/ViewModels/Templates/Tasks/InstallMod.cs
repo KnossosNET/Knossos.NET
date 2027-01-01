@@ -20,7 +20,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 {
     public partial class TaskItemViewModel : ViewModelBase
     {
-        public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool? manualCompress = null, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool preserveExisting = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? authorizedRemovals = null, string? libraryPath = null)
+        public async Task<bool> InstallMod(Mod mod, CancellationTokenSource cancelSource, List<ModPackage>? reinstallPkgs = null, bool? manualCompress = null, bool cleanupOldVersions = false, bool cleanInstall = false, bool allowHardlinks = true, bool reinstallCurrentVersion = false, Action<string>? reportError = null, bool preserveExisting = false, IReadOnlyDictionary<string, bool>? packageActivation = null, IReadOnlyCollection<string>? authorizedRemovals = null, string? libraryPath = null, Mod? settingsSource = null)
         {
             string? modPath = null;
             string? staging = null;
@@ -673,6 +673,25 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
 
                     // Developer DLCs need their loose files extracted before compression.
                     if (compressMod && isDlc) await CompressInstalledFilesAsync();
+
+                    installToken.ThrowIfCancellationRequested();
+                    if (installed == null && !isDlc && settingsSource != null && settingsSource.id == mod.id &&
+                        settingsSource.type == mod.type && settingsSource.version != mod.version)
+                    {
+                        Info = "Copying settings from " + settingsSource.version;
+                        var source = Knossos.GetInstalledMod(settingsSource.id, settingsSource.version) ?? settingsSource;
+                        var enabledDlcs = DeveloperDlc.GetEnabledForLaunch(source);
+                        var settings = source.modSettings.Copy();
+                        settings.isCompressed = mod.modSettings.isCompressed;
+                        settings.EnabledDlcs = enabledDlcs.Length == 0 ? null : enabledDlcs.ToDictionary(dlc => dlc.id, dlc => dlc.version);
+                        settings.SetInitialFilePath(mod.fullPath);
+                        if (!settings.TrySave())
+                            throw new IOException("Could not save the settings copied from version " + source.version + ".");
+                        mod.modSettings = settings;
+
+                        foreach (var dlc in DeveloperDlc.GetIncompatibleSelectedDlcs(mod, enabledDlcs))
+                            Log.Add(Log.LogSeverity.Information, nameof(InstallMod), $"{dlc.id} {dlc.version} is incompatible with {mod.id} {mod.version}.");
+                    }
 
                     if (installToken.IsCancellationRequested) return CancelInstallation();
                     try
