@@ -62,17 +62,24 @@ namespace Knossos.NET.Classes.ModEditor
 
         internal static Mod[] GetEnabledForLaunch(Mod target) => GetEnabledDlcs(target, null);
 
-        internal static Mod[] GetEnabledDlcs(Mod target, IEnumerable<Mod>? installed)
+        internal static Mod[] GetEnabledDlcs(Mod target, IEnumerable<Mod>? installed) =>
+            GetSelectedDlcs(target, installed)
+                .Where(dlc => IsInstalledFor(dlc, target))
+                .GroupBy(dlc => dlc.id, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .OrderBy(dlc => dlc.id, StringComparer.Ordinal)
+                .ToArray();
+
+        internal static IEnumerable<Mod> GetIncompatibleSelectedDlcs(Mod target, IEnumerable<Mod> installed) =>
+            GetSelectedDlcs(target, installed).Where(dlc => dlc.type == ModType.dlc && dlc.installed && !MatchesTarget(dlc, target));
+
+        private static IEnumerable<Mod> GetSelectedDlcs(Mod target, IEnumerable<Mod>? installed)
         {
             if (target.modSettings.EnabledDlcs is not { Count: > 0 } enabled)
                 return Array.Empty<Mod>();
 
             return (installed ?? Knossos.GetInstalledDlcs())
-                .Where(dlc => enabled.TryGetValue(dlc.id, out var version) && version == dlc.version && IsInstalledFor(dlc, target))
-                .GroupBy(dlc => dlc.id, StringComparer.Ordinal)
-                .Select(group => group.First())
-                .OrderBy(dlc => dlc.id, StringComparer.Ordinal)
-                .ToArray();
+                .Where(dlc => enabled.TryGetValue(dlc.id, out var version) && version == dlc.version);
         }
 
         internal static bool MatchesCatalogTarget(Mod dlc, Mod target)

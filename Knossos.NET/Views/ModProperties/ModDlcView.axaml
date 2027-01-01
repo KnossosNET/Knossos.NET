@@ -30,7 +30,7 @@
     <Style Selector="TextBlock.dlcState.enabled">
       <Setter Property="Foreground" Value="#8ADD9D"/>
     </Style>
-    <Style Selector="TextBlock.dlcState.update">
+    <Style Selector="TextBlock.dlcState.update, TextBlock.dlcState.incompatible">
       <Setter Property="Foreground" Value="#FFD477"/>
     </Style>
   </UserControl.Styles>
@@ -102,7 +102,8 @@
                                  TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TagText}"/>
                       <WrapPanel>
                         <TextBlock Text="{Binding State}" Classes="dlcState"
-                                   Classes.update="{Binding HasUpdate}" Classes.enabled="{Binding IsEnabled}" Margin="0,0,12,3"/>
+                                    Classes.update="{Binding HasUpdate}" Classes.enabled="{Binding IsEnabled}"
+                                    Classes.incompatible="{Binding IsIncompatible}" Margin="0,0,12,3"/>
                         <TextBlock Text="{Binding Version}" Margin="0,0,12,3"/>
                         <TextBlock Text="{Binding InstalledVersion}" IsVisible="{Binding ShowInstalledVersion}" Classes="muted" Margin="0,0,12,3"/>
                       </WrapPanel>

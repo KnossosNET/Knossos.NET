@@ -429,6 +429,7 @@ static partial class Program
             Check(page.FindControl<StackPanel>("PageLayout")!.Bounds.Width <= page.Bounds.Width,
                 "the narrow DLC view fits without horizontal scrolling");
             window.Close();
+            DlcSettingsInheritanceChecks(library, target, Target(target.id, "4.11.0", target.parent), project, EnabledFor);
         }
         finally
         {
@@ -441,6 +442,114 @@ static partial class Program
             DeveloperModsViewModel.Instance = previousEditor;
             Knet.globalSettings = previousSettings;
         }
+    }
+
+    private static void DlcSettingsInheritanceChecks(string library, Mod source, Mod otherVersion, Mod restrictedDlc,
+        Func<Mod, Mod[]> enabledForLaunch)
+    {
+        Mod Release(string version)
+        {
+            var mod = Make(source.id, version, Pkg("core", "required"));
+            mod.type = source.type;
+            mod.parent = source.parent;
+            mod.packages[0].files = Array.Empty<ModFile>();
+            return mod;
+        }
+
+        var compatibleDlc = Make("RootDlc", "1.0.0", Pkg("core", "required"));
+        compatibleDlc.type = ModType.dlc;
+        compatibleDlc.parent = source.parent;
+        compatibleDlc.title = "Campaign Pack";
+        compatibleDlc.fullPath = Path.Combine(library, "dlc", "RootDlc-1.0.0");
+        compatibleDlc.installed = true;
+        Directory.CreateDirectory(compatibleDlc.fullPath);
+        Knet.AddMod(compatibleDlc);
+
+        otherVersion.SaveJson();
+        source.SaveJson();
+        source.modSettings.customCmdLine = "-window";
+        source.modSettings.customDependencies = new List<ModDependency> { Dep("FS2", "core") };
+        source.modSettings.customModFlags = new List<string> { "FS2" };
+        source.modSettings.ignoreGlobalCmd = true;
+        source.modSettings.noIngameOptions = true;
+        source.modSettings.EnabledDlcs = new Dictionary<string, string>
+        {
+            [restrictedDlc.id] = restrictedDlc.version,
+            [compatibleDlc.id] = compatibleDlc.version
+        };
+        source.modSettings.Save();
+        otherVersion.modSettings.customCmdLine = "-debug_window";
+        otherVersion.modSettings.Save();
+
+        var upgrade = Release("5.0.0");
+        var withoutCopy = Release("5.1.0");
+        var catalog = new Catalog { UseActualInstalled = true, CanDevelop = false };
+        catalog.Available.AddRange(new[] { otherVersion, source, upgrade, withoutCopy });
+        Knet.globalSettings.modCompression = CompressionSettings.Always;
+        using var properties = new ModPropertiesViewModel(new List<Mod> { otherVersion, source }, 1, null,
+            menuPageEntry: ModPropertiesViewModel.MenuPageEntry.Versions, catalog: catalog);
+        var versions = properties.Versions;
+        Pump(versions.CurrentLoad);
+        var window = new Window { Content = new ModPropertiesView { DataContext = properties }, Width = 1280, Height = 720 };
+        window.Show(); Pump();
+        var versionsPage = ((ModPropertiesView)window.Content).GetVisualDescendants().OfType<ModVersionsView>().Single();
+        var copy = versionsPage.FindControl<CheckBox>("CopySettingsOption")!;
+        Check(!copy.IsEffectivelyVisible, "the settings checkbox is hidden for an installed version");
+        versions.SelectedVersion = versions.Versions.Single(choice => choice.Mod.version == upgrade.version);
+        Pump(versions.CurrentLoad);
+        Check(copy.IsEffectivelyVisible && copy.IsChecked == true && versions.CopySettingsLabel.EndsWith(source.version),
+            "a new version defaults to copying settings from the active installed version");
+        window.Width = 340; Pump();
+        Check(copy.TranslatePoint(default, versionsPage) is { X: >= 0 } position &&
+            position.X + copy.Bounds.Width <= versionsPage.Bounds.Width, "the settings checkbox fits at phone width");
+
+        versions.RemoveOldVersions = false;
+        var blocker = new TaskItemViewModel();
+        var tasks = TaskViewModel.Instance!;
+        tasks.EnqueueTask(blocker);
+        var cancelled = versions.ApplyCommand.ExecuteAsync(null);
+        Pump();
+        versions.CancelOperationCommand.Execute(null);
+        tasks.CompleteQueuedTask(blocker);
+        Pump(cancelled);
+        Check(Knet.GetInstalledMod(upgrade.id, upgrade.version) == null && tasks.IsSafeState(),
+            "cancelling the new version leaves its settings unpublished and releases the queue");
+
+        Pump(versions.ApplyCommand.ExecuteAsync(null));
+        var installed = Knet.GetInstalledMod(upgrade.id, upgrade.version)!;
+        var settings = new ModSettings();
+        settings.Load(installed.fullPath);
+        Check(settings.customCmdLine == "-window" && settings.customDependencies?.Single().packages?.Single() == "core" &&
+            settings.customModFlags?.Single() == "FS2" && settings.ignoreGlobalCmd && settings.noIngameOptions &&
+            settings.isCompressed && !source.modSettings.isCompressed,
+            "the installed settings retain user overrides and record the new version's compression");
+        Check(settings.EnabledDlcs?.Count == 2 && enabledForLaunch(installed).SequenceEqual(new[] { compatibleDlc }),
+            "inherited DLC selections persist, while launch only mounts the compatible DLC");
+
+        properties.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.DLC); Pump();
+        var rows = properties.Dlc.VisibleDlcs;
+        var incompatible = rows.Single(row => row.IsIncompatible);
+        var dlcPage = ((ModPropertiesView)window.Content).GetVisualDescendants().OfType<ModDlcView>().Single();
+        var disable = dlcPage.GetVisualDescendants().OfType<Button>().Single(button => button.Command == incompatible.ToggleCommand);
+        Check(incompatible.Version == restrictedDlc.version && !incompatible.IsEnabled && Equals(disable.Content, "Disable") &&
+            disable.IsEffectivelyVisible && rows.Any(row => row.Title == restrictedDlc.title && !row.IsIncompatible),
+            "the incompatible DLC offers Disable at phone width alongside a compatible alternative");
+        disable.Command!.Execute(disable.CommandParameter); Pump();
+        settings.Load(installed.fullPath);
+        Check(properties.Dlc.VisibleDlcs.All(row => !row.IsIncompatible) && settings.EnabledDlcs?.Count == 1 &&
+            source.modSettings.EnabledDlcs?.Count == 2 && enabledForLaunch(source).Contains(restrictedDlc),
+            "disabling an incompatible DLC removes its row and changes only the new version");
+
+        properties.NavigateCommand.Execute(ModPropertiesViewModel.MenuPageEntry.Versions); Pump();
+        versions.SelectedVersion = versions.Versions.Single(choice => choice.Mod.version == withoutCopy.version);
+        Pump(versions.CurrentLoad);
+        versionsPage = ((ModPropertiesView)window.Content).GetVisualDescendants().OfType<ModVersionsView>().Single();
+        versionsPage.FindControl<CheckBox>("CopySettingsOption")!.IsChecked = false;
+        Pump(versions.ApplyCommand.ExecuteAsync(null));
+        var fresh = Knet.GetInstalledMod(withoutCopy.id, withoutCopy.version)!;
+        Check(fresh.modSettings.IsDefaultConfig() && fresh.modSettings.EnabledDlcs == null && fresh.modSettings.isCompressed,
+            "unchecking the option installs with default settings and the requested compression");
+        window.Close();
     }
 
     private sealed class DlcHttpFactory : IHttpClientFactory
