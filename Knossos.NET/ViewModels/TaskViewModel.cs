@@ -153,6 +153,7 @@ namespace Knossos.NET.ViewModels
                     UpdateBackgroundWork();
                     task.CancelButtonVisible = false;
                     task.CancellationPending = false;
+                    if (task.IsCompleted) task.SummarizeSuccess();
                     RefreshModInstallStatus(task);
                     ActivityChanged?.Invoke();
                 }
@@ -289,13 +290,9 @@ namespace Knossos.NET.ViewModels
                 return null;
             }
 
-            return await RunTaskAsync((modifyPkgs == null ? "Downloading " : "Modifying ") + build, queued: true, async (task, cancellation) =>
-            {
-                var result = await task.InstallBuild(build, cancellation, modJson, modifyPkgs, cleanupOldVersions,
-                    installInDevMode, reportError, libraryPath, selectedPackages);
-                if (result != null) await SummarizeCustomTaskAsync(task);
-                return result;
-            }, result => result != null, null, operation, track: task =>
+            return await RunTaskAsync((modifyPkgs == null ? "Downloading " : "Modifying ") + build, queued: true, (task, cancellation) =>
+                task.InstallBuild(build, cancellation, modJson, modifyPkgs, cleanupOldVersions,
+                    installInDevMode, reportError, libraryPath, selectedPackages), result => result != null, null, operation, track: task =>
             {
                 if (operation != null) sender?.TrackTask(operation, task);
             }, install: (build.id, build.version));
@@ -341,15 +338,12 @@ namespace Knossos.NET.ViewModels
                         mod.packages.Any(requested => requested.name == p.name && !requested.isSelected)).Select(p => p.name).ToArray()
                     : Array.Empty<string>();
 
-                return await RunTaskAsync("Downloading " + mod, queued: true, async (task, cancellation) =>
-                {
-                    var result = await task.InstallMod(mod, cancellation, reinstallPkgs, manualCompress,
+                return await RunTaskAsync("Downloading " + mod, queued: true, (task, cancellation) =>
+                    task.InstallMod(mod, cancellation, reinstallPkgs, manualCompress,
                         cleanupOldVersions, cleanInstall, allowHardlinks, reinstallCurrentVersion, reportError,
                         preserveExisting: preserveExisting, packageActivation: packageActivation,
-                        authorizedRemovals: authorizedRemovals, libraryPath: libraryPath);
-                    if (result) await SummarizeCustomTaskAsync(task);
-                    return result;
-                }, result => result, false, operation, install: (mod.id, mod.version), showModInstallStatus: !isDlc);
+                        authorizedRemovals: authorizedRemovals, libraryPath: libraryPath),
+                    result => result, false, operation, install: (mod.id, mod.version), showModInstallStatus: !isDlc);
             }
             catch (Exception error)
             {
@@ -396,11 +390,9 @@ namespace Knossos.NET.ViewModels
                 if (mod.type == ModType.dlc && Knossos.GetInstalledDlc(mod.id, mod.version) != mod)
                     return task.CompleteTaskFailure("The installed DLC version is no longer available.");
 
-                var result = compress
+                return compress
                     ? await task.CompressMod(mod, cancellation, onlyIfNeeded: onlyIfNeeded)
                     : await task.DecompressMod(mod, cancellation, onlyIfNeeded);
-                if (result) await SummarizeCustomTaskAsync(task);
-                return result;
             }, result => result, false, operation, install: (mod.id, mod.version));
         }
 
@@ -434,15 +426,5 @@ namespace Knossos.NET.ViewModels
         public Task<bool> DownloadTool(Tool tool, Tool? updateFrom) =>
             RunTaskAsync((updateFrom == null ? "Installing " : "Updating ") + tool.name, queued: true,
                 (task, cancellation) => task.InstallTool(tool, updateFrom, cancellation), result => result, false);
-
-        private async Task SummarizeCustomTaskAsync(TaskItemViewModel task)
-        {
-            if (!Knossos.inSingleTCMode) return;
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                TaskList.Remove(task);
-                AddMessageTask("Completed: " + task.Name);
-            });
-        }
     }
 }

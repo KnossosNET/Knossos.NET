@@ -32,13 +32,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         internal bool resumeButtonVisible;
 
         internal bool HasCurrentMirror => ShowDownloadActions && CurrentMirror.Length != 0;
-        internal string Detail => IsQueued ? "In Queue" : Info;
+        internal string Detail => showSuccessSummary ? string.Empty : IsQueued ? "In Queue" : Info;
         internal string InstallStatus => InstallCancellationRequested ? "Cancelling…" : IsQueued ? Detail : "Installing…";
         internal bool CanCancelInstall => !IsFinished && !InstallCancellationRequested;
         private bool InstallCancellationRequested => CancellationPending || IsCancelled || ExecutionCancellation?.IsCancellationRequested == true;
         private enum Outcome { Pending, Completed, Cancelled, Failed }
 
         private Outcome outcome;
+        private bool showSuccessSummary;
         internal bool IsCompleted => outcome == Outcome.Completed;
         internal bool IsCancelled => outcome == Outcome.Cancelled;
         internal bool IsFailed => outcome == Outcome.Failed;
@@ -118,6 +119,14 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
         {
             SetOutcome(Outcome.Completed);
             return true;
+        }
+
+        internal void SummarizeSuccess()
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            showSuccessSummary = true;
+            OnPropertyChanged(nameof(Detail));
+            if (TaskList.Count != 0) TaskList.Clear();
         }
 
         internal bool CompleteTaskCancellation(string message = "")
