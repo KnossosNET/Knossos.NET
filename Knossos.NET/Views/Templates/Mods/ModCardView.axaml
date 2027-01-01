@@ -87,6 +87,10 @@
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="5">
           <TextBlock x:Name="VersionLabel" Classes="muted" FontSize="12" VerticalAlignment="Center"
                      Text="{Binding ModVersion}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+          <Border x:Name="GlobalEngineBadge" Classes="catalogStatusBadge" IsVisible="{Binding UsesGlobalDefaultEngine}"
+                  ToolTip.Tip="{Binding GlobalDefaultEngineHint}" AutomationProperties.Name="{Binding GlobalDefaultEngineHint}">
+            <PathIcon Classes="catalogStatus" Data="{StaticResource FuturisticInfoIcon}" Foreground="{DynamicResource FuturisticAccent}" IsHitTestVisible="False"/>
+          </Border>
           <Border Classes="catalogStatusBadge" IsVisible="{Binding IsCustomConfig}" ToolTip.Tip="Custom launch settings">
             <PathIcon Classes="catalogStatus" Data="{StaticResource FuturisticTuneIcon}" Foreground="{DynamicResource FuturisticMuted}" IsHitTestVisible="False"/>
           </Border>

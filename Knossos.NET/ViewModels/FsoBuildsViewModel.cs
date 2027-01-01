@@ -31,6 +31,9 @@ namespace Knossos.NET.ViewModels
         internal ObservableCollection<FsoBuildItemViewModel> NightlyItems { get; } = new();
         internal ObservableCollection<FsoBuildItemViewModel> CustomItems { get; } = new();
         internal bool CanShowWine => KnUtils.IsLinux;
+        private static bool CanAddExternalBuild => !KnUtils.IsAndroid && !KnUtils.IsBrowser;
+        internal bool ShowBrowseExternalBuild => IsCustom && CanAddExternalBuild;
+        internal bool CanClearUnavailableDefault => Knossos.globalSettings.DefaultEngine != null && !Items.Any(item => item.IsGlobalDefault);
 
         [ObservableProperty] private FsoStability selectedChannel;
         [ObservableProperty] private bool showIncompatible;
@@ -54,6 +57,7 @@ namespace Knossos.NET.ViewModels
         public FsoBuildsViewModel()
         {
             Instance = this;
+            LoadExternalBuilds();
         }
 
         private ObservableCollection<FsoBuildItemViewModel> GetItems(FsoStability channel) => channel switch
@@ -75,6 +79,7 @@ namespace Knossos.NET.ViewModels
             OnPropertyChanged(nameof(IsRc));
             OnPropertyChanged(nameof(IsNightly));
             OnPropertyChanged(nameof(IsCustom));
+            OnPropertyChanged(nameof(ShowBrowseExternalBuild));
             OnPropertyChanged(nameof(CanLoadNightlies));
             RefreshVisibleItems();
             _ = VerifyWineReleasesAsync();
@@ -137,9 +142,10 @@ namespace Knossos.NET.ViewModels
         internal void RefreshVisibleItems()
         {
             var items = GetItems(SelectedChannel).Where(item =>
-                item.IsDownloading || item.HasWriteAccess || item.IsNativeCompatible ||
+                item.IsDownloading || item.HasWriteAccess || item.IsNativeCompatible || item.IsExternal || item.IsGlobalDefault ||
                 ShowIncompatible || IncludeWine && item.IsWineCompatible).ToArray();
             if (!VisibleItems.SequenceEqual(items)) VisibleItems = items;
+            OnPropertyChanged(nameof(CanClearUnavailableDefault));
         }
 
         internal void SetDeveloperAccess(IEnumerable<string>? ids)
@@ -220,7 +226,7 @@ namespace Knossos.NET.ViewModels
         public void BulkLoadNebulaBuilds(List<Mod> releases)
         {
             var retained = Items.Where(item => item.IsInstalled || item.IsDownloading).ToArray();
-            var byVersion = retained.GroupBy(item => (item.Build.id, item.Build.version))
+            var byVersion = retained.Where(item => !item.IsExternal).GroupBy(item => (item.Build.id, item.Build.version))
                 .ToDictionary(group => group.Key, group => group.First());
             unloadedNightlies.Clear();
 
@@ -263,6 +269,7 @@ namespace Knossos.NET.ViewModels
 
         public async Task DeleteBuild(FsoBuild build, FsoBuildItemViewModel? item, bool runModstatusChecks = true)
         {
+            if (build.directExec != null) return;
             try
             {
                 Directory.Delete(build.folderPath, true);
@@ -272,6 +279,8 @@ namespace Knossos.NET.ViewModels
                     item ??= items.FirstOrDefault(candidate => candidate.Build.id == build.id && candidate.Build.version == build.version);
                     if (item != null) items.Remove(item);
                     Knossos.RemoveBuild(build);
+                    if (Knossos.globalSettings.DefaultEngine?.Matches(build) == true)
+                        ClearGlobalDefault();
                     DeveloperModsViewModel.Instance?.UpdateListedFsoBuildVersionsInEditor();
                     if (runModstatusChecks) MainViewModel.Instance?.RunModStatusChecks();
                     RefreshVisibleItems();
@@ -300,6 +309,82 @@ namespace Knossos.NET.ViewModels
             var dialog = new AddUserBuildView();
             dialog.DataContext = new AddUserBuildViewModel(dialog);
             await dialog.ShowDialog<AddUserBuildView>(KnUtils.GetActiveWindow());
+        }
+
+        internal void LoadExternalBuilds()
+        {
+            foreach (var item in CustomItems.Where(item => item.IsExternal).ToArray()) CustomItems.Remove(item);
+            if (CanAddExternalBuild && Knossos.globalSettings.ExternalEngineExecutables is { } paths)
+            {
+                foreach (var path in paths.Distinct(Knossos.LibraryPathComparer))
+                    if (path != null && Path.IsPathFullyQualified(path)) AddBuild(new FsoBuild(path));
+            }
+            RefreshVisibleItems();
+        }
+
+        [RelayCommand]
+        private async Task BrowseExternalBuildAsync()
+        {
+            try
+            {
+                if (!CanAddExternalBuild || await FsoExecutablePicker.BrowseAsync() is not { } path) return;
+                if (!Path.IsPathFullyQualified(path) || !File.Exists(path))
+                {
+                    MessageBox.Notify(KnUtils.GetActiveWindow(), "Select an executable file that exists on this device.", "Executable unavailable");
+                    return;
+                }
+
+                path = Path.GetFullPath(path);
+                var settings = Knossos.globalSettings;
+                var paths = settings.ExternalEngineExecutables ?? [];
+                if (paths.Contains(path, Knossos.LibraryPathComparer)) return;
+                var build = new FsoBuild(path);
+                if (SaveEnginePreferences(settings.DefaultEngine, [.. paths, path])) AddBuildToUi(build);
+            }
+            catch (Exception ex)
+            {
+                Log.Add(Log.LogSeverity.Error, nameof(BrowseExternalBuildAsync), ex);
+                MessageBox.Notify(KnUtils.GetActiveWindow(), ex.Message, "Unable to select an executable");
+            }
+        }
+
+        internal void RemoveExternalBuild(FsoBuildItemViewModel item)
+        {
+            var settings = Knossos.globalSettings;
+            if (item.Build.directExec is not { } path || settings.ExternalEngineExecutables is not { } paths) return;
+            var selection = item.IsGlobalDefault ? null : settings.DefaultEngine;
+            if (!SaveEnginePreferences(selection, paths.Where(p => !Knossos.LibraryPathComparer.Equals(p, path)).ToArray())) return;
+            CustomItems.Remove(item);
+            RefreshDefaultSelection();
+        }
+
+        internal void ToggleGlobalDefault(FsoBuildItemViewModel item)
+        {
+            if (!item.CanToggleGlobalDefault || item.IsBusy) return;
+            if (item.IsGlobalDefault) ClearGlobalDefault();
+            else SetGlobalDefault(DefaultEngineSelection.FromBuild(item.Build));
+        }
+
+        [RelayCommand]
+        private void ClearGlobalDefault() => SetGlobalDefault(null);
+
+        private void SetGlobalDefault(DefaultEngineSelection? selection)
+        {
+            if (SaveEnginePreferences(selection, Knossos.globalSettings.ExternalEngineExecutables)) RefreshDefaultSelection();
+        }
+
+        private static bool SaveEnginePreferences(DefaultEngineSelection? selection, string[]? externalExecutables)
+        {
+            if (Knossos.globalSettings.TrySaveEnginePreferences(selection, externalExecutables)) return true;
+            MessageBox.Notify(KnUtils.GetActiveWindow(), "Knossos could not save your engine preferences.", "Unable to save engine preferences");
+            return false;
+        }
+
+        private void RefreshDefaultSelection()
+        {
+            foreach (var item in Items) item.RefreshDefaultSelection();
+            RefreshVisibleItems();
+            MainViewModel.Instance?.RunModStatusChecks();
         }
 
         [RelayCommand]

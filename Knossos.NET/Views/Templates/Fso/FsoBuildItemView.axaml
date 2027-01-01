@@ -9,7 +9,7 @@
         <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
         <WrapPanel>
           <Border Classes="statusTag success" IsVisible="{Binding IsInstalled}" Margin="0,0,6,4">
-            <TextBlock Text="Installed"/>
+            <TextBlock Text="{Binding InstallLabel}"/>
           </Border>
           <Border Classes="statusTag" IsVisible="{Binding IsDevMode}" Margin="0,0,6,4">
             <TextBlock Text="Developer install"/>
@@ -33,10 +33,14 @@
             <TextBlock Text="Info"/>
           </StackPanel>
         </Button>
+        <Button x:Name="DefaultAction" Content="{Binding GlobalDefaultAction}" Classes.accent="{Binding IsGlobalDefault}"
+                Command="{Binding ToggleGlobalDefaultCommand}" IsVisible="{Binding CanToggleGlobalDefault}"
+                IsEnabled="{Binding !IsBusy}" Margin="0,0,6,4"
+                ToolTip.Tip="Global engine for mods using Mod Default"/>
         <WrapPanel IsVisible="{Binding !IsBusy}">
           <Button Classes="accent" Content="Install" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" Margin="0,0,6,4"/>
           <Button Content="Packages" Command="{Binding ModifyPackagesCommand}" IsVisible="{Binding CanModify}" Margin="0,0,6,4"/>
-          <Button Classes="danger" Content="Delete" Command="{Binding DeleteBuildCommand}" IsVisible="{Binding CanDelete}" Margin="0,0,0,4"/>
+          <Button Classes="danger" Content="{Binding DeleteAction}" Command="{Binding DeleteBuildCommand}" IsVisible="{Binding CanDelete}" Margin="0,0,0,4"/>
         </WrapPanel>
         <Button Classes="danger" Content="Cancel" Command="{Binding CancelDownloadCommand}"
                 IsVisible="{Binding IsDownloading}" Margin="0,0,0,4"/>

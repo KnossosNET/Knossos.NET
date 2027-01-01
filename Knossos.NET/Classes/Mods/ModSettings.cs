@@ -34,6 +34,9 @@ namespace Knossos.NET.Classes.Mods
         [JsonPropertyName("custom_build_exec")]
         public string? customBuildExec { get; set; } = null;
 
+        [JsonIgnore]
+        internal bool HasBuildOverride => customBuildId != null || customBuildExec != null;
+
         [JsonPropertyName("dlc_test_target")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? DlcTestTarget { get; set; }

@@ -242,6 +242,12 @@ namespace Knossos.NET.Classes.Settings
             set { if (_hideBuildNightly != value) { _hideBuildNightly = value; pendingChangesOnAppClose = true; } }
         }
 
+        [JsonPropertyName("default_engine")]
+        public DefaultEngineSelection? DefaultEngine { get; set; }
+
+        [JsonPropertyName("external_engine_executables")]
+        public string[]? ExternalEngineExecutables { get; set; }
+
         [JsonIgnore]
         private ModSortType _sortType = ModSortType.name;
         [JsonPropertyName("last_sort_type"), JsonConverter(typeof(JsonStringEnumConverter))]
@@ -684,6 +690,8 @@ namespace Knossos.NET.Classes.Settings
                         hideBuildCustom = tempSettings.hideBuildCustom;
                         hideBuildNightly = tempSettings.hideBuildNightly;
                         hideBuildRC = tempSettings.hideBuildRC;
+                        DefaultEngine = tempSettings.DefaultEngine;
+                        ExternalEngineExecutables = tempSettings.ExternalEngineExecutables;
                         expandedLaunchFlagCategories = tempSettings.expandedLaunchFlagCategories ?? new();
                         expandedLaunchSections = tempSettings.expandedLaunchSections ?? new();
                         expandedIngameSettingsCategories = tempSettings.expandedIngameSettingsCategories ?? new();
@@ -978,6 +986,21 @@ namespace Knossos.NET.Classes.Settings
         public void Save(bool writeIni = true) => TrySave(writeIni);
 
         private static readonly object settingsWriteLock = new();
+
+        internal bool TrySaveEnginePreferences(DefaultEngineSelection? selection, string[]? externalExecutables)
+        {
+            lock (settingsWriteLock)
+            {
+                var previousSelection = DefaultEngine;
+                var previousExecutables = ExternalEngineExecutables;
+                DefaultEngine = selection;
+                ExternalEngineExecutables = externalExecutables;
+                if (TrySave(false)) return true;
+                DefaultEngine = previousSelection;
+                ExternalEngineExecutables = previousExecutables;
+                return false;
+            }
+        }
 
         internal string? GetTouchProfile(string id)
         {

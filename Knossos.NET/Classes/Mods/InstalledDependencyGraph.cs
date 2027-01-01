@@ -29,12 +29,13 @@ namespace Knossos.NET.Classes.Mods
         }
 
         public static Dictionary<string, InstalledDependency>? Resolve(Mod root, bool useCustomBuild,
-            Func<string, List<Mod>>? getMods = null, Func<string, List<FsoBuild>>? getBuilds = null) =>
-            ResolveWithSettings(root, useCustomBuild, getMods, getBuilds, ignoreSettings: null, token: CancellationToken.None);
+            Func<string, List<Mod>>? getMods = null, Func<string, List<FsoBuild>>? getBuilds = null, bool useGlobalBuild = false) =>
+            ResolveWithSettings(root, useCustomBuild, getMods, getBuilds, ignoreSettings: null, token: CancellationToken.None,
+                useGlobalBuild: useGlobalBuild);
 
         internal static Dictionary<string, InstalledDependency>? ResolveWithSettings(Mod root, bool useCustomBuild,
             Func<string, List<Mod>>? getMods, Func<string, List<FsoBuild>>? getBuilds,
-            Func<Mod, bool>? ignoreSettings, CancellationToken token)
+            Func<Mod, bool>? ignoreSettings, CancellationToken token, bool useGlobalBuild = false)
         {
             getMods ??= Knossos.GetInstalledModList;
             getBuilds ??= id => Knossos.GetInstalledBuildsList(id);
@@ -90,7 +91,7 @@ namespace Knossos.NET.Classes.Mods
                         if (mod.GetModDependencyList(overrideSettings: ignoreSettings?.Invoke(mod) == true) is not { } dependencies) continue;
                         foreach (var dependency in dependencies)
                         {
-                            if (useCustomBuild && dependency.id == "FSO") continue;
+                            if (useGlobalBuild ? Knossos.IsEngineDependency(dependency.id) : useCustomBuild && dependency.id == "FSO") continue;
                             if (!requirements.TryGetValue(dependency.id, out var entries))
                             {
                                 requirements.Add(dependency.id, entries = new List<Requirement>());

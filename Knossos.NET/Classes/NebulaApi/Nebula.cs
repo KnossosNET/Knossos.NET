@@ -690,6 +690,10 @@ namespace Knossos.NET.Classes.NebulaApi
             return Task.FromResult(releases);
         }
 
+        internal static bool IsKnownEngine(string id) =>
+            catalog?.IsEngine(id) == true ||
+            privateMods?.Any(mod => mod.id == id && mod.type == ModType.engine) == true;
+
         /// <summary>
         /// Waits for read access to the settings file.
         /// Returns when the file can be used or the task is cancelled

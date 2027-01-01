@@ -80,7 +80,7 @@
           <ComboBox ItemsSource="{Binding BuildChoices}" SelectedItem="{Binding SelectedBuild, Mode=TwoWay}" HorizontalAlignment="Stretch" MinWidth="0" AutomationProperties.Name="FSO executable build">
             <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:LaunchBuildChoice"><TextBlock Text="{Binding Label}" Foreground="{Binding Color}"/></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
-          <TextBlock Text="{Binding ResolvedBuildLabel}" Classes="muted" FontSize="12"/>
+          <TextBlock Text="{Binding ResolvedBuildLabel}" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
           <WrapPanel><CheckBox Content="Hide RC builds" IsChecked="{Binding HideRC, Mode=TwoWay}" Margin="0,0,16,0"/>
             <CheckBox Content="Hide Nightly builds" IsChecked="{Binding HideNightly, Mode=TwoWay}" Margin="0,0,16,0"/>
             <CheckBox Content="Hide Custom builds" IsChecked="{Binding HideCustom, Mode=TwoWay}"/></WrapPanel>

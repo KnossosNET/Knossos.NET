@@ -5,21 +5,25 @@ using Avalonia.VisualTree;
 using Knossos.NET;
 using Knossos.NET.Classes.Fso;
 using Knossos.NET.Classes.Mods;
+using Knossos.NET.Classes.Settings;
 using Knossos.NET.ViewModels;
 using Knossos.NET.ViewModels.Fso;
 using Knossos.NET.ViewModels.Templates.Fso;
+using Knossos.NET.ViewModels.Templates.Mods;
 using Knossos.NET.ViewModels.Templates.Tasks;
 using Knossos.NET.Views;
 using Knossos.NET.Views.Fso;
 using Knossos.NET.Views.Templates.Fso;
+using Knossos.NET.Views.Templates.Mods;
 using Knossos.NET.Views.Windows;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
+using Knet = Knossos.NET.Knossos;
 
 partial class Program
 {
-    private static void EngineViewChecks()
+    private static void EngineViewChecks(string output)
     {
         var previous = FsoBuildsViewModel.Instance;
         try
@@ -86,14 +90,14 @@ partial class Program
             Check(Math.Abs(indicatorCenter - labelCenter) <= 1,
                 $"the Engine toolbar checkbox indicator and label align vertically ({indicatorCenter} and {labelCenter})");
 
-            foreach (var (channel, actionCount) in new[] { (FsoStability.Custom, 1), (FsoStability.Nightly, 2) })
+            foreach (var channel in new[] { FsoStability.Custom, FsoStability.Nightly })
             {
                 builds.SelectedChannel = channel;
                 Pump();
                 host.UpdateLayout();
                 var actions = toolbar.Children.OfType<Button>()
                     .Where(button => button.IsVisible && button is not CheckBox).ToArray();
-                Check(filter.IsVisible && actions.Length == actionCount &&
+                Check(filter.IsVisible && actions.Length == 2 &&
                       actions.All(button => button.Bounds.Top < filter.Bounds.Bottom && button.Bounds.Bottom > filter.Bounds.Top),
                     $"the Engine toolbar fits the filter and {channel} actions on one desktop row");
             }
@@ -142,6 +146,7 @@ partial class Program
             Check(activeHeader.BorderThickness == new Thickness(0, 0, 0, 2) &&
                   Equals(activeHeader.BorderBrush, engineUnderline), "the selected Community tab uses the Engine underline");
             host.Close();
+            GlobalDefaultEngineChecks(output, $"{os} && {arch}");
 
             foreach (var width in new[] { 900, 320 })
             {
@@ -156,6 +161,100 @@ partial class Program
         finally
         {
             FsoBuildsViewModel.Instance = previous;
+        }
+    }
+
+    private static void GlobalDefaultEngineChecks(string output, string environment)
+    {
+        var originalSettings = Knet.globalSettings;
+        var originalMode = Knet.inPortableMode;
+        var portableMode = typeof(Knet).GetProperty(nameof(Knet.inPortableMode))!;
+        var settingsPath = Path.Combine(KnUtils.KnetFolderPath!, "kn_portable", "KnossosNET", "settings.json");
+        var originalSettingsFile = File.Exists(settingsPath) ? File.ReadAllBytes(settingsPath) : null;
+        Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+        var externalPath = Path.Combine(output, "fs2_open");
+        File.WriteAllText(externalPath, "External engine fixture");
+        var manifest = Make("FSO", "81.0.0", Pkg("engine", "required"));
+        manifest.type = ModType.engine;
+        manifest.stability = "stable";
+        manifest.fullPath = output + Path.DirectorySeparatorChar;
+        manifest.packages[0].environment = environment;
+        manifest.packages[0].executables = [new ModExecutable { file = Path.GetFileName(externalPath), properties = FsoBuild.FillProperties(environment) }];
+        var installed = new FsoBuild(manifest);
+        var dependency = new ModDependency { id = installed.id, version = installed.version };
+        var mod = Make("global-default-fixture", "1.0.0", Pkg("core", "required", dependency));
+        mod.installed = true;
+        var host = new Window { Width = 320, Height = 600 };
+        portableMode.SetValue(null, true);
+        Knet.globalSettings = new GlobalSettings { ExternalEngineExecutables = [externalPath] };
+        Knet.AddBuild(installed);
+        try
+        {
+            var engines = new FsoBuildsViewModel();
+            engines.AddBuildToUi(installed);
+            var managed = engines.StableItems.Single();
+            var external = engines.CustomItems.Single();
+            var card = new ModCardViewModel(mod);
+            Check(mod.ResolveInstalledBuild() == installed && !card.UsesGlobalDefaultEngine,
+                "mods resolve their declared build when there is no global default");
+
+            var row = new FsoBuildItemView { DataContext = managed };
+            host.Content = row;
+            host.Show();
+            Pump();
+            var button = row.FindControl<Button>("DefaultAction")!;
+            Check(button.IsEffectivelyVisible && button.Bounds.Height >= 44 &&
+                button.TranslatePoint(new Point(button.Bounds.Width, 0), row)!.Value.X <= row.Bounds.Width,
+                "the default action fits the installed build row at phone width");
+            button.Command!.Execute(null);
+            Pump();
+            Check(button.Classes.Contains("accent") && Equals(button.Content, "Clear default") && managed.IsGlobalDefault,
+                "setting the global default highlights the installed build action");
+
+            external.ToggleGlobalDefaultCommand.Execute(null);
+            Check(!managed.IsGlobalDefault && external.IsGlobalDefault && mod.ResolveInstalledBuild()?.directExec == externalPath,
+                "choosing a different default replaces the previous one and resolves the executable in place");
+            Check(InstalledDependencyGraph.Resolve(mod, false, useGlobalBuild: true) is { Count: 0 },
+                "the global engine satisfies the mod's engine requirement during launch resolution");
+            var restored = new GlobalSettings();
+            restored.Load();
+            Check(restored.DefaultEngine?.Matches(external.Build) == true && restored.ExternalEngineExecutables?.Single() == externalPath,
+                "the selected default and external executable survive a settings reload");
+
+            var modView = new ModCardView { DataContext = card };
+            host.Content = modView;
+            card.RefreshSpecialIcons();
+            var badge = modView.FindControl<Border>("GlobalEngineBadge")!;
+            foreach (var listMode in new[] { false, true })
+            {
+                modView.ListMode = listMode;
+                Pump();
+                Check(badge.IsEffectivelyVisible && ToolTip.GetTip(badge)?.ToString()?.Contains(externalPath) == true,
+                    $"Play shows the global engine indicator in {(listMode ? "list" : "card")} mode");
+            }
+
+            mod.modSettings.customBuildId = installed.id;
+            mod.modSettings.customBuildVersion = installed.version;
+            card.RefreshSpecialIcons();
+            Check(mod.ResolveInstalledBuild() == installed && !card.UsesGlobalDefaultEngine,
+                "a mod's explicit engine takes precedence and suppresses the global indicator");
+            mod.modSettings.customBuildId = mod.modSettings.customBuildVersion = null;
+            external.ToggleGlobalDefaultCommand.Execute(null);
+            Check(Knet.globalSettings.DefaultEngine == null && mod.ResolveInstalledBuild() == installed,
+                "clearing the active default restores dependency-based selection");
+            external.ToggleGlobalDefaultCommand.Execute(null);
+            engines.RemoveExternalBuild(external);
+            Check(Knet.globalSettings.DefaultEngine == null && engines.CustomItems.Count == 0 && File.Exists(externalPath),
+                "removing an external default clears its registration and leaves the executable in place");
+        }
+        finally
+        {
+            host.Close();
+            Knet.RemoveBuild(installed);
+            Knet.globalSettings = originalSettings;
+            portableMode.SetValue(null, originalMode);
+            if (originalSettingsFile == null) File.Delete(settingsPath);
+            else File.WriteAllBytes(settingsPath, originalSettingsFile);
         }
     }
 

@@ -11,6 +11,7 @@ using Knossos.NET.Views;
 using Knossos.NET.Views.Fso;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,14 +22,21 @@ namespace Knossos.NET.ViewModels.Templates.Fso
     {
         public FsoBuild build;
         internal FsoBuild Build => build;
-        internal string Title => build.ToString();
-        internal string? Date => build.date;
+        internal string Title => build.directExec is { } path ? Path.GetFileName(path) : build.ToString();
+        internal string? Date => IsExternal ? null : build.date;
         internal bool IsInstalled => build.isInstalled;
+        internal bool IsExternal => build.directExec != null;
+        internal string InstallLabel => IsExternal ? "External executable" : "Installed";
         internal bool IsDevMode => build.devMode;
         internal bool CanInstall => !IsInstalled &&
             (IsNativeCompatible || IsWineCompatible || IsWineCandidate || HasWriteAccess || CompatibilityUnknown);
         internal bool CanModify => IsInstalled && !IsDevMode && build.modData is { modSource: not ModSource.local };
         internal bool CanDelete => IsInstalled && !IsDevMode;
+        internal string DeleteAction => IsExternal ? "Remove" : "Delete";
+        internal bool IsGlobalDefault => Knossos.globalSettings.DefaultEngine?.Matches(build) == true;
+        internal bool CanToggleGlobalDefault => IsGlobalDefault || IsInstalled && HasReleaseExecutable;
+        internal string GlobalDefaultAction => IsGlobalDefault ? "Clear default" : "Set as default";
+        private bool HasReleaseExecutable => File.Exists(build.GetExecutablePath(build.GetExecutable(FsoExecType.Release)));
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(CanInstall))]
@@ -75,6 +83,14 @@ namespace Knossos.NET.ViewModels.Templates.Fso
 
         private void RefreshBuild()
         {
+            if (build.directExec is { } path)
+            {
+                IsNativeCompatible = File.Exists(path);
+                Platforms = path;
+                Compatibility = IsNativeCompatible ? "File available" : "File missing";
+                return;
+            }
+
             var published = catalogRelease?.CatalogCompatibility ?? build.modData?.CatalogCompatibility;
             var packages = build.modData?.packages;
             var availablePackages = catalogRelease?.packages is { Count: > 0 } available ? available : packages;
@@ -116,7 +132,18 @@ namespace Knossos.NET.ViewModels.Templates.Fso
             OnPropertyChanged(nameof(IsDevMode));
             OnPropertyChanged(nameof(CanModify));
             OnPropertyChanged(nameof(CanDelete));
+            RefreshDefaultSelection();
         }
+
+        internal void RefreshDefaultSelection()
+        {
+            OnPropertyChanged(nameof(IsGlobalDefault));
+            OnPropertyChanged(nameof(CanToggleGlobalDefault));
+            OnPropertyChanged(nameof(GlobalDefaultAction));
+        }
+
+        [RelayCommand]
+        private void ToggleGlobalDefault() => FsoBuildsViewModel.Instance?.ToggleGlobalDefault(this);
 
         private void RefreshCompatibilityLabel()
         {
@@ -155,6 +182,11 @@ namespace Knossos.NET.ViewModels.Templates.Fso
         [RelayCommand]
         private async Task ViewInfo()
         {
+            if (build.directExec is { } path)
+            {
+                MessageBox.Notify(KnUtils.GetActiveWindow(), path, "External engine executable");
+                return;
+            }
             var dialog = new BuildInfoView();
             using var info = new BuildInfoViewModel(this);
             dialog.DataContext = info;
@@ -167,6 +199,13 @@ namespace Knossos.NET.ViewModels.Templates.Fso
         private async Task DeleteBuild()
         {
             if (!CanDelete || IsBusy || ModInstallOperation.IsVersionPending(build.id, build.version)) return;
+            if (IsExternal)
+            {
+                var remove = await MessageBox.Show(KnUtils.GetActiveWindow(), $"Remove {Title} from Engines? The executable will stay at its current location.",
+                    "Remove external executable", MessageBox.MessageBoxButtons.YesNo);
+                if (remove == MessageBox.MessageBoxResult.Yes) FsoBuildsViewModel.Instance?.RemoveExternalBuild(this);
+                return;
+            }
             var answer = await MessageBox.Show(KnUtils.GetActiveWindow(), $"Delete {build} and its installed files?",
                 "Delete engine build", MessageBox.MessageBoxButtons.YesNo);
             if (answer == MessageBox.MessageBoxResult.Yes && !ModInstallOperation.IsVersionPending(build.id, build.version) &&
