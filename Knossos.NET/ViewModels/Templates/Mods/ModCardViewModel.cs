@@ -32,6 +32,9 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         internal string? modVersion;
         [ObservableProperty]
         internal ModArtwork? artwork;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(UseTileActions))]
+        internal ModArtwork? alternateArtwork;
+        internal bool UseTileActions => KnUtils.IsAndroid && AlternateArtwork != null;
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(Status))]
         internal bool updateAvailable;
@@ -85,7 +88,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             }
             ID = modJson.id;
             IsDevelopment = modJson.devMode && ID != "FS2";
-            Artwork = GetArtwork(ActiveVersion);
+            RefreshArtwork();
             RefreshSpecialIcons();
             FreespaceViewModel.Instance?.SetInstalled(ID, true);
         }
@@ -172,7 +175,7 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             IsLocalMod = selected.modSource == ModSource.local;
             HasMissingDependencies = false;
             IsDevelopment = selected.devMode && ID != "FS2";
-            Artwork = GetArtwork(ActiveVersion);
+            RefreshArtwork();
             _ = CheckDependencyActiveVersion();
             RefreshSpecialIcons();
             return true;
@@ -323,9 +326,12 @@ namespace Knossos.NET.ViewModels.Templates.Mods
             await dialog.ShowDialog<ModPropertiesView?>(MainWindow.instance);
         }
 
-        private static ModArtwork? GetArtwork(Mod? mod) => mod?.tile is { Length: > 0 } tile
-            ? new ModArtwork(mod.fullPath, tile)
-            : null;
+        internal void RefreshArtwork()
+        {
+            if (ActiveVersion is not { } mod) return;
+            Artwork = string.IsNullOrEmpty(mod.tile) ? null : new ModArtwork(mod.fullPath, mod.tile);
+            AlternateArtwork = string.IsNullOrEmpty(mod.tileAlt) ? null : new ModArtwork(mod.fullPath, mod.tileAlt);
+        }
 
         public int CompareTo(ModCardViewModel? other)
         {

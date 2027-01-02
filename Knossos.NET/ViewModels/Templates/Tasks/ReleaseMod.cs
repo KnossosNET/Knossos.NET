@@ -44,6 +44,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     cleanMod.title = mod.title;
                     cleanMod.firstRelease = mod.firstRelease;
                     cleanMod.tile = mod.tile;
+                    cleanMod.tileAlt = mod.tileAlt;
                     cleanMod.version = mod.version;
                     if (mod.SupportsTags)
                     {
@@ -62,7 +63,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         CompleteTaskCancellation();
                         return "fail";
                     }
-                    if ((mod.type == ModType.dlc || cleanMod.tags != null) && identityUpdate != "ok")
+                    if ((mod.type == ModType.dlc || cleanMod.tags != null || cleanMod.tileAlt != null) && identityUpdate != "ok")
                         throw new InvalidOperationException("Mod metadata update failed. " + (identityUpdate ?? "Nebula did not respond."));
 
                     cleanMod.type = mod.type;

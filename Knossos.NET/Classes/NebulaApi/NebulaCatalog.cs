@@ -15,7 +15,7 @@ namespace Knossos.NET.Classes.NebulaApi
     internal sealed class NebulaCatalog
     {
         private sealed record Release(string id, string version, string? last_update, string? stability, string[]? compatibility);
-        private sealed record Identity(string id, string? title, string? tile, string? parent, string? first_release,
+        private sealed record Identity(string id, string? title, string? tile, string? tile_alt, string? parent, string? first_release,
             [property: JsonConverter(typeof(JsonStringEnumConverter))] ModType type, string? tags);
         private sealed record MirrorEntry(string url, string type);
         internal sealed record Mirror(Uri Address, string Type)
@@ -155,6 +155,7 @@ namespace Knossos.NET.Classes.NebulaApi
                 version = release.version,
                 title = string.IsNullOrWhiteSpace(identity.title) ? identity.id : identity.title,
                 tile = identity.tile,
+                tileAlt = identity.tile_alt,
                 parent = identity.parent,
                 type = identity.type,
                 firstRelease = identity.first_release,

@@ -80,6 +80,23 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         }
                     }
                     ProgressCurrent++;
+                    if (!string.IsNullOrEmpty(mod.tileAlt))
+                    {
+                        // A published URL from an installed release already belongs to the mod.
+                        if (Uri.TryCreate(mod.tileAlt, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+                        {
+                            mod.tileAlt = null;
+                        }
+                        else
+                        {
+                            ProgressBarMax++;
+                            Info = "Alternate Tile Image";
+                            var checksum = await Nebula.UploadImage(Path.Combine(mod.fullPath, mod.tileAlt));
+                            if (cancellationTokenSource.IsCancellationRequested) return CompleteTaskCancellation();
+                            mod.tileAlt = checksum ?? throw new IOException("Could not upload the alternate tile image.");
+                            ProgressCurrent++;
+                        }
+                    }
                     //Banner
                     if (!string.IsNullOrEmpty(mod.banner))
                     {

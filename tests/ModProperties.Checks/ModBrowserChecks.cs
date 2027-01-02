@@ -188,8 +188,48 @@ static partial class Program
             host.Close();
         }
 
+        AlternateTileChecks();
         PlayFilterChecks();
         FreespaceLayoutChecks();
+    }
+
+    private static void AlternateTileChecks()
+    {
+        var mod = Make("alternate-tile", "1.0.0");
+        mod.tile = "avares://Knossos.NET/Assets/general/NebulaDefault.png";
+        mod.tileAlt = mod.tile;
+        var play = new ModCardView { DataContext = new ModCardViewModel(mod) };
+        var nebula = new NebulaModCardView { DataContext = new NebulaModCardViewModel(mod) };
+        var cards = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10 };
+        cards.Children.Add(play);
+        cards.Children.Add(nebula);
+        var host = new Window { Width = 420, Height = 350, Content = cards };
+        try
+        {
+            host.Show();
+            Pump();
+            foreach (var card in new UserControl[] { play, nebula })
+            {
+                var alternate = card.FindControl<AlternateModTile>("AlternateTile")!;
+                var primary = card.FindControl<Control>("Cover")!;
+                Check(alternate.Artwork != null && alternate.Source == null && primary.Opacity == 1,
+                    "the alternate tile stays unloaded while the card is idle");
+
+                host.MouseMove(card.TranslatePoint(new Point(30, 40), host)!.Value);
+                WaitForBrowser(() => alternate.Source != null);
+                Check(alternate.Source != null && primary.Opacity == 0,
+                    "mouseover loads the alternate tile and covers the primary tile");
+
+                host.MouseMove(new Point(390, 120));
+                Pump();
+                Check(alternate.Source == null && primary.Opacity == 1,
+                    "leaving the card releases the alternate bitmap and restores the primary tile");
+            }
+        }
+        finally
+        {
+            host.Close();
+        }
     }
 
     private static void PlayFilterChecks()
