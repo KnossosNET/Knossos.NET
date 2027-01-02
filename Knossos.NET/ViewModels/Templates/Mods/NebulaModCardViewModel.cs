@@ -16,6 +16,9 @@ namespace Knossos.NET.ViewModels.Templates.Mods
         internal string? ModVersion { get { return modJson != null ? modJson.version : null; } }
         internal ModArtwork? Artwork => modJson?.tile is { Length: > 0 } tile ? new ModArtwork(modJson.fullPath, tile) : null;
 
+        internal ModArtwork? AlternateArtwork => modJson?.tileAlt is { Length: > 0 } tile ? new ModArtwork(modJson.fullPath, tile) : null;
+        internal bool UseTileActions => KnUtils.IsAndroid && AlternateArtwork != null;
+
         [ObservableProperty, NotifyPropertyChangedFor(nameof(TileImage))]
         private Bitmap? thumbnail;
 

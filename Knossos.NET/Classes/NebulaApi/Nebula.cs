@@ -431,7 +431,8 @@ namespace Knossos.NET.Classes.NebulaApi
                                 if (versionInNebula != null)
                                     versionInNebula.inNebula = true;
                                 var newer = isInstalled.MaxBy(x => new SemanticVersion(x.version));
-                                if (newer != null && ( new SemanticVersion(newer.version) < new SemanticVersion(mod.version) || newer.version == mod.version && newer.lastUpdate != mod.lastUpdate))
+                                if (newer != null && ( new SemanticVersion(newer.version) < new SemanticVersion(mod.version) || newer.version == mod.version &&
+                                    (newer.lastUpdate != mod.lastUpdate || !newer.devMode && mod.HasAlternateTileUpdate(newer))))
                                 {
                                     Dispatcher.UIThread.Invoke(() => MainViewModel.Instance?.MarkAsUpdateAvailable(mod.id, true, mod.version), DispatcherPriority.Background);
                                 }
@@ -556,7 +557,8 @@ namespace Knossos.NET.Classes.NebulaApi
                                 }
                             });
                             var newer = isInstalled.MaxBy(x => new SemanticVersion(x.version));
-                            if (newer != null && ( new SemanticVersion(newer.version) < new SemanticVersion(m.version) || newer.version == m.version && newer.lastUpdate != m.lastUpdate ))
+                            if (newer != null && ( new SemanticVersion(newer.version) < new SemanticVersion(m.version) || newer.version == m.version &&
+                                (newer.lastUpdate != m.lastUpdate || !newer.devMode && m.HasAlternateTileUpdate(newer)) ))
                             {
                                 await Dispatcher.UIThread.InvokeAsync(() => MainViewModel.Instance?.MarkAsUpdateAvailable(m.id, true, m.version), DispatcherPriority.Background);
                             }

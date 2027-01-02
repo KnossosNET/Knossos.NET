@@ -594,6 +594,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                             installed.firstRelease = mod.firstRelease;
                             installed.releaseThread = mod.releaseThread;
                             installed.title = mod.title;
+                            installed.tileAlt = mod.tileAlt;
                             installed.description = mod.description;
                             installed.modFlag = mod.modFlag;
                             installed.videos = mod.videos;
@@ -721,7 +722,11 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     {
                         var message = new TaskItemViewModel();
                         message.ShowMsg("Metadata was updated", null);
-                        await Dispatcher.UIThread.InvokeAsync(() => TaskList.Insert(0, message));
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            TaskList.Insert(0, message);
+                            MainViewModel.Instance?.InstalledModsView?.GetModCardByID(mod.id)?.RefreshArtwork();
+                        });
                     }
 
                     //Remove Mod card, unmark update available, re-run dependencies checks

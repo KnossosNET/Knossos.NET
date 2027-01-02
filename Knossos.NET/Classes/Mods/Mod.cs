@@ -81,6 +81,9 @@ namespace Knossos.NET.Classes.Mods
         public string? notes { get; set; } = string.Empty; // optional, these will be displayed during the installation.
         public string? logo { get; set; } // "<path to image>", default: null. This the old mod.ini logo, legacy support only, 255×112.
         public string? tile { get; set; } // "<path to image>", optional, default: null, Used in the library view. 150×225. Under some unknown condition this can be a https url.
+        [JsonPropertyName("tile_alt")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? tileAlt { get; set; }
         public string? banner { get; set; } // "<path to image>", optional, default: null, Used in the mod detail view. 1070x300. Under some unknown condition this can be a https url.
         [JsonPropertyName("release_thread")]
         public string? releaseThread { get; set; } // optional url string, default: null, Will display a button in the details view which opens the given link
@@ -418,6 +421,7 @@ namespace Knossos.NET.Classes.Mods
                 isPrivate = tempMod.isPrivate;
                 logo = tempMod.logo;
                 tile = tempMod.tile;
+                tileAlt = tempMod.tileAlt;
                 banner = tempMod.banner;
                 releaseThread = tempMod.releaseThread;
                 videos = tempMod.videos;
@@ -805,6 +809,10 @@ namespace Knossos.NET.Classes.Mods
             }
         }
 
+        internal bool HasAlternateTileUpdate(Mod installed) =>
+            !string.Equals(string.IsNullOrEmpty(tileAlt) ? null : tileAlt,
+                string.IsNullOrEmpty(installed.tileAlt) ? null : installed.tileAlt, StringComparison.Ordinal);
+
         /// <summary>
         /// Compares two mods and determines if the metadata is different
         /// Full data must be loaded on both mods for this to work properly
@@ -829,6 +837,8 @@ namespace Knossos.NET.Classes.Mods
                 if (modA.description != modB.description)
                     return true;
                 if (modA.title != modB.title)
+                    return true;
+                if (modA.HasAlternateTileUpdate(modB))
                     return true;
                 if (modA.videos == null && modB.videos != null || modA.videos != null && modB.videos == null)
                     return true;

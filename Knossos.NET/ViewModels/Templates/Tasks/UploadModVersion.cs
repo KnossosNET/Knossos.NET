@@ -187,6 +187,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                     Info = "Upload Images";
                     //I need to save the original data for tile, banner and screenshots in order not to override local paths
                     var origTile = mod.tile;
+                    var origTileAlt = mod.tileAlt;
                     var origBanner = mod.banner;
                     var origScreenshots = mod.screenshots != null ? mod.screenshots.ToArray() : null;
                     var releaseMetadata = mod;
@@ -217,6 +218,7 @@ namespace Knossos.NET.ViewModels.Templates.Tasks
                         if (ReferenceEquals(releaseMetadata, mod))
                         {
                             mod.tile = origTile;
+                            mod.tileAlt = origTileAlt;
                             mod.banner = origBanner;
                             mod.screenshots = origScreenshots;
                         }

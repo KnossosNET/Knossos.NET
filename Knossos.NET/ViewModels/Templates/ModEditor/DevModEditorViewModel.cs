@@ -351,6 +351,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             pendingEdits.Clear();
             var oldTitle = ActiveVersion.title;
             var oldTile = ActiveVersion.tile;
+            var oldAlternateTile = ActiveVersion.tileAlt;
             foreach (var apply in edits)
             {
                 try
@@ -366,7 +367,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             metadataDirty = !ActiveVersion.TrySaveJson();
             SaveFailed = metadataDirty || pendingEdits.Count > 0;
             RefreshLaunchActions();
-            if (oldTitle != ActiveVersion.title || oldTile != ActiveVersion.tile)
+            if (oldTitle != ActiveVersion.title || oldTile != ActiveVersion.tile || oldAlternateTile != ActiveVersion.tileAlt)
             {
                 RefreshHeader();
                 DeveloperModsViewModel.Instance?.RefreshProject(ProjectId, ActiveVersion.type);

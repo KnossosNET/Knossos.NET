@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Knossos.NET.ViewModels.Templates.Mods"
+             xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:local="using:Knossos.NET.Views.Templates.Mods"
              x:Class="Knossos.NET.Views.Templates.Mods.NebulaModCardView" x:DataType="vm:NebulaModCardViewModel"
              x:Name="Root" Classes="Futuristic" Classes.catalogRow="{Binding #Root.ListMode}"
@@ -9,7 +10,7 @@
     <Style Selector="local|NebulaModCardView:not(.catalogRow)">
       <Setter Property="Width" Value="154"/>
     </Style>
-    <Style Selector="local|NebulaModCardView:not(.catalogRow) local|NebulaThumbnail#Cover">
+    <Style Selector="local|NebulaModCardView:not(.catalogRow) Grid#CoverSlot">
       <Setter Property="Grid.ColumnSpan" Value="3"/>
       <Setter Property="Height" Value="225"/>
     </Style>
@@ -23,7 +24,7 @@
       <Setter Property="ColumnSpacing" Value="8"/>
       <Setter Property="Margin" Value="6"/>
     </Style>
-    <Style Selector="local|NebulaModCardView.catalogRow local|NebulaThumbnail#Cover">
+    <Style Selector="local|NebulaModCardView.catalogRow Grid#CoverSlot">
       <Setter Property="Grid.Row" Value="0"/>
       <Setter Property="Grid.RowSpan" Value="2"/>
       <Setter Property="Grid.ColumnSpan" Value="1"/>
@@ -52,9 +53,13 @@
 
   <Border Classes="surface catalogFrame" BorderThickness="2">
     <Grid x:Name="Entry" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="48,*,Auto">
-      <local:NebulaThumbnail x:Name="Cover" ClipToBounds="True" Source="{Binding TileImage}" IsHitTestVisible="False"/>
-      <local:CardActionsButton Grid.ColumnSpan="3" Grid.RowSpan="3" ZIndex="1" Classes="catalogReveal" IsVisible="{Binding !#Root.ListMode}" IsEnabled="{Binding !IsInstalling}"
-              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AutomationProperties.Name="Show mod actions">
+      <Grid x:Name="CoverSlot" ClipToBounds="True" Background="Transparent"
+            Classes.alternateVisible="{Binding #AlternateTile.Source, Converter={x:Static converters:ObjectConverters.IsNotNull}}">
+        <local:NebulaThumbnail x:Name="Cover" Source="{Binding TileImage}" IsHitTestVisible="False"/>
+        <local:AlternateModTile x:Name="AlternateTile" Artwork="{Binding AlternateArtwork}" IsHitTestVisible="False"/>
+      </Grid>
+      <local:CardActionsButton Grid.ColumnSpan="3" Grid.RowSpan="3" ZIndex="1" Classes.catalogReveal="{Binding !UseTileActions}" Classes.catalogTileActions="{Binding UseTileActions}" IsVisible="{Binding !#Root.ListMode}" IsEnabled="{Binding !IsInstalling}"
+              AutomationProperties.Name="Show mod actions">
         <local:CardActionsButton.Flyout>
           <MenuFlyout FlyoutPresenterClasses="Futuristic catalogMenu">
             <MenuItem Header="Install" Command="{Binding ButtonCommand}" CommandParameter="install"/>

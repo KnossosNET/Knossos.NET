@@ -489,12 +489,27 @@
   </Style>
 
   <Style Selector=".Futuristic Button.catalogReveal">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Template">
       <ControlTemplate>
         <Border Name="RevealSurface" Background="Transparent" CornerRadius="6"/>
       </ControlTemplate>
     </Setter>
+  </Style>
+  <Style Selector=".Futuristic Button.catalogTileActions">
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
+    <Setter Property="MinWidth" Value="44"/>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Margin" Value="4"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Content" Value="⋯"/>
+    <Setter Property="FontSize" Value="22"/>
+  </Style>
+  <Style Selector=".Futuristic Grid.alternateVisible :is(Control)#Cover">
+    <Setter Property="Opacity" Value="0"/>
   </Style>
   <Style Selector=".catalogCard.mouseHover Button.catalogReveal /template/ Border#RevealSurface">
     <Setter Property="Background" Value="#19081118"/>

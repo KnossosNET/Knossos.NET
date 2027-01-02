@@ -6,7 +6,7 @@ using Avalonia.Media;
 namespace Knossos.NET.Views.Templates.Mods;
 
 /// <summary>Draws artwork in the card's fixed thumbnail slot without invalidating layout.</summary>
-public sealed class NebulaThumbnail : Control
+public class NebulaThumbnail : Control
 {
     public static readonly StyledProperty<IImage?> SourceProperty =
         AvaloniaProperty.Register<NebulaThumbnail, IImage?>(nameof(Source));

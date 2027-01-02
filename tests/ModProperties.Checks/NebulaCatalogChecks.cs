@@ -49,6 +49,7 @@ static partial class Program
           ],
           ""data"": [
             {""id"":""Target"",""type"":""mod"",""title"":""Target Title"",""parent"":""FS2"",""tile"":""target.png"",
+             ""tile_alt"":""https://files.example/storage/target-alt.png"",
              ""tags"":""Campaign, voice acting, campaign, multiplayer"",""first_release"":""2026-01-01""},
             {""id"":""OtherTC"",""type"":""tc"",""title"":""Other TC"",""parent"":null,""tags"":""Conversion""},
             {""id"":""FSO"",""type"":""engine"",""title"":""FreeSpace Open""},
@@ -69,6 +70,17 @@ static partial class Program
             && mods.Count(mod => mod.id == "Target") == 2 && mods.All(mod => mod.type != ModType.dlc)
             && dlcs.Count == 2 && dlcs.All(dlc => dlc.tags == "missions, weapons"),
             "V2 joins shared metadata by ID and keeps DLC releases in their own inventory");
+        Check(mods.Where(mod => mod.id == "Target").All(mod => mod.tileAlt == "https://files.example/storage/target-alt.png")
+            && mods.Single(mod => mod.id == "OtherTC").tileAlt == null,
+            "V2 supplies a shared optional alternate tile");
+        var installed = JsonSerializer.Deserialize<Mod>(JsonSerializer.Serialize(newest))!;
+        Check(installed.tileAlt == newest.tileAlt && !Mod.IsMetaUpdate(newest, installed),
+            "an unchanged alternate tile survives a metadata round trip");
+        installed.tileAlt = null;
+        Check(Mod.IsMetaUpdate(newest, installed) && Mod.IsMetaUpdate(installed, newest),
+            "adding or removing only an alternate tile requires a metadata update");
+        installed.tileAlt = "https://files.example/storage/older-alt.png";
+        Check(Mod.IsMetaUpdate(newest, installed), "replacing only an alternate tile requires a metadata update");
         Check(Releases(catalog, "Target").Select(mod => mod.version).SequenceEqual(new[] { "4.10.0", "4.9.0" })
             && Releases(catalog, "target").Count == 0
             && Releases(catalog, "SampleDlc").Count == 0,

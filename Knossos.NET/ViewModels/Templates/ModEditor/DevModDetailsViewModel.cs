@@ -125,6 +125,9 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
         internal Bitmap? tileImage;
         [ObservableProperty]
         internal string? tileImagePath;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(HasAlternateTile))]
+        internal string? alternateTilePath;
+        internal bool HasAlternateTile => !string.IsNullOrEmpty(AlternateTilePath);
         [ObservableProperty]
         internal Bitmap? bannerImage;
         [ObservableProperty]
@@ -152,6 +155,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 ModVideos = String.Join(Environment.NewLine, editedVersion.videos);
             }
             TileImagePath = editedVersion.tile;
+            AlternateTilePath = editedVersion.tileAlt;
             LoadTileImage();
             if (!IsDlc)
             {
@@ -202,6 +206,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
         partial void OnModForumLinkChanged(string? value) => QueueSave();
         partial void OnModVideosChanged(string? value) => QueueSave();
         partial void OnTileImagePathChanged(string? value) => QueueSave();
+        partial void OnAlternateTilePathChanged(string? value) => QueueSave();
         partial void OnBannerImagePathChanged(string? value) => QueueSave();
 
         private void QueueSave()
@@ -231,6 +236,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                     editedVersion.videos = new string[0];
                 }
                 editedVersion.tile = TileImagePath;
+                editedVersion.tileAlt = AlternateTilePath;
                 editedVersion.banner = BannerImagePath;
                 if (Screenshots.Any())
                 {
@@ -264,7 +270,13 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
             if (CanEdit) ModDescription = description;
         }
 
-        internal async void ChangeTileImage()
+        internal async void ChangeTileImage() => await SelectTileImage(alternate: false);
+
+        internal async void ChangeAlternateTileImage() => await SelectTileImage(alternate: true);
+
+        internal void RemoveAlternateTileImage() => AlternateTilePath = string.Empty;
+
+        private async Task SelectTileImage(bool alternate)
         {
             try
             {
@@ -280,7 +292,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                 if (CanEdit && result != null && result.Count > 0)
                 {
                     var filepath = result[0].Path.LocalPath.ToString();
-                    if (IsDlc && !DeveloperDlc.HasValidTile(filepath))
+                    if (!alternate && IsDlc && !DeveloperDlc.HasValidTile(filepath))
                     {
                         await MessageBox.Show(MainWindow.instance, "Select a 225 × 150 PNG or JPEG up to 300 KB.",
                             "Invalid DLC tile", MessageBox.MessageBoxButtons.OK);
@@ -317,8 +329,15 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
                             dest.Close();
                         }
                         file.Close();
-                        TileImagePath = "kn_images" + Path.DirectorySeparatorChar + filename + extension;
-                        LoadTileImage();
+                        if (!CanEdit) return;
+                        var imagePath = Path.Combine("kn_images", filename + extension);
+                        if (alternate)
+                            AlternateTilePath = imagePath;
+                        else
+                        {
+                            TileImagePath = imagePath;
+                            LoadTileImage();
+                        }
                     }
                 }
             }
