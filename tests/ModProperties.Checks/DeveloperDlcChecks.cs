@@ -117,6 +117,9 @@ static partial class Program
             editor.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex = 1;
             Pump();
             var details = editor.GetVisualDescendants().OfType<DevModDetailsView>().Single();
+            Check(!details.GetVisualDescendants().OfType<Button>().Any(button =>
+                    button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Browse for alternate tile"),
+                "DLC Details hides the alternate tile picker");
             var expectedTags = new[] { "missions", "voices", "music", "textures", "models", "weapons" };
             var modFilterLabels = Enum.GetNames<ModTags.Filters>().Select(tag => tag.Replace('_', ' '));
             var presetLabels = expectedTags.Concat(modFilterLabels).ToHashSet();

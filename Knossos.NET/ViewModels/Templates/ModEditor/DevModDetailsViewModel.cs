@@ -79,6 +79,7 @@ namespace Knossos.NET.ViewModels.Templates.ModEditor
         private readonly Mod editedVersion = null!;
         internal bool IsDlc => editedVersion?.type == Classes.Mods.ModType.dlc;
         internal bool ShowTags => editedVersion?.SupportsTags == true;
+        internal bool ShowAlternateTile => editedVersion?.type is Classes.Mods.ModType.mod or Classes.Mods.ModType.tc;
         internal sealed record TagSuggestion(string Tag)
         {
             public string Label => Tag.Replace('_', ' ');

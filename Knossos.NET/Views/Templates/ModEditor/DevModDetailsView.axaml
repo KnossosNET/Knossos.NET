@@ -73,9 +73,10 @@
             </WrapPanel>
           </StackPanel>
         </Grid>
-        <StackPanel Spacing="6">
+        <StackPanel Spacing="6" IsVisible="{Binding ShowAlternateTile}">
           <TextBlock Classes="heading" Text="Alternate tile"/>
-          <TextBlock Classes="muted" Text="Optional · PNG or JPEG · 300 KB max" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="Optional image shown on mouseover on desktop or when tapping the card on Android. PNG or JPEG up to 300 KB."
+                     TextWrapping="Wrap"/>
           <TextBlock Classes="muted" Text="Alternate tile selected" IsVisible="{Binding HasAlternateTile}"/>
           <WrapPanel>
             <Button Command="{Binding ChangeAlternateTileImage}" Content="Browse" Margin="0,0,4,4"

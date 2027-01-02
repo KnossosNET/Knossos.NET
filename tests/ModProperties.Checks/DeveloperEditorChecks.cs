@@ -277,6 +277,9 @@ static partial class Program
             Pump();
             Check(view.GetVisualDescendants().OfType<DevModDetailsView>().Any(v => v.IsEffectivelyVisible),
                 "Details opens for the active version in the desktop layout");
+            bool ShowsAlternateTilePicker() => view.GetVisualDescendants().OfType<Button>().Any(button =>
+                button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Browse for alternate tile");
+            Check(ShowsAlternateTilePicker(), "the mod editor can select an alternate tile");
             var description = view.GetVisualDescendants().OfType<TextBox>().Single(box =>
                 AutomationProperties.GetName(box) == "Description" && box.IsEffectivelyVisible);
             description.Text = "Autosaved developer description";
@@ -371,6 +374,9 @@ static partial class Program
             Pump();
             Check(dev.ModEditor?.IsEngineBuild == true && dev.ModEditor != editor, "switching projects opens a distinct editor session");
             Check(ReadMetadata(main).cmdline == "-window", "launch arguments are saved when leaving the edited project");
+            EditorTabs().SelectedIndex = 1;
+            Pump();
+            Check(!ShowsAlternateTilePicker(), "the build editor hides the alternate tile picker");
             EditorTabs().SelectedIndex = 2;
             Pump();
             Check(view.GetVisualDescendants().OfType<DevBuildPkgMgrView>().Any(v => v.IsEffectivelyVisible),
@@ -389,6 +395,9 @@ static partial class Program
             Pump();
             Check(dev.ModEditor?.ActiveVersion == first && !Knet.globalSettings.devEditorVersions.ContainsKey(first.id),
                 "opening a project with a missing stored version clears the preference and chooses its newest version");
+            EditorTabs().SelectedIndex = 1;
+            Pump();
+            Check(ShowsAlternateTilePicker(), "the total conversion editor can select an alternate tile");
             projects.SelectedItem = latest;
             Pump();
             Check(dev.ModEditor?.ActiveVersion == main, "reopening the project restores its saved developer version");
