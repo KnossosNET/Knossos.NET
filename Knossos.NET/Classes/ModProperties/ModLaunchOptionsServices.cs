@@ -3,7 +3,6 @@ using Knossos.NET.Classes.Mods;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,13 +40,7 @@ namespace Knossos.NET.Classes.ModProperties
             if (expanded) categories.Add(category); else categories.Remove(category);
         }
         public virtual void SaveExpansionPreferences() => Knossos.globalSettings.Save(false);
-        public virtual string CreateShortcut(string title, string executable, string arguments)
-        {
-            var name = string.Concat(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            KnUtils.CreateDesktopShortcut(name, executable, arguments);
-            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name + ".lnk");
-            if (!File.Exists(path)) throw new IOException("The desktop shortcut could not be created.");
-            return path;
-        }
+        public virtual Task<string> CreateShortcutAsync(string title, string command, ModArtwork? artwork)
+            => ModDesktopShortcut.CreateAsync(title, command, artwork);
     }
 }

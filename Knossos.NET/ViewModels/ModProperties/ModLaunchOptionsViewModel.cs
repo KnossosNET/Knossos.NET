@@ -45,7 +45,7 @@ namespace Knossos.NET.ViewModels
         public string Version => mod.version;
         public bool ShowQuickLaunch => !services.IsAndroid;
         public bool ShowDirectExecutable => !services.IsAndroid;
-        public bool CanCreateShortcut => ShowQuickLaunch && services.IsWindows;
+        public bool CanCreateShortcut => ShowQuickLaunch && (services.IsWindows || KnUtils.IsLinux || KnUtils.IsMacOS);
         public bool HasError => Error.Length > 0;
         public bool HasFlagsError => FlagsError.Length > 0;
         public bool HasFlags => FlagGroups.Count > 0;
@@ -145,15 +145,21 @@ namespace Knossos.NET.ViewModels
             }
             catch (Exception ex) { Error = ex.Message; }
         }
-        [RelayCommand] private void CreateShortcut()
+        [RelayCommand] private async Task CreateShortcutAsync()
         {
             if (!CanCreateShortcut) return;
+            Status = "";
+            Error = "";
             try
             {
-                // The editable preview is the source of truth for the created shortcut.
-                var (executable, arguments) = LaunchCommandLine.SplitCommand(QuickLaunch);
-                Status = "Created " + services.CreateShortcut(mod.title + " " + SelectedQuickVersion + " " + SelectedQuickExecutable, executable, arguments);
-                Error = "";
+                var artMod = services.GetMods().FirstOrDefault(candidate => candidate.id == mod.id && candidate.version == SelectedQuickVersion);
+                var artwork = artMod?.tile is { Length: > 0 } selectedTile ? new ModArtwork(artMod.fullPath, selectedTile)
+                    : mod.tile is { Length: > 0 } tile ? new ModArtwork(mod.fullPath, tile)
+                    : null;
+                var path = await services.CreateShortcutAsync(
+                    mod.title + " " + SelectedQuickVersion + " " + SelectedQuickExecutable, QuickLaunch, artwork);
+                Status = "Created " + path;
+                if (KnUtils.IsLinux) Status += "\nIf your desktop asks for permission, right-click the shortcut and choose Allow Launching.";
             }
             catch (Exception ex) { Error = ex.Message; }
         }

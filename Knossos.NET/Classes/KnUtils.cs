@@ -1395,20 +1395,27 @@ namespace Knossos.NET
             {
                 if (IsWindows)
                 {
-                    using var shortcut = new WindowsShortcut
-                    {
-                        Path = @destFileFullPath,
-                        Description = "KnossosNET quicklaunch to " + shortcutName,
-                        IconLocation = iconFilePath == null ? destFileFullPath : iconFilePath,
-                        Arguments = arguments
-                    };
-
-                    shortcut.Save(@Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) + Path.DirectorySeparatorChar + shortcutName + ".lnk");
+                    var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    if (string.IsNullOrEmpty(desktop)) throw new IOException("The desktop folder could not be found.");
+                    var path = Path.Join(desktop, shortcutName + ".lnk");
+                    SaveWindowsShortcut(path, shortcutName, destFileFullPath, arguments, iconFilePath);
                 }
             }catch(Exception ex)
             {
                 Log.Add(Log.LogSeverity.Error, "KnUtils.CreateDesktopShortcut()", ex);
             }
+        }
+
+        internal static void SaveWindowsShortcut(string path, string title, string executable, string arguments, string? iconPath)
+        {
+            using var shortcut = new WindowsShortcut
+            {
+                Path = executable,
+                Description = "KnossosNET quicklaunch to " + title,
+                IconLocation = iconPath ?? executable,
+                Arguments = arguments
+            };
+            shortcut.Save(path);
         }
 
         /// <summary>
