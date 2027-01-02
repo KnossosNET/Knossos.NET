@@ -10,7 +10,7 @@ namespace Knossos.NET.Classes.ModProperties
     {
         public static string Quote(string value, bool windows, bool always = false)
         {
-            if (!always && value.Length > 0 && value.All(c => char.IsLetterOrDigit(c) || "_./\\:-+=".Contains(c))) return value;
+            if (!always && value.Length > 0 && value.All(c => char.IsLetterOrDigit(c) || "_./:-+=".Contains(c) || windows && c == '\\')) return value;
             if (!windows) return "'" + value.Replace("'", "'\"'\"'") + "'";
             var result = new StringBuilder("\"");
             var slashes = 0;
@@ -71,6 +71,48 @@ namespace Knossos.NET.Classes.ModProperties
             return (first.Value, command[first.End..].TrimStart());
         }
         internal static string[] SplitArguments(string command) => Tokens(command, windows: true).Select(token => token.Value).ToArray();
+
+        // Read the Unix Quick Launch preview as literal arguments.
+        internal static List<string> SplitUnixCommand(string command)
+        {
+            var arguments = new List<string>();
+            var value = new StringBuilder();
+            var quote = '\0';
+            var started = false;
+            for (var i = 0; i < command.Length; i++)
+            {
+                var c = command[i];
+                if (quote == '\0' && char.IsWhiteSpace(c))
+                {
+                    if (started) arguments.Add(value.ToString());
+                    value.Clear();
+                    started = false;
+                    continue;
+                }
+
+                if (c == '\\' && quote != '\'' && i + 1 < command.Length && command[i + 1] == '\n')
+                {
+                    i++;
+                    continue;
+                }
+                started = true;
+                if (c == quote)
+                    quote = '\0';
+                else if (quote == '\0' && c is '\'' or '"')
+                    quote = c;
+                else if (c == '\\' && quote != '\'' &&
+                    (quote == '\0' || i + 1 < command.Length && "\"$`\\\n".Contains(command[i + 1])))
+                {
+                    if (++i == command.Length) throw new ArgumentException("Finish the escape in the Quick Launch command.");
+                    value.Append(command[i]);
+                }
+                else
+                    value.Append(c);
+            }
+            if (quote != '\0') throw new ArgumentException("Close the quote in the Quick Launch command.");
+            if (started) arguments.Add(value.ToString());
+            return arguments;
+        }
 
         public static bool HasFlag(string command, string flag) => Tokens(command).Any(t => t.Switch && t.Value.Equals(flag, StringComparison.OrdinalIgnoreCase));
         public static string SetFlag(string command, string flag, bool enabled)

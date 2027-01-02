@@ -17,7 +17,7 @@ public sealed record ModArtwork(string Directory, string File)
         return stream == null ? null : Bitmap.DecodeToWidth(stream, width);
     }
 
-    private async Task<Stream?> OpenAsync(CancellationToken token)
+    internal async Task<Stream?> OpenAsync(CancellationToken token)
     {
         if (Uri.TryCreate(File, UriKind.Absolute, out var uri))
         {

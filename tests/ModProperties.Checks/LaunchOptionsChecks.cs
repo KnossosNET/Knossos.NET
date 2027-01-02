@@ -25,7 +25,7 @@ sealed class LaunchServices : ModLaunchOptionsServices
     public List<FsoBuild> Builds { get; } = new();
     public List<Mod> Mods { get; } = new();
     public Func<FsoBuild, CancellationToken, Task<FlagsJsonV1?>>? Query;
-    public (string Executable, string Arguments)? Shortcut;
+    public (string Command, ModArtwork? Artwork)? Shortcut;
     public override List<FsoBuild> GetBuilds() => Builds.ToList();
     public override List<Mod> GetMods() => Mods.ToList();
     public override FsoBuild? Resolve(ModDependency dependency) => Builds.FirstOrDefault(b => b.id == dependency.id);
@@ -54,10 +54,10 @@ sealed class LaunchServices : ModLaunchOptionsServices
         if (expanded) ExpandedCategories.Add(category); else ExpandedCategories.Remove(category);
     }
     public override void SaveExpansionPreferences() => ExpansionSaves++;
-    public override string CreateShortcut(string title, string executable, string arguments)
+    public override Task<string> CreateShortcutAsync(string title, string command, ModArtwork? artwork)
     {
-        Shortcut = (executable, arguments);
-        return title + ".lnk";
+        Shortcut = (command, artwork);
+        return Task.FromResult(title + ".lnk");
     }
     public static FlagsJsonV1 Metadata() => new() { flags = new()
     {
@@ -219,9 +219,12 @@ static partial class Program
             }
             model.SelectedQuickVersion = "Latest installed";
             Check(!model.QuickLaunch.Contains("-version") && model.QuickLaunch.Contains("-exec QtFredDebug"), "latest installed Quick Launch omits the exact version constraint");
+            mod.tile = "tiles/cover image.png";
             model.QuickLaunch = "\"C:\\My launcher\\Knossos.exe\" -playmod custom -exec Debug";
-            model.CreateShortcutCommand.Execute(null);
-            Check(services.Shortcut == (@"C:\My launcher\Knossos.exe", "-playmod custom -exec Debug"), "desktop shortcut uses the user's editable command preview");
+            model.CreateShortcutCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(services.Shortcut == (model.QuickLaunch, new ModArtwork(mod.fullPath, mod.tile)),
+                "desktop shortcut receives the user's editable command and the mod tile");
+            DesktopShortcutChecks(output);
             var split = LaunchCommandLine.SplitCommand(LaunchCommandLine.Quote(@"C:\O'Brien\Knossos.exe", true) + " -playmod custom");
             Check(split.Executable == @"C:\O'Brien\Knossos.exe", "shortcut parser preserves apostrophes in Windows paths");
             Check(!LaunchCommandLine.HasFlag("-test_quality_more \"-test_quality\" -arg '-test_quality'", "-test_quality"),
